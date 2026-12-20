@@ -12,13 +12,17 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at
 from Rattle.mldsa.crate.proofs.Lemmas use
     changed_below-new, changed_below-old, same-at, lex-step, lex-next-row, lex-done, unit-step, unit-done, unit-start,
     units_sum-take-set, sums-take-set, ranged-flatten, ranged-between, sum-flatten
-from Rattle.mldsa.specs use flatten, ranged, bounded, units_sum, sums
+from Rattle.mldsa.specs use flatten, ranged, bounded, units_sum, sums, poly, zq, MONT_R_INV
+from Rattle.mldsa.crate.proofs.Compose use lift-units, unit-pointwise, map-zip
+from Rattle.fips204.specs.Fips204 use mul_q, zip_with
+from std.List use map
 from RattleIntegers.Integer use neg_ℤ
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, take-length, take_of_length-le
 from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
     ntt-ntt_multiply_montgomery-returns-goal,
+    ntt-ntt_multiply_montgomery-returns-clause-twin-goal,
     arithmetic-vector_infinity_norm_exceeds-returns-goal,
     arithmetic-shift_left_then_reduce-returns-goal,
     arithmetic-shift_left_then_reduce-returns-clause-t1-goal,
@@ -40,7 +44,7 @@ pub ntt-ntt_multiply_montgomery-returns {𝓁} : ntt-ntt_multiply_montgomery-ret
 ntt-ntt_multiply_montgomery-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.lhs.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-lhs (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-lhs (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 pub arithmetic-vector_infinity_norm_exceeds-returns {𝓁} : arithmetic-vector_infinity_norm_exceeds-returns-goal {𝓁}
 arithmetic-vector_infinity_norm_exceeds-returns known f k p at_p =
@@ -221,3 +225,26 @@ arithmetic-use_hint-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.re_vector.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
   rw known.end-re_vector (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2)
+
+pub ntt-ntt_multiply_montgomery-returns-clause-twin {𝓁} : ntt-ntt_multiply_montgomery-returns-clause-twin-goal {𝓁}
+ntt-ntt_multiply_montgomery-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.args.lhs.old.simd_units in
+  let vs = known.args.rhs.now.simd_units in
+  let ws = known.loop-i.lhs-simd_units in
+  let F = λ (a b : ℕ). mul_q (mul_q a b) MONT_R_INV in
+  let each : (j : ℕ) (u v w : _) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → get_elem? ws j ≡ Some w
+      → (length u.values ≡ length v.values) × (map zq w.values ≡ zip_with F (map zq u.values) (map zq v.values)) =
+    λ j u v w au av aw.
+      let c = changed_below-old _ _ _ _ inv.1 long j u au in
+      let wb : w ≡ c.0 = same-at ws j w c.0 aw c.1 in
+      let lu : length u.values ≡ 8 = known.ranges.lhs-simd_units-items-values-length j u au in
+      let lv : length v.values ≡ 8 = known.ranges.rhs-simd_units-items-values-length j v av in
+      let lw : length w.values ≡ 8 = known.ranges-loop-i.lhs-simd_units-items-values-length j w aw in
+      ( grind (lu, lv)
+      , unit-pointwise F u.values v.values w.values (grind (lu, lv)) (grind (lu, lw))
+          (λ i x y z ex ey ez. c.2.1 v av i x y z ex ey (rw (← wb) ez))
+      ) in
+  let L = lift-units F us vs ws (grind (known.ranges)) (grind (inv.0, known.ranges)) each in
+  rw known.end-lhs (L ∙ sym (map-zip (λ x. mul_q x MONT_R_INV) mul_q (map zq (flatten us)) (map zq (flatten vs))))

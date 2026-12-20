@@ -2,8 +2,9 @@
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
 and every function except the three rejection samplers and their callers is proved total. On top
-of that, the arithmetic, rounding and hint, norm-check and encoding kernels, and the encodings of
-public keys and signatures and the decoding of s₁ and s₂, have functional contracts that cite the
+of that, the arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
+arithmetic on polynomials, the encodings of public keys and signatures and the decoding of s₁ and
+s₂, have functional contracts that cite the
 FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
 as `fips`), as rattle-mlkem's kernels cite the FIPS 203 twin. Each is proved for every input that
 its `requires` admits, and the build checks every proof; nothing here is `proved = False`,
@@ -53,6 +54,24 @@ How: the default tactic proves `montgomery_reduce_element`'s residue from its bo
 value − k · q is divisible by 2³², with k ≡ value · q⁻¹ mod 2³², is linear arithmetic with
 division by constants), and Barrett's, add's and subtract's; the loops carry the relation in their
 invariants (`proofs/Invariants.antt`).
+
+### Arithmetic on polynomials, in T_q
+
+```
+PolynomialRingElement::add(self, rhs)
+    ensures twin { specs.poly self.new ≡ fips.AddNTT (specs.poly self.old) (specs.poly rhs.now) }
+PolynomialRingElement::subtract(self, rhs)
+    ensures twin { specs.poly self.new ≡ fips.zip_with fips.sub_q (specs.poly self.old) (specs.poly rhs.now) }
+ntt::ntt_multiply_montgomery(lhs, rhs)
+    ensures twin { specs.poly lhs.new ≡ map (λ x. fips.mul_q x specs.MONT_R_INV) (fips.MultiplyNTT (specs.poly lhs.old) (specs.poly rhs.now)) }
+```
+
+AddNTT (Algorithm 44), coefficientwise subtraction (the twin's `vec_sub` of one polynomial), and
+MultiplyNTT (Algorithm 45) times 2⁻³², the Montgomery factor. How (`proofs/Compose.antt`):
+`lift-units` turns a relation between the coefficients of each SIMD unit into one between the
+polynomials' coefficient lists; `unit-add`, `unit-sub` and `unit-pointwise` give it per unit from
+the units' contracts (`modulo-add`, `modulo-sub`). Whether the operands are in the NTT domain is
+the callers' business: these say what the code computes on the coefficients it is given.
 
 ### Rounding and hints (`src/simd/portable/arithmetic.rt`)
 
@@ -264,6 +283,7 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | sigEncode writing `(j / 2) as u8` for a hint's position j | refused |
 | sigDecode accepting equal consecutive hint indices (`<` for `<=`) | refuted at y[j − 1] = y[j] = 0 |
 | sigDecode checking the padding only up to ω − 1 | refuted |
+| `ntt_multiply_montgomery` multiplying every unit by rhs's unit 0 | the loop's invariant refused |
 
 ## What is not proved
 
@@ -271,8 +291,8 @@ state the code's own byte expressions, so a changed expression no longer fits th
   the hint of the Dilithium specification, not FIPS 204's MakeHint(z, r) = [[HighBits(r) ≠
   HighBits(r + z)]]. They agree only under the bounds that signing ensures (‖cs₂‖∞ ≤ β,
   ‖ct₀‖∞ < γ₂, ‖r₀‖∞ < γ₂ − β); that argument is not formalized here.
-- **The NTT, the inverse NTT and multiplication in T_q**, and so the matrix–vector products: their
-  bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
+- **The NTT and the inverse NTT**, and so the matrix–vector products (built from them and from the
+  proved pointwise products and sums): their bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
   units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
   with the factor 2³² explicit.
 - **skEncode and skDecode** as wholes (the polynomial encodings of s₁, s₂ and t₀ in them are

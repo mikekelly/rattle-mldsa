@@ -51,6 +51,10 @@ MONT_R_INV = 8265825
 abbrev pub mont_mul_q : ℤ → ℤ → ℕ
 mont_mul_q a b = mul_q (zq (a *ℤ b)) MONT_R_INV
 
+-- The same, as a product of residues.
+abbrev pub mont_mul_q' : ℤ → ℤ → ℕ
+mont_mul_q' a b = mul_q (mul_q (zq a) (zq b)) MONT_R_INV
+
 -- t0 and t1 are Power2Round(t) = (r₁, r₀) (FIPS 204, Algorithm 35): t1 is r₁, and t0 is the
 -- integer r₀, which the twin holds as its residue.
 abbrev pub power2rounded : ℤ → ℤ → ℤ → Type 0

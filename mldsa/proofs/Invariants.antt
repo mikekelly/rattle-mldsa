@@ -55,7 +55,7 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
+from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
 from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack, BitPack, HintBitPack_i, ω, k,
     HintBitUnpack_i, HintBitUnpack_rest, HintBitUnpack
@@ -352,7 +352,10 @@ polynomial-impl-PolynomialRingElement-subtract = record {
 abbrev pub ntt-ntt_multiply_montgomery {𝓁} : ntt-ntt_multiply_montgomery-given {𝓁, _}
 ntt-ntt_multiply_montgomery = record {
   loop-i = λ now. (length now.lhs.old.simd_units ≡ 32)
-    × changed_below (λ k a b. bounded 8380416 b.values) now.args.lhs.old.simd_units now.lhs.old.simd_units now.i;
+    × changed_below (λ k a b. bounded 8380416 b.values
+        × ((v : _) → get_elem? now.rhs.now.simd_units k ≡ Some v → (i : ℕ) (x y z : ℤ) → get_elem? a.values i ≡ Some x
+            → get_elem? v.values i ≡ Some y → get_elem? b.values i ≡ Some z → zq z ≡ mont_mul_q' x y))
+        now.args.lhs.old.simd_units now.lhs.old.simd_units now.i;
 }
 
 abbrev pub arithmetic-vector_infinity_norm_exceeds {𝓁} : arithmetic-vector_infinity_norm_exceeds-given {𝓁, _}

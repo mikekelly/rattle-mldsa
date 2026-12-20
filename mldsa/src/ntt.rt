@@ -4,6 +4,9 @@
 
 use crate::{polynomial::PolynomialRingElement, simd::portable};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+
 #[inline(always)]
 pub(crate) fn ntt(re: &mut PolynomialRingElement)
     requires { specs.units_bounded (specs.ntt_bound 0) re.old.simd_units }
@@ -36,6 +39,9 @@ pub(crate) fn invert_ntt_montgomery(re: &mut PolynomialRingElement)
 pub(crate) fn ntt_multiply_montgomery(lhs: &mut PolynomialRingElement, rhs: &PolynomialRingElement)
     requires { specs.units_products_within (8380416 * 2 ^ 31) lhs.old.simd_units rhs.now.simd_units }
     ensures { specs.units_bounded 8380416 lhs.new.simd_units }
+    ensures twin {
+        specs.poly lhs.new ≡ map (λ x. fips.mul_q x specs.MONT_R_INV) (fips.MultiplyNTT (specs.poly lhs.old) (specs.poly rhs.now))
+    }
 {
     for i in 0..lhs.simd_units.len() {
         portable::arithmetic::montgomery_multiply(&mut lhs.simd_units[i], &rhs.simd_units[i]);

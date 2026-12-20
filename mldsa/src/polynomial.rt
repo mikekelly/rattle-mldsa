@@ -9,6 +9,8 @@
 use crate::simd::portable::{arithmetic, vector_type, vector_type::Coefficients};
 use crate::simd::traits::{COEFFICIENTS_IN_SIMD_UNIT, SIMD_UNITS_IN_RING_ELEMENT};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 ghost { from native.List use get_elem? };
 ghost { from Rattle.core.specs.Sequences.Slice use between };
 
@@ -120,6 +122,7 @@ impl PolynomialRingElement {
     pub(crate) fn add(&mut self, rhs: &Self)
         requires { specs.units_add_pre self.old.simd_units rhs.now.simd_units }
         ensures { specs.units_add_post self.old.simd_units rhs.now.simd_units self.new.simd_units }
+        ensures twin { specs.poly self.new ≡ fips.AddNTT (specs.poly self.old) (specs.poly rhs.now) }
     {
         for i in 0..self.simd_units.len() {
             arithmetic::add(&mut self.simd_units[i], &rhs.simd_units[i]);
@@ -130,6 +133,7 @@ impl PolynomialRingElement {
     pub(crate) fn subtract(&mut self, rhs: &Self)
         requires { specs.units_sub_pre self.old.simd_units rhs.now.simd_units }
         ensures { specs.units_sub_post self.old.simd_units rhs.now.simd_units self.new.simd_units }
+        ensures twin { specs.poly self.new ≡ fips.zip_with fips.sub_q (specs.poly self.old) (specs.poly rhs.now) }
     {
         for i in 0..self.simd_units.len() {
             arithmetic::subtract(&mut self.simd_units[i], &rhs.simd_units[i]);

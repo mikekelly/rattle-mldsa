@@ -12,10 +12,11 @@ from native.List use drop_of_length-le, drop-append as drop-append-n, set, get_e
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, has_some
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
-from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
+from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly, add_post, sub_post
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen,
-    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack, concat
+    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack, concat, zip_with, add_q
 from Rattle.fips202.specs.Fips202 use of_fn, indices
 
 -- The first byte of X ‖ Y is X's, if X has 8 bits or more.
@@ -317,3 +318,90 @@ lend-drop S part a C m lp fits le =
   let e : a + C + (m - (a + C)) ≡ m = omega (le) in
   let e2 : m - length (take a (take (a + C) S) ++ part) ≡ m - (a + C) = omega (l1) in
   rw (d, z, e2, dd, e) refl
+
+-- ---- Coefficientwise operations, from units to polynomials
+
+pub zip-append : (F : ℕ → ℕ → ℕ) (a b c d : List ℕ) → length a ≡ length c
+  → zip_with F (a ++ b) (c ++ d) ≡ zip_with F a c ++ zip_with F b d
+zip-append F [] b [] d l = refl
+zip-append F [] b (y ∷ c) d l = absurd (grind (l))
+zip-append F (x ∷ a) b [] d l = absurd (grind (l))
+zip-append F (x ∷ a) b (y ∷ c) d l = grind (zip-append F a b c d (grind (l)))
+
+-- A polynomial's coefficients are F of two others', if each unit's are.
+pub lift-units : (F : ℕ → ℕ → ℕ) (us vs ws : List Coefficients) → length vs ≡ length us → length ws ≡ length us
+  → ((j : ℕ) (u v w : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → get_elem? ws j ≡ Some w
+      → (length u.values ≡ length v.values) × (map zq w.values ≡ zip_with F (map zq u.values) (map zq v.values)))
+  → map zq (flatten ws) ≡ zip_with F (map zq (flatten us)) (map zq (flatten vs))
+lift-units F [] [] [] l1 l2 each = refl
+lift-units F [] (v ∷ vs) ws l1 l2 each = absurd (grind (l1))
+lift-units F (u ∷ us) [] ws l1 l2 each = absurd (grind (l1))
+lift-units F [] [] (w ∷ ws) l1 l2 each = absurd (grind (l2))
+lift-units F (u ∷ us) (v ∷ vs) [] l1 l2 each = absurd (grind (l2))
+lift-units F (u ∷ us) (v ∷ vs) (w ∷ ws) l1 l2 each =
+  let here = each 0 u v w refl refl refl in
+  let ih = lift-units F us vs ws (grind (l1)) (grind (l2)) (λ j u' v' w' a b c. each (suc j) u' v' w' a b c) in
+  let mz : (xs ys : List ℤ) → map zq (xs ++ ys) ≡ map zq xs ++ map zq ys = mz-l in
+  let lz : length (map zq u.values) ≡ length (map zq v.values) = grind (here.0, lengths) in
+  grind (here.1, ih, mz u.values (flatten us), mz v.values (flatten vs), mz w.values (flatten ws),
+    zip-append F (map zq u.values) (map zq (flatten us)) (map zq v.values) (map zq (flatten vs)) lz)
+  where
+    mz-l : (xs ys : List ℤ) → map zq (xs ++ ys) ≡ map zq xs ++ map zq ys
+    mz-l [] ys = refl
+    mz-l (x ∷ xs) ys = grind (mz-l xs ys)
+
+-- add_post (sub_post) of a unit is add_q (sub_q) of its residues.
+pub unit-add : (xs ys zs : List ℤ) → add_post xs ys zs
+  → (length xs ≡ length ys) × (map zq zs ≡ zip_with add_q (map zq xs) (map zq ys))
+unit-add xs ys zs post = (sym post.1, go xs ys zs post.0 post.1 post.2)
+  where
+    go : (xs ys zs : List ℤ) → length zs ≡ length xs → length ys ≡ length xs
+      → ((i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → get_elem? zs i ≡ Some (a +ℤ b))
+      → map zq zs ≡ zip_with add_q (map zq xs) (map zq ys)
+    go [] [] [] l1 l2 p = refl
+    go [] ys (z ∷ zs) l1 l2 p = absurd (grind (l1))
+    go [] (y ∷ ys) [] l1 l2 p = absurd (grind (l2))
+    go (x ∷ xs) ys [] l1 l2 p = absurd (grind (l1))
+    go (x ∷ xs) [] (z ∷ zs) l1 l2 p = absurd (grind (l2))
+    go (x ∷ xs) (y ∷ ys) (z ∷ zs) l1 l2 p =
+      let h : z ≡ x +ℤ y = grind (p 0 x y refl refl) in
+      let m = modulo-add 8380417 (omega) x y in
+      let ih = go xs ys zs (grind (l1)) (grind (l2)) (λ i a b e1 e2. p (suc i) a b e1 e2) in
+      grind (h, m, ih)
+
+pub unit-sub : (xs ys zs : List ℤ) → sub_post xs ys zs
+  → (length xs ≡ length ys) × (map zq zs ≡ zip_with sub_q (map zq xs) (map zq ys))
+unit-sub xs ys zs post = (sym post.1, go xs ys zs post.0 post.1 post.2)
+  where
+    go : (xs ys zs : List ℤ) → length zs ≡ length xs → length ys ≡ length xs
+      → ((i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → get_elem? zs i ≡ Some (a -ℤ b))
+      → map zq zs ≡ zip_with sub_q (map zq xs) (map zq ys)
+    go [] [] [] l1 l2 p = refl
+    go [] ys (z ∷ zs) l1 l2 p = absurd (grind (l1))
+    go [] (y ∷ ys) [] l1 l2 p = absurd (grind (l2))
+    go (x ∷ xs) ys [] l1 l2 p = absurd (grind (l1))
+    go (x ∷ xs) [] (z ∷ zs) l1 l2 p = absurd (grind (l2))
+    go (x ∷ xs) (y ∷ ys) (z ∷ zs) l1 l2 p =
+      let h : z ≡ x -ℤ y = grind (p 0 x y refl refl) in
+      let m = modulo-sub 8380417 (omega) x y in
+      let ih = go xs ys zs (grind (l1)) (grind (l2)) (λ i a b e1 e2. p (suc i) a b e1 e2) in
+      grind (h, m, ih)
+
+-- Pointwise facts about a unit's coefficients, as a list.
+pub unit-pointwise : (F : ℕ → ℕ → ℕ) (xs ys zs : List ℤ) → length ys ≡ length xs → length zs ≡ length xs
+  → ((i : ℕ) (a b c : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → get_elem? zs i ≡ Some c → zq c ≡ F (zq a) (zq b))
+  → map zq zs ≡ zip_with F (map zq xs) (map zq ys)
+unit-pointwise F [] [] [] l1 l2 p = refl
+unit-pointwise F [] (y ∷ ys) zs l1 l2 p = absurd (grind (l1))
+unit-pointwise F [] [] (z ∷ zs) l1 l2 p = absurd (grind (l2))
+unit-pointwise F (x ∷ xs) [] zs l1 l2 p = absurd (grind (l1))
+unit-pointwise F (x ∷ xs) (y ∷ ys) [] l1 l2 p = absurd (grind (l2))
+unit-pointwise F (x ∷ xs) (y ∷ ys) (z ∷ zs) l1 l2 p =
+  let h = p 0 x y z refl refl refl in
+  let ih = unit-pointwise F xs ys zs (grind (l1)) (grind (l2)) (λ i a b c e1 e2 e3. p (suc i) a b c e1 e2 e3) in
+  grind (h, ih)
+
+pub map-zip : (g : ℕ → ℕ) (f : ℕ → ℕ → ℕ) (a b : List ℕ) → map g (zip_with f a b) ≡ zip_with (λ x y. g (f x y)) a b
+map-zip g f [] b = refl
+map-zip g f (x ∷ a) [] = refl
+map-zip g f (x ∷ a) (y ∷ b) = grind (map-zip g f a b)
