@@ -1,0 +1,255 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SigCodec ⦃this_target : ThisTarget⦄ where
+
+-- Answers for the signature's encoding (src/encoding/signature.rt) against the twin's sigEncode,
+-- with its hint section as HintBitPack (Algorithm 20).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use map, map-map, append_assoc, append-nil
+from native.List use get_elem?, get_or, set, replicate, lengths, elements, take_of_length-le, take-append-drop, get_elem?-eq-get_or
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.mldsa.specs use zq, poly, hint_after_row, sums, sum
+from Rattle.mldsa.crate.proofs.Lemmas use sums-take-next, sum-take-next, same-at
+from Rattle.mldsa.crate.proofs.Compose use lend-step-a, lend-drop, concat-map-next, of_fn-map, drop-set, take-set-hi
+from Rattle.fips204.specs.Fips204 use sigEncode, HintBitPack, HintBitPack_i, HintBitPack_j, BitPack, concat, vec_at, γ₁, ℓ, k, ω,
+    ML_DSA_44, ML_DSA_65, ML_DSA_87
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.mldsa.crate.needs use
+    encoding-signature-serialize-loop-i-init-goal,
+    encoding-signature-serialize-loop-i-preserved-goal,
+    encoding-signature-serialize-loop-j-init-goal,
+    encoding-signature-serialize-loop-j-preserved-goal,
+    encoding-signature-serialize-loop-i-2-preserved-goal,
+    encoding-signature-serialize-returns-clause-twin-goal
+
+-- ---- HintBitPack, one step at a time
+
+hint-row-start : (p : FipsParameterSet) (n i I : ℕ) (h : List (List ℕ)) (y : List ℕ)
+  → HintBitPack_i (suc n) p i I h y ≡ hint_after_row p n i 0 I h y
+hint-row-start p n i I h y = refl
+
+hint-row-done : (p : FipsParameterSet) (n i I : ℕ) (h : List (List ℕ)) (y : List ℕ)
+  → hint_after_row p n i 256 I h y ≡ HintBitPack_i n p (suc i) I h (set y (ω p + i) I)
+hint-row-done p n i I h y = refl
+
+hint-step-0 : (p : FipsParameterSet) (n i j I : ℕ) (h : List (List ℕ)) (y : List ℕ) → j < 256
+  → get_or (vec_at h i) j 0 ≡ 0 → hint_after_row p n i j I h y ≡ hint_after_row p n i (j + 1) I h y
+hint-step-0 p n i j I h y lt z =
+  let e : 256 - j ≡ suc (256 - suc j) = omega (lt) in
+  grind (e, z)
+
+hint-step-1 : (p : FipsParameterSet) (n i j I : ℕ) (h : List (List ℕ)) (y : List ℕ) → j < 256
+  → get_or (vec_at h i) j 0 ≡ 1 → hint_after_row p n i j I h y ≡ hint_after_row p n i (j + 1) (I + 1) h (set y I j)
+hint-step-1 p n i j I h y lt o =
+  let e : 256 - j ≡ suc (256 - suc j) = omega (lt) in
+  grind (e, o)
+
+-- The twin's hint vector, read at row i and entry j.
+hint-at : (hint : List (List ℤ)) (rows i j : ℕ) (r : List ℤ) (v : ℤ) → i < rows → get_elem? hint i ≡ Some r
+  → get_elem? r j ≡ Some v → get_or (vec_at (map (map zq) (take rows hint)) i) j 0 ≡ zq v
+hint-at hint rows i j r v lt at at2 =
+  let a : get_or (take rows hint) i [] ≡ r = gt hint rows i r lt at in
+  let m : get_or (map (map zq) (take rows hint)) i [] ≡ map zq (get_or (take rows hint) i []) = gm (take rows hint) i in
+  let b : get_or (map zq r) j 0 ≡ zq v = grind (at2, elements, at_bound r j at2) ∙ grm r j v at2 in
+  grind (a, m, b)
+  where
+    gt : (l : List (List ℤ)) (n i : ℕ) (r : List ℤ) → i < n → get_elem? l i ≡ Some r → get_or (take n l) i [] ≡ r
+    gt [] n i r lt at = absurd (grind (at))
+    gt (x ∷ xs) zero i r lt at = absurd (omega (lt))
+    gt (x ∷ xs) (suc n) zero r lt at = grind (at)
+    gt (x ∷ xs) (suc n) (suc i) r lt at = gt xs n i r (omega (lt)) at
+    gm : (l : List (List ℤ)) (n : ℕ) → get_or (map (map zq) l) n [] ≡ map zq (get_or l n [])
+    gm [] n = refl
+    gm (x ∷ xs) zero = refl
+    gm (x ∷ xs) (suc n) = gm xs n
+    grm : (l : List ℤ) (n : ℕ) (w : ℤ) → get_elem? l n ≡ Some w → get_or (map zq l) n 0 ≡ zq w
+    grm [] n w at = absurd (grind (at))
+    grm (x ∷ xs) zero w at = grind (at)
+    grm (x ∷ xs) (suc n) w at = grm xs n w at
+
+sig-encode-is : (p : FipsParameterSet) → γ₁ p ≡ 524288 → (c : List ℕ) (z h : List (List ℕ))
+  → sigEncode p c z h ≡ c ++ concat (of_fn (ℓ p) (λ i. BitPack (vec_at z i) 524287 524288)) ++ HintBitPack p h
+unfolding sigEncode
+sig-encode-is ML_DSA_44 g c z h = absurd (grind (g))
+sig-encode-is ML_DSA_65 g c z h = refl
+sig-encode-is ML_DSA_87 g c z h = refl
+
+hint-pack-is : (p : FipsParameterSet) (h : List (List ℕ)) → HintBitPack p h ≡ HintBitPack_i (k p) p 0 0 h (replicate (ω p + k p) 0)
+unfolding HintBitPack
+hint-pack-is p h = refl
+
+-- ---- c̃ and z
+
+pub encoding-signature-serialize-loop-i-init {𝓁} : encoding-signature-serialize-loop-i-init-goal {𝓁}
+encoding-signature-serialize-loop-i-init known =
+  let C = known.args.commitment_hash_size in
+  let S = known.args.signature.old in
+  let lends = known.index.ensures.value in
+  let cp = known.copy_from_slice.ensures.value in
+  let lp : length known.index.result.new ≡ C = grind (cp, known.requires) in
+  let fits : 0 + C ≤ length S = grind (known.requires) in
+  let ns : known.borrow-index.new ≡ (take 0 (take (0 + C) S) ++ known.index.result.new) ++ drop (0 + C) S = grind (lends.1) in
+  let st = lend-step-a S known.index.result.new known.borrow-index.new [] known.args.commitment_hash.now 0 C lp fits ns (grind) cp in
+  ( omega (known.offset.is)
+  , grind (st, known.offset.is, append-nil)
+  , ap (λ t. drop (C + known.args.columns_in_a * 640) t) ns
+      ∙ lend-drop S known.index.result.new 0 C (C + known.args.columns_in_a * 640) lp fits (omega)
+  )
+
+pub encoding-signature-serialize-loop-i-preserved {𝓁} : encoding-signature-serialize-loop-i-preserved-goal {𝓁}
+encoding-signature-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let S = known.loop-i.signature in
+  let off = known.loop-i.offset in
+  let sr = known.args.signer_response.now in
+  let C = known.args.commitment_hash_size in
+  let below : i < known.args.columns_in_a = known.loop-i-test.is in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below, known.requires)) in
+  let lends = known.index-2.ensures.value in
+  let lS : length S ≡ C + known.args.columns_in_a * 640 + known.args.max_ones_in_hint + known.args.rows_in_a =
+    grind (known.loop-i.signature-keeps_length, known.borrow-index.length, known.requires) in
+  let lp : length known.borrow.new ≡ 640 = grind (known.borrow.length, lends.0, lengths, inv.0, below, lS, known.requires) in
+  let fits : off + 640 ≤ length S = grind (inv.0, below, lS) in
+  let ns : known.borrow-index-2.new ≡ (take off (take (off + 640) S) ++ known.borrow.new) ++ drop (off + 640) S =
+    grind (lends.1, known.end-value, known.requires) in
+  let st = lend-step-a S known.borrow.new known.borrow-index-2.new _ _ off 640 lp fits ns inv.1 known.serialize.ensures.twin in
+  let more = concat-map-next (λ v. BitPack (poly v) 524287 524288) sr i known.element-signer_response.value known.element-signer_response.is in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.offset-2.is, inv.0, known.requires)
+    , grind (st, more, append_assoc, known.offset-2.is, known.requires)
+    , ap (λ t. drop (C + known.args.columns_in_a * 640) t) ns
+        ∙ lend-drop S known.borrow.new off 640 (C + known.args.columns_in_a * 640) lp fits (grind (inv.0, below))
+        ∙ inv.2
+    )
+
+-- ---- The hint section
+
+pub encoding-signature-serialize-loop-j-init {𝓁} : encoding-signature-serialize-loop-j-init-goal {𝓁}
+encoding-signature-serialize-loop-j-init known =
+  let inv = known.loop-i-2.invariant in
+  let i = known.loop-i-2.i in
+  let below : i < known.args.rows_in_a = known.loop-i-2-test.is in
+  ( inv.0
+  , λ r at. grind (inv.1)
+  , inv.2
+  , λ p w z.
+      let e : known.args.rows_in_a - i ≡ suc (known.args.rows_in_a - (i + 1)) = omega (below) in
+      let H = map (map zq) (take known.args.rows_in_a known.args.hint.now) in
+      let S = drop known.loop-i.offset known.loop-i-2.signature in
+      sym (hint-row-start p (known.args.rows_in_a - (i + 1)) i known.loop-i-2.true_hints_seen H S)
+        ∙ ap (λ m. HintBitPack_i m p i known.loop-i-2.true_hints_seen H S) (sym e) ∙ inv.3 p w z
+  )
+
+pub encoding-signature-serialize-loop-j-preserved {𝓁} : encoding-signature-serialize-loop-j-preserved-goal {𝓁}
+encoding-signature-serialize-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i-2.i in
+  let j = known.loop-j.j in
+  let off = known.loop-i.offset in
+  let S = known.loop-j.signature in
+  let ths = known.loop-j.true_hints_seen in
+  let rows = known.args.rows_in_a in
+  let H = map (map zq) (take rows known.args.hint.now) in
+  let r = known.element-hint.value in
+  let v = known.element-hint-2.value in
+  let jlt : j < 256 = grind (known.loop-j-test.is, known.len.ensures.value, known.ranges-hint.value-length) in
+  let ilt : i < rows = known.loop-i-2-test.is in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (jlt)) in
+  let hv = hint-at known.args.hint.now rows i j r v ilt known.element-hint.is known.element-hint-2.is in
+  let rv = known.requires.unnamed-5.0 i r known.element-hint.is j v known.element-hint-2.is in
+  let more = sum-take-next' r j v known.element-hint-2.is in
+  rw (known.wide_words.address_space, next)
+    (elim known.if-hint-eq1.branch [
+      inl way ↦
+        let one : get_or (vec_at H i) j 0 ≡ 1 = hv ∙ grind (way.if-hint-eq1.is) in
+        ( inv.0
+        , λ r' at'. let same : r' ≡ r = same-at known.args.hint.now i r' r at' known.element-hint.is in
+            grind (inv.1 r' at', same, more, way.signature-is, way.true_hints_seen-is, way.true_hints_seen.is, way.if-hint-eq1.is)
+        , rw way.signature-is (take-set-hi S off (off + ths) j (omega) ∙ inv.2)
+        , λ p w z.
+            let st = hint-step-1 p (rows - (i + 1)) i j ths H (drop off S) jlt one in
+            let ds = drop-set S off ths j in
+            rw (way.signature-is, way.true_hints_seen-is, way.true_hints_seen.is, ds) (sym st ∙ inv.3 p w z)
+        )
+    | inr way ↦
+        let zero : get_or (vec_at H i) j 0 ≡ 0 = hv ∙ grind (way.if-hint-eq1.is, rv) in
+        ( inv.0
+        , λ r' at'. let same : r' ≡ r = same-at known.args.hint.now i r' r at' known.element-hint.is in
+            grind (inv.1 r' at', same, more, way.signature-is, way.true_hints_seen-is, way.if-hint-eq1.is, rv)
+        , rw way.signature-is inv.2
+        , λ p w z.
+            let st = hint-step-0 p (rows - (i + 1)) i j ths H (drop off S) jlt zero in
+            rw (way.signature-is, way.true_hints_seen-is) (sym st ∙ inv.3 p w z)
+        )
+    ])
+  where
+    sum-take-next' : (xs : List ℤ) (n : ℕ) (w : ℤ) → get_elem? xs n ≡ Some w → sum (take (n + 1) xs) ≡ sum (take n xs) +ℤ w
+    sum-take-next' xs n w at = sum-take-next xs n w at
+
+pub encoding-signature-serialize-loop-i-2-preserved {𝓁} : encoding-signature-serialize-loop-i-2-preserved-goal {𝓁}
+encoding-signature-serialize-loop-i-2-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i-2.i in
+  let off = known.loop-i.offset in
+  let Sj = known.loop-j.signature in
+  let ths = known.loop-j.true_hints_seen in
+  let rows = known.args.rows_in_a in
+  let mx = known.args.max_ones_in_hint in
+  let H = map (map zq) (take rows known.args.hint.now) in
+  let r = known.element-hint.value in
+  let whole : take known.loop-j.j r ≡ r = take_of_length-le r (omega (known.loop-j-test.is, known.len.ensures.value)) in
+  let count : pos ths ≡ sums (take i known.args.hint.now) +ℤ sum r =
+    rw (← whole) (inv.1 r known.element-hint.is) in
+  let nx = sums-take-next known.args.hint.now i r known.element-hint.is in
+  let ilt : i < rows = known.loop-i-2-test.is in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (ilt, known.requires)) in
+  let jd : known.loop-j.j ≡ 256 = grind (known.loop-j-test.is, known.len.ensures.value, known.loop-j.is-between, known.ranges-hint.value-length) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , grind (count, nx, known.ranges-loop-i-2.i, known.loop-i-2-test.is, known.wide_words.address_space, known.requires.unnamed-2)
+    , take-set-hi Sj off ((off + mx) + i) ths (omega) ∙ inv.2
+    , λ p w z.
+        let n = rows - (i + 1) in
+        let assoc : (off + mx) + i ≡ off + (mx + i) = omega in
+        let step1 : drop off (set Sj ((off + mx) + i) ths) ≡ set (drop off Sj) (ω p + i) ths =
+          ap (λ t. drop off (set Sj t ths)) assoc ∙ drop-set Sj off (mx + i) ths ∙ ap (λ m. set (drop off Sj) (m + i) ths) (sym w) in
+        let e1 : i + 1 ≡ suc i = omega in
+        ap (λ y. HintBitPack_i n p (i + 1) ths H y) step1
+          ∙ ap (λ m. HintBitPack_i n p m ths H (set (drop off Sj) (ω p + i) ths)) e1
+          ∙ sym (hint-row-done p n i ths H (drop off Sj))
+          ∙ ap (λ jj. hint_after_row p n i jj ths H (drop off Sj)) (sym jd)
+          ∙ inv.3 p w z
+    )
+
+pub encoding-signature-serialize-returns-clause-twin {𝓁} : encoding-signature-serialize-returns-clause-twin-goal {𝓁}
+encoding-signature-serialize-returns-clause-twin known p lp kp wp gp z =
+  let inv = known.loop-i-2.invariant in
+  let off = known.loop-i.offset in
+  let S = known.loop-i-2.signature in
+  let rows = known.args.rows_in_a in
+  let cols = known.args.columns_in_a in
+  let mx = known.args.max_ones_in_hint in
+  let sr = known.args.signer_response.now in
+  let H = map (map zq) (take rows known.args.hint.now) in
+  let done : known.loop-i-2.i ≡ rows = omega (known.loop-i-2-test.is, known.loop-i-2.is-between) in
+  let z' : drop off known.args.signature.old ≡ replicate (mx + rows) 0 = ap (λ o. drop o known.args.signature.old) inv.0 ∙ z in
+  let hp = inv.3 p wp z' in
+  let zr : rows - known.loop-i-2.i ≡ 0 = omega (done) in
+  let hsec : drop off S ≡ HintBitPack p H =
+    sym (ap (λ m. HintBitPack_i m p known.loop-i-2.i known.loop-i-2.true_hints_seen H (drop off S)) zr ∙ refl) ∙ hp
+      ∙ sym (hint-pack-is p H ∙ ap (λ m. HintBitPack_i m p 0 0 H (replicate (ω p + m) 0)) kp
+             ∙ ap (λ m. HintBitPack_i rows p 0 0 H (replicate (m + rows) 0)) wp) in
+  let split : take off S ++ drop off S ≡ S = take-append-drop off S in
+  let lz : 0 + ℓ p ≡ length (map poly (take cols sr)) = grind (lengths, lp, known.requires) in
+  let o = of_fn-map (λ v. BitPack v 524287 524288) (map poly (take cols sr)) [] 0 (ℓ p) lz in
+  let mm = map-map (λ v. BitPack v 524287 524288) poly (take cols sr) in
+  known.end-signature ∙ sym split ∙ ap (λ t. t ++ drop off S) inv.2 ∙ ap (λ t. (known.args.commitment_hash.now ++ concat (map (λ v. BitPack (poly v) 524287 524288) (take cols sr))) ++ t) hsec
+    ∙ grind (append_assoc, o, mm) ∙ sym (sig-encode-is p gp known.args.commitment_hash.now (map poly (take cols sr)) H)

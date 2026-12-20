@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map, map-map, append_assoc, append-nil
-from native.List use get_elem?-eq-get_or, get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
+from native.List use drop_of_length-le, drop-append as drop-append-n, set, get_elem?-eq-get_or, get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, has_some
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
@@ -292,3 +292,28 @@ map-indices h F l k (suc n) e each =
   let q = get_elem?-eq-get_or l at.0 {n = k} (omega (e)) in
   let g : get_or l k at.0 ≡ at.0 = grind (at.1, q) in
   grind (ih, dd, g, each k at.0 at.1)
+
+-- ---- Writes into a byte string, seen from its parts
+
+pub drop-set : (l : List ℕ) (a x v : ℕ) → drop a (set l (a + x) v) ≡ set (drop a l) x v
+drop-set l zero x v = grind
+drop-set [] (suc a) x v = grind
+drop-set (y ∷ l) (suc a) x v = let e : suc a + x ≡ suc (a + x) = omega in grind (e, drop-set l a x v)
+
+pub take-set-hi : (l : List ℕ) (a k v : ℕ) → a ≤ k → take a (set l k v) ≡ take a l
+take-set-hi l zero k v le = refl
+take-set-hi [] (suc a) k v le = grind
+take-set-hi (y ∷ l) (suc a) zero v le = absurd (omega (le))
+take-set-hi (y ∷ l) (suc a) (suc k) v le = grind (take-set-hi l a k v (omega (le)))
+
+-- A write through `&mut S[a..a + C]` leaves S from m ≥ a + C on as it was.
+pub lend-drop : (S part : List ℕ) (a C m : ℕ) → length part ≡ C → a + C ≤ length S → a + C ≤ m
+  → drop m ((take a (take (a + C) S) ++ part) ++ drop (a + C) S) ≡ drop m S
+lend-drop S part a C m lp fits le =
+  let l1 : length (take a (take (a + C) S) ++ part) ≡ a + C = grind (lengths, lp, fits) in
+  let d = drop-append-n m (take a (take (a + C) S) ++ part) (drop (a + C) S) in
+  let z = drop_of_length-le (take a (take (a + C) S) ++ part) {i = m} (omega (l1, le)) in
+  let dd = drop-drop (m - (a + C)) (a + C) S in
+  let e : a + C + (m - (a + C)) ≡ m = omega (le) in
+  let e2 : m - length (take a (take (a + C) S) ++ part) ≡ m - (a + C) = omega (l1) in
+  rw (d, z, e2, dd, e) refl

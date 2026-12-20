@@ -55,8 +55,9 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack
+from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly, hint_after_row
+from native.List use drop, replicate
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack, BitPack, HintBitPack_i, ω
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -523,12 +524,32 @@ encoding-signing_key-generate_serialized = record {
 -- The ones written so far are those of the rows before i, and of row i before j.
 abbrev pub encoding-signature-serialize {𝓁} : encoding-signature-serialize-given {𝓁, _}
 encoding-signature-serialize = record {
-  loop-i = λ now. now.offset ≡ now.args.commitment_hash_size + now.i * 640;
+  loop-i = λ now. (now.offset ≡ now.args.commitment_hash_size + now.i * 640)
+    × (take now.offset now.signature.old
+        ≡ now.commitment_hash.now ++ concat (map (λ v. BitPack (poly v) 524287 524288) (take now.i now.signer_response.now)))
+    × (drop (now.args.commitment_hash_size + now.args.columns_in_a * 640) now.signature.old
+        ≡ drop (now.args.commitment_hash_size + now.args.columns_in_a * 640) now.args.signature.old);
   loop-i-2 = λ now. (now.offset ≡ now.args.commitment_hash_size + now.args.columns_in_a * 640)
-    × (pos now.true_hints_seen ≡ sums (take now.i now.hint.now));
+    × (pos now.true_hints_seen ≡ sums (take now.i now.hint.now))
+    × (take now.offset now.signature.old
+        ≡ now.commitment_hash.now ++ concat (map (λ v. BitPack (poly v) 524287 524288) (take now.args.columns_in_a now.signer_response.now)))
+    × ((p : FipsParameterSet) → ω p ≡ now.args.max_ones_in_hint
+        → drop now.offset now.args.signature.old ≡ replicate (now.args.max_ones_in_hint + now.args.rows_in_a) 0
+        → HintBitPack_i (now.args.rows_in_a - now.i) p now.i now.true_hints_seen (map (map zq) (take now.args.rows_in_a now.hint.now))
+            (drop now.offset now.signature.old)
+          ≡ HintBitPack_i now.args.rows_in_a p 0 0 (map (map zq) (take now.args.rows_in_a now.hint.now))
+            (replicate (now.args.max_ones_in_hint + now.args.rows_in_a) 0));
   loop-j = λ now. (now.offset ≡ now.args.commitment_hash_size + now.args.columns_in_a * 640)
     × ((r : List ℤ) → get_elem? now.hint.now now.i ≡ Some r
-        → pos now.true_hints_seen ≡ sums (take now.i now.hint.now) +ℤ sum (take now.j r));
+        → pos now.true_hints_seen ≡ sums (take now.i now.hint.now) +ℤ sum (take now.j r))
+    × (take now.offset now.signature.old
+        ≡ now.commitment_hash.now ++ concat (map (λ v. BitPack (poly v) 524287 524288) (take now.args.columns_in_a now.signer_response.now)))
+    × ((p : FipsParameterSet) → ω p ≡ now.args.max_ones_in_hint
+        → drop now.offset now.args.signature.old ≡ replicate (now.args.max_ones_in_hint + now.args.rows_in_a) 0
+        → hint_after_row p (now.args.rows_in_a - (now.i + 1)) now.i now.j now.true_hints_seen
+            (map (map zq) (take now.args.rows_in_a now.hint.now)) (drop now.offset now.signature.old)
+          ≡ HintBitPack_i now.args.rows_in_a p 0 0 (map (map zq) (take now.args.rows_in_a now.hint.now))
+            (replicate (now.args.max_ones_in_hint + now.args.rows_in_a) 0));
 }
 
 abbrev pub encoding-signature-deserialize {𝓁} : encoding-signature-deserialize-given {𝓁, _}

@@ -24,8 +24,7 @@ from Rattle.mldsa.crate.needs use
     encoding-signature-serialize-overflow_add-offset-then-hint-eq1-goal,
     encoding-signature-serialize-in_bounds-signature-goal,
     encoding-signature-serialize-overflow_add-true_hints_seen-goal,
-    encoding-signature-serialize-cast-signature-2-goal,
-    encoding-signature-serialize-loop-i-2-preserved-goal
+    encoding-signature-serialize-cast-signature-2-goal
 
 pub encoding-error-deserialize-returns {𝓁} : encoding-error-deserialize-returns-goal {𝓁}
 encoding-error-deserialize-returns known =
@@ -89,18 +88,6 @@ encoding-signature-serialize-cast-signature-2 known =
   let row = hint-row known.args.hint.now known.args.rows_in_a known.loop-i-2.i r known.requires.unnamed-5.0 known.loop-i-2-test.is known.element-hint.is in
   let le : known.loop-j.true_hints_seen ≤ known.args.max_ones_in_hint = grind (signed, row, count, known.requires.unnamed-5.1) in
   omega (le, known.requires.unnamed-2)
-
-pub encoding-signature-serialize-loop-i-2-preserved {𝓁} : encoding-signature-serialize-loop-i-2-preserved-goal {𝓁}
-encoding-signature-serialize-loop-i-2-preserved known =
-  let inv = known.loop-j.invariant in
-  let r = known.element-hint.value in
-  let whole : take known.loop-j.j r ≡ r = take_of_length-le r (omega (known.loop-j-test.is, known.len.ensures.value)) in
-  let count : pos known.loop-j.true_hints_seen ≡ sums (take known.loop-i-2.i known.args.hint.now) +ℤ sum r =
-    rw (← whole) (inv.1 r known.element-hint.is) in
-  let next = sums-take-next known.args.hint.now known.loop-i-2.i r known.element-hint.is in
-  ( inv.0
-  , grind (count, next, known.ranges-loop-i-2.i, known.loop-i-2-test.is, known.wide_words.address_space, known.requires.unnamed-2)
-  )
 
 pub encoding-verification_key-deserialize-returns {𝓁} : encoding-verification_key-deserialize-returns-goal {𝓁}
 encoding-verification_key-deserialize-returns known =

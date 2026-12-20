@@ -8,7 +8,7 @@ use crate::{
 };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
-ghost { from native.List use take };
+ghost { from native.List use take, drop, replicate };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from std.List use map };
 
@@ -33,6 +33,13 @@ pub(crate) fn serialize(
     requires { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) signer_response.now }
     requires { specs.rows_ranged (pos 0) (pos 1) hint.now × (specs.sums (take rows_in_a hint.now) ≤ℤ pos max_ones_in_hint) }
     ensures { length signature.new ≡ length signature.old }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
+            → fips.γ₁ p ≡ 524288
+            → drop (commitment_hash_size + columns_in_a * 640) signature.old ≡ replicate (max_ones_in_hint + rows_in_a) 0
+            → signature.new ≡ fips.sigEncode p commitment_hash.now (map specs.poly (take columns_in_a signer_response.now))
+                (map (map specs.zq) (take rows_in_a hint.now))
+    }
 {
     let mut offset = 0;
 

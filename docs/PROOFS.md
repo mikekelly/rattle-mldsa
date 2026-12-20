@@ -173,6 +173,12 @@ verification_key::generate_serialized(ρ, t1, pk)
 verification_key::deserialize(k, size, s, t1)
     ensures twin { (p : fips.ParameterSet) (pk : List ℕ) → fips.k p ≡ rows_in_a → serialized.now ≡ drop 32 pk
                    → map specs.poly t1.new ≡ (fips.pkDecode p pk).1 }
+signature::serialize(commitment_hash, signer_response, hint, …, signature)
+    ensures twin { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
+                   → fips.γ₁ p ≡ 524288
+                   → drop (commitment_hash_size + columns_in_a * 640) signature.old ≡ replicate (max_ones_in_hint + rows_in_a) 0
+                   → signature.new ≡ fips.sigEncode p commitment_hash.now (map specs.poly (take columns_in_a signer_response.now))
+                       (map (map specs.zq) (take rows_in_a hint.now)) }
 signature::deserialize(…, serialized, out_commitment_hash, out_signer_response, out_hint) -> Result
     ensures twin { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
                    → (take commitment_hash_size out_commitment_hash.new ≡ (fips.sigDecode p serialized.now).0)
@@ -180,8 +186,16 @@ signature::deserialize(…, serialized, out_commitment_hash, out_signer_response
 ```
 
 w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
-pkDecode's t₁ (Algorithm 23) from the bytes after ρ, and sigDecode's c̃ and z (Algorithm 27), whether
-the hint then decodes or not (its decoding, HintBitUnpack, has no functional contract). How: `lend-step-g` and `lend-step-a` (the
+pkDecode's t₁ (Algorithm 23) from the bytes after ρ, the whole of sigEncode (Algorithm 26),
+hint section (HintBitPack, Algorithm 20) included, and sigDecode's c̃ and z (Algorithm 27), whether
+the hint then decodes or not (its decoding, HintBitUnpack, has no functional contract).
+sigEncode's contract asks that the hint section be zeros on entry, as HintBitPack starts from
+0^(ω + k) and writes only the positions that it uses; `sign` clears the signature before signing.
+For HintBitPack, the loops' invariants say that what is left of the twin's recursion
+(`HintBitPack_i`, and `hint_after_row` inside a row), run from the code's Index and hint section,
+gives the twin's HintBitPack: each step of the code is one step of the twin's
+(`hint-step-0`, `hint-step-1`, `hint-row-done`), and a write at `offset + x` is a write at x of the
+section (`drop-set`) that leaves what is before it (`take-set-hi`). How: `lend-step-g` and `lend-step-a` (the
 same as `lend-step`, one polynomial a step, after ρ for pkEncode), `map-indices` and `of_fn-map`
 (of_fn over a vector's indices is a map over it), and, for pkDecode, that the twin's
 `slice pk (32 + 320 i) 320` is the code's `serialized[320 i..320 (i + 1)]` when
@@ -214,6 +228,7 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | t0's polynomial decoder reading the chunks in reverse | the loop's invariant refused |
 | pkEncode always encoding t1[0] | refused |
 | sigDecode reading every z[i] from the first 640 bytes | the loop's invariant refused |
+| sigEncode writing `(j / 2) as u8` for a hint's position j | refused |
 
 ## What is not proved
 
@@ -225,8 +240,8 @@ state the code's own byte expressions, so a changed expression no longer fits th
   bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
   units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
   with the factor 2³² explicit.
-- **The signature's encoding, and the hint of its decoding**: HintBitPack and HintBitUnpack, with
-  HintBitUnpack's refusals (Algorithms 20, 21), and so sigEncode and sigDecode's h; **skEncode and skDecode**, which also hash pk; and the
+- **The hint of the signature's decoding**: HintBitUnpack with its refusals (Algorithm 21), and so
+  sigDecode's h; **skEncode and skDecode**, which also hash pk; and the
   samplers, hashing, key generation, signing and verification end to end: tested only.
 - Vector-level Power2Round, Decompose and UseHint (`arithmetic::power2round_vector` and the like)
   have their per-coefficient contracts through the unit functions, but no contract in terms of the
