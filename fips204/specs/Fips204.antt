@@ -13,19 +13,21 @@
 -- Conventions:
 -- - A byte is a ℕ below 256, a byte string is `List ℕ`, and a bit string is `List Bool`, with
 --   true for 1 and the bit of index 0 first.
--- - An element of ℤ_q is a ℕ, read mod q: every function reads its inputs mod q and returns
+-- - An element of ℤ_q is a ℕ, read mod q: arithmetic in ℤ_q reads its operands mod q and returns
 --   values below q. FIPS 204 also casts integers into ℤ_q and back (§2.4.1); every integer that
 --   it so casts lies in (−(q − 1)/2, (q − 1)/2], and the twin holds such an integer as its residue
 --   mod q (so −1 is q − 1). Where FIPS 204 compares or rounds an integer, the twin reads the
---   residue back as that integer: `abs_q` gives |w mod± q| (§2.3), `is_positive` tests w > 0.
+--   residue back as that integer: `abs_q` gives |w mod± q| (§2.3), `is_positive` tests w > 0
+--   (docs/SPEC-REVIEW.md, departure 2).
 -- - A polynomial (of R, R_q or T_q) is a `List ℕ` of 256 coefficients, a vector is a `List` of
 --   polynomials, and a matrix `A` is read `A[i][j]`: a list of rows (i), each a list of
 --   polynomials (j). A hint h ∈ R_2^k holds coefficients 0 and 1. Lengths are not in the types:
 --   each function gives FIPS 204's result on inputs of the lengths that FIPS 204 states.
 -- - Every loop is a recursion, with the index and the state that the loop changes as arguments.
 --   A loop over a range recurs once for each index. A `while` loop recurs while its condition
---   holds; where FIPS 204 bounds it by nothing (Appendix C), a count of 2^64 steps bounds it,
---   which no input reaches in practice (docs/SPEC-REVIEW.md, departure 1).
+--   holds; where FIPS 204 bounds it by nothing (Appendix C), a count of 2^64 passes bounds it,
+--   so the twin is FIPS 204 on the inputs whose loops end within 2^64 passes (docs/SPEC-REVIEW.md,
+--   departure 1).
 -- - SHAKE128 and SHAKE256 are those of the FIPS 202 twin, Rattle.fips202.specs.Fips202.
 
 from Prim.Native.Nat use suc, zero, ℕ, max, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌

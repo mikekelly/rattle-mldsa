@@ -2,9 +2,10 @@
 
 Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follows.
 
-- `third_party/libcrux-ml-dsa/`: Cryspen libcrux, https://github.com/cryspen/libcrux, commit ba253df469d8, `libcrux-ml-dsa/` version 0.0.13: `src/` without the AVX2 and NEON code, `Cargo.toml`, `README.md`, and `proofs/fstar/spec/Spec.MLDSA.*.fst`; with libcrux's `LICENSE`. Apache License 2.0. Its hax/F* proofs cover the arithmetic, NTT, encoding and polynomial modules; signing, verification and sampling are not verified upstream.
+- `third_party/libcrux-ml-dsa/`: Cryspen libcrux, https://github.com/cryspen/libcrux, commit ba253df469d8, `libcrux-ml-dsa/` version 0.0.13: `src/` without the AVX2 and NEON code, `Cargo.toml`, `README.md`, and `proofs/fstar/spec/Spec.MLDSA.*.fst`; with libcrux's `LICENSE`. Apache License 2.0. Its hax/F* proofs cover the arithmetic, NTT, encoding and polynomial modules; signing, verification and sampling are not verified upstream. `tools/antt_kats_204.py` also reads the known answers of its unit tests (in `src/ntt.rs`, `src/sample.rs`, `src/encoding/*.rs`, `src/simd/tests.rs` and `src/simd/portable/arithmetic.rs`).
 - `testdata/acvp/`: NIST ACVP-Server, https://github.com/usnistgov/ACVP-Server, commit c719d09ba78c, `gen-val/json-files/` ML-DSA-keyGen-FIPS204, ML-DSA-sigGen-FIPS204 and ML-DSA-sigVer-FIPS204. From the National Institute of Standards and Technology; its notice is in `third_party/acvp/NOTICE.txt`.
 - `testdata/wycheproof/`: C2SP Wycheproof, https://github.com/C2SP/wycheproof, commit cb2308fa39a7, `testvectors_v1/mldsa_{65,87}_{verify,sign_seed,sign_noseed}_test.json`, and its `LICENSE`. Apache License 2.0.
+- FIPS 204, *Module-Lattice-Based Digital Signature Standard* (August 2024), https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf, fetched on 20 December 2026 and not kept in the repository: `fips204/specs/Fips204.antt` is written from it, and `docs/SPEC-REVIEW.md` reviews it against it. Its Appendix B's zetas are quoted in `tools/antt_kats_204.py`. SHA-256 `57239b9f84c03227eda3ca0991204dc7764c79af9ce2e6824eda774918d46b6b` (`NIST.FIPS.204.pdf`).
 - `testdata/cctv/PROVENANCE.md`: our note on C2SP CCTV's accumulated ML-DSA tests (commit b88c4b206254), with the hashes CCTV publishes. CC0 1.0.
 
 ```
