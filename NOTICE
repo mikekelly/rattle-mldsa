@@ -1,0 +1,25 @@
+rattle-mldsa
+Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
+
+It includes material from the following projects, under their own licences. SOURCES.md gives
+URLs, commits and hashes.
+
+Cryspen libcrux (libcrux-ml-dsa)
+  https://github.com/cryspen/libcrux, commit ba253df469d8
+  Apache License 2.0: third_party/libcrux-ml-dsa/LICENSE
+  - The ML-DSA code is ported from libcrux-ml-dsa's portable implementation, and modified for
+    Rattle: docs/PORTING.md lists the changes.
+
+Rattle
+  https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  Copyright 2026 Anthropic PBC. Apache License 2.0: third_party/rattle/LICENSE.txt, with
+  Rattle's NOTICE in third_party/rattle/NOTICE.txt
+  - MODULE.bazel repeats the Rust toolchain settings of rattle/MODULE.bazel.
+  - .bazelrc repeats some settings of rattle/.bazelrc.
+
+Test vectors
+  - testdata/acvp: from the National Institute of Standards and Technology's ACVP-Server,
+    unchanged. Its notice is in third_party/acvp/NOTICE.txt.
+  - testdata/wycheproof: C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
+    Apache License 2.0: testdata/wycheproof/LICENSE.
+  - testdata/cctv/PROVENANCE.md quotes CCTV's published hashes (CC0 1.0).
