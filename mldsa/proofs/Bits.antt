@@ -9,10 +9,11 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map
-from native.List use get_elem?, set
+from native.List use get_elem?, set, take, get_or
 from native.Nat use pow-succ', div-div-eq-div-mul
 from Rattle.mldsa.specs use zq, unit_bits_of, unit_num_of
-from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, BitsToBytes_i, bits_value, concat_bits
+from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, BitsToBytes_i, bits_value, concat_bits,
+    BytesToBits, BitUnpack_i, BitsToInteger, sub_q
 from native.Bits use bit_or_comm, bit_or-eq-add, bit_and-eq-zero, bit_and-two-pow-sub-one
 from RattleIntegers.Integer use positive_part, floor_div
 from RattleLanguage.Operators use bitwise, wrap
@@ -160,3 +161,118 @@ t0-bytes n0 n1 n2 n3 n4 n5 n6 n7 s0 s1 s2 s3 s4 s5 s6 s7 =
     (grind (and255 (n6 / 2 ^ 2) (omega (s6)), s0, s1, s2, s3, s4, s5, s6, s7))
     (grind (wrap-pos (n7 * 2 ^ 3) (omega (s7)), and255 (n7 * 2 ^ 3) (omega (s7)), or-disjoint 3 (n6 / 2 ^ 10) ((n7 * 2 ^ 3) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
     (grind (s0, s1, s2, s3, s4, s5, s6, s7))
+
+-- ---- Decoding
+
+-- The number whose bytes, from the least significant, are B.
+abbrev pub bytes_num : List ℕ → ℕ
+bytes_num [] = 0
+bytes_num (x ∷ B) = x + 256 * bytes_num B
+
+-- BytesToBits(B) is IntegerToBits of B's number.
+pub BytesToBits-num : (B : List ℕ) → ((i x : ℕ) → get_elem? B i ≡ Some x → x < 256)
+  → BytesToBits B ≡ IntegerToBits (bytes_num B) (8 * length B)
+unfolding BytesToBits
+BytesToBits-num [] small = refl
+BytesToBits-num (x ∷ B) small =
+  let here : x < 2 ^ 8 = omega (small 0 x refl) in
+  let ih = BytesToBits-num B (λ i y at. small (suc i) y at) in
+  let a = itb-append 8 x (bytes_num B) (8 * length B) here in
+  let e : 8 + 8 * length B ≡ 8 * length (x ∷ B) = grind in
+  grind (ih, a, e)
+
+pub take-itb : (c N m : ℕ) → take c (IntegerToBits N (c + m)) ≡ IntegerToBits N c
+take-itb zero N m = refl
+take-itb (suc c) N m = grind (take-itb c (N / 2) m)
+
+-- What BitUnpack_i reads from IntegerToBits(M, c · n): n values of c bits, b − each in ℤ_q.
+abbrev pub unpack_list : ℕ → ℕ → ℕ → ℕ → List ℕ
+unpack_list zero b c M = []
+unpack_list (suc n) b c M = sub_q b (BitsToInteger (IntegerToBits M c) c) ∷ unpack_list n b c (M / 2 ^ c)
+
+pub BitUnpack-itb : (n b c M : ℕ) → BitUnpack_i n b c (IntegerToBits M (c * n)) ≡ unpack_list n b c M
+BitUnpack-itb zero b c M = refl
+BitUnpack-itb (suc n) b c M =
+  let e : c * suc n ≡ c + c * n = grind in
+  let t = take-itb c M (c * n) in
+  let d = drop-itb c M (c * n) in
+  let ih = BitUnpack-itb n b c (M / 2 ^ c) in
+  grind (e, t, d, ih)
+
+-- BitsToInteger reads back IntegerToBits, for the widths that the decoders use.
+-- Bit k of IntegerToBits(v, α), as 0 or 1.
+pub bit-at : (v α k : ℕ) → k < α → cond (get_or (IntegerToBits v α) k false) 1 0 ≡ (v / 2 ^ k) % 2
+bit-at v zero k lt = absurd (omega (lt))
+bit-at v (suc α) zero lt = grind
+bit-at v (suc α) (suc k) lt =
+  let ih = bit-at (v / 2) α k (omega (lt)) in
+  let e : v / 2 / 2 ^ k ≡ v / 2 ^ suc k = div-div-eq-div-mul v 2 (2 ^ k) ∙ ap (λ d. v / d) (sym (pow-succ' 2 k)) in
+  grind (ih, e)
+
+pub bti13 : (x : ℕ) → BitsToInteger (IntegerToBits x 13) 13 ≡ x % 8192
+bti13 x =
+  let d0 : x / 2 ^ 0 ≡ 2 * (x / 2 ^ 1) + (x / 2 ^ 0) % 2 = omega in
+  let d1 : x / 2 ^ 1 ≡ 2 * (x / 2 ^ 2) + (x / 2 ^ 1) % 2 = omega in
+  let d2 : x / 2 ^ 2 ≡ 2 * (x / 2 ^ 3) + (x / 2 ^ 2) % 2 = omega in
+  let d3 : x / 2 ^ 3 ≡ 2 * (x / 2 ^ 4) + (x / 2 ^ 3) % 2 = omega in
+  let d4 : x / 2 ^ 4 ≡ 2 * (x / 2 ^ 5) + (x / 2 ^ 4) % 2 = omega in
+  let d5 : x / 2 ^ 5 ≡ 2 * (x / 2 ^ 6) + (x / 2 ^ 5) % 2 = omega in
+  let d6 : x / 2 ^ 6 ≡ 2 * (x / 2 ^ 7) + (x / 2 ^ 6) % 2 = omega in
+  let d7 : x / 2 ^ 7 ≡ 2 * (x / 2 ^ 8) + (x / 2 ^ 7) % 2 = omega in
+  let d8 : x / 2 ^ 8 ≡ 2 * (x / 2 ^ 9) + (x / 2 ^ 8) % 2 = omega in
+  let d9 : x / 2 ^ 9 ≡ 2 * (x / 2 ^ 10) + (x / 2 ^ 9) % 2 = omega in
+  let d10 : x / 2 ^ 10 ≡ 2 * (x / 2 ^ 11) + (x / 2 ^ 10) % 2 = omega in
+  let d11 : x / 2 ^ 11 ≡ 2 * (x / 2 ^ 12) + (x / 2 ^ 11) % 2 = omega in
+  let d12 : x / 2 ^ 12 ≡ 2 * (x / 2 ^ 13) + (x / 2 ^ 12) % 2 = omega in
+  let whole : x ≡ 8192 * (x / 2 ^ 13) + x % 8192 = omega in
+  grind (bit-at x 13 0 (omega), bit-at x 13 1 (omega), bit-at x 13 2 (omega), bit-at x 13 3 (omega), bit-at x 13 4 (omega), bit-at x 13 5 (omega), bit-at x 13 6 (omega), bit-at x 13 7 (omega), bit-at x 13 8 (omega), bit-at x 13 9 (omega), bit-at x 13 10 (omega), bit-at x 13 11 (omega), bit-at x 13 12 (omega), d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, whole)
+
+-- A list of 13 bytes, from its entries.
+pub thirteen : (xs : List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 : ℕ) → length xs ≡ 13
+  → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1 → get_elem? xs 2 ≡ Some a2 → get_elem? xs 3 ≡ Some a3 → get_elem? xs 4 ≡ Some a4 → get_elem? xs 5 ≡ Some a5 → get_elem? xs 6 ≡ Some a6 → get_elem? xs 7 ≡ Some a7 → get_elem? xs 8 ≡ Some a8 → get_elem? xs 9 ≡ Some a9 → get_elem? xs 10 ≡ Some a10 → get_elem? xs 11 ≡ Some a11 → get_elem? xs 12 ≡ Some a12
+  → xs ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ a10 ∷ a11 ∷ a12 ∷ []
+thirteen ([]) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12)
+thirteen (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = absurd (grind (l))
+
+-- Eight writes, one to each entry of an eight-entry list.
+pub set8 : (l : List ℤ) (a0 a1 a2 a3 a4 a5 a6 a7 : ℤ) → length l ≡ 8 → set (set (set (set (set (set (set (set l 0 a0) 1 a1) 2 a2) 3 a3) 4 a4) 5 a5) 6 a6) 7 a7 ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ []
+set8 ([]) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l = refl
+set8 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 l = absurd (grind (l))
+
+-- Lists of 8, entry by entry.
+pub cons8 : {A : Type 0} (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 → a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []
+cons8 a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 e0 e1 e2 e3 e4 e5 e6 e7 = grind (e0, e1, e2, e3, e4, e5, e6, e7)
+
+-- t0's decoding of 13 bytes, whose number is M: eight 13-bit values, 2^12 − each in ℤ_q.
+pub t0-unpack : (M : ℕ) → unpack_list 8 4096 13 M ≡ sub_q 4096 (M % 8192) ∷ sub_q 4096 (M / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 / 8192 / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 / 8192 / 8192 / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 % 8192) ∷ sub_q 4096 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 % 8192) ∷ []
+t0-unpack M =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (ap (sub_q 4096) (bti13 (M)))
+    (ap (sub_q 4096) (bti13 (M / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192)))
+    (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 / 8192)))

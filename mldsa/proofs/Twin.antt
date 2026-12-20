@@ -66,3 +66,7 @@ pub sub_q-int : (b : ℕ) (v : ℤ) → b < 8380417 → v ≤ℤ pos b → pos b
   → pos (sub_q b (zq v)) ≡ pos b -ℤ v
 sub_q-int b (pos n) small le lt = grind (small, le, lt, integers)
 sub_q-int b (negsuc m) small le lt = grind (small, le, lt, integers)
+
+-- The residue of b − x, for b and x below q, is b − x in ℤ_q.
+pub zq-sub : (b x : ℕ) → b < 8380417 → x < 8380417 → zq (pos b -ℤ pos x) ≡ sub_q b x
+zq-sub b x sb sx = grind (sb, sx, integers)

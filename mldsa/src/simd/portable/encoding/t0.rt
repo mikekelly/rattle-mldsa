@@ -9,6 +9,7 @@ use crate::{constants::BITS_IN_LOWER_PART_OF_T, simd::portable::vector_type::Coe
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 // If t0 is a signed representative, change it to an unsigned one and
 // vice versa.
@@ -56,6 +57,7 @@ pub fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
 pub fn deserialize(serialized: &[u8], simd_unit: &mut Coefficients)
     requires { length serialized.now ≡ 13 }
     ensures { specs.ranged (neg_ℤ (pos 4095)) (pos 4096) simd_unit.new.values }
+    ensures twin { map specs.zq simd_unit.new.values ≡ fips.BitUnpack_i 8 4096 13 (fips.BytesToBits serialized.now) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 13)` is a `requires`.
 
