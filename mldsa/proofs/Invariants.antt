@@ -223,7 +223,14 @@ simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 = record {
 
 abbrev pub simd-portable-encoding-t1-deserialize {𝓁} : simd-portable-encoding-t1-deserialize-given {𝓁, _}
 simd-portable-encoding-t1-deserialize = record {
-  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (pos 0) (pos 1023) now.simd_unit.old.values (4 * now.i);
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (pos 0) (pos 1023) now.simd_unit.old.values (4 * now.i)
+    × ((k b0 b1 b2 b3 b4 : ℕ) → k < now.i
+        → get_elem? now.serialized.now (5 * k) ≡ Some b0 → get_elem? now.serialized.now (5 * k + 1) ≡ Some b1
+        → get_elem? now.serialized.now (5 * k + 2) ≡ Some b2 → get_elem? now.serialized.now (5 * k + 3) ≡ Some b3
+        → get_elem? now.serialized.now (5 * k + 4) ≡ Some b4
+        → (j : ℕ) → j < 4
+        → get_elem? now.simd_unit.old.values (4 * k + j)
+            ≡ Some (pos ((b0 + 256 * b1 + 65536 * b2 + 16777216 * b3 + 4294967296 * b4) / 1024 ^ j % 1024)));
 }
 
 -- ---- polynomial.rt: each loop changes the units before i.

@@ -13,7 +13,7 @@ from native.List use get_elem?, set, take, get_or
 from native.Nat use pow-succ', div-div-eq-div-mul
 from Rattle.mldsa.specs use zq, unit_bits_of, unit_num_of
 from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, BitsToBytes_i, bits_value, concat_bits,
-    BytesToBits, BitUnpack_i, BitsToInteger, sub_q
+    BytesToBits, BitUnpack_i, BitsToInteger, sub_q, SimpleBitUnpack_i
 from native.Bits use bit_or_comm, bit_or-eq-add, bit_and-eq-zero, bit_and-two-pow-sub-one
 from RattleIntegers.Integer use positive_part, floor_div
 from RattleLanguage.Operators use bitwise, wrap
@@ -434,3 +434,54 @@ ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 �
 
 pub cons10 : {A : Type 0} (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 → a8 ≡ b8 → a9 ≡ b9 → a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ []
 cons10 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9)
+
+-- What SimpleBitUnpack_i reads from IntegerToBits(M, c · n): n values of c bits.
+abbrev pub simple_unpack_list : ℕ → ℕ → ℕ → List ℕ
+simple_unpack_list zero c M = []
+simple_unpack_list (suc n) c M = BitsToInteger (IntegerToBits M c) c ∷ simple_unpack_list n c (M / 2 ^ c)
+
+pub SimpleBitUnpack-itb : (n c M : ℕ) → SimpleBitUnpack_i n c (IntegerToBits M (c * n)) ≡ simple_unpack_list n c M
+SimpleBitUnpack-itb zero c M = refl
+SimpleBitUnpack-itb (suc n) c M =
+  let e : c * suc n ≡ c + c * n = grind in
+  let t = take-itb c M (c * n) in
+  let d = drop-itb c M (c * n) in
+  let ih = SimpleBitUnpack-itb n c (M / 2 ^ c) in
+  grind (e, t, d, ih)
+
+pub bti10 : (x : ℕ) → BitsToInteger (IntegerToBits x 10) 10 ≡ x % 1024
+bti10 x =
+  let d0 : x / 2 ^ 0 ≡ 2 * (x / 2 ^ 1) + (x / 2 ^ 0) % 2 = omega in
+  let d1 : x / 2 ^ 1 ≡ 2 * (x / 2 ^ 2) + (x / 2 ^ 1) % 2 = omega in
+  let d2 : x / 2 ^ 2 ≡ 2 * (x / 2 ^ 3) + (x / 2 ^ 2) % 2 = omega in
+  let d3 : x / 2 ^ 3 ≡ 2 * (x / 2 ^ 4) + (x / 2 ^ 3) % 2 = omega in
+  let d4 : x / 2 ^ 4 ≡ 2 * (x / 2 ^ 5) + (x / 2 ^ 4) % 2 = omega in
+  let d5 : x / 2 ^ 5 ≡ 2 * (x / 2 ^ 6) + (x / 2 ^ 5) % 2 = omega in
+  let d6 : x / 2 ^ 6 ≡ 2 * (x / 2 ^ 7) + (x / 2 ^ 6) % 2 = omega in
+  let d7 : x / 2 ^ 7 ≡ 2 * (x / 2 ^ 8) + (x / 2 ^ 7) % 2 = omega in
+  let d8 : x / 2 ^ 8 ≡ 2 * (x / 2 ^ 9) + (x / 2 ^ 8) % 2 = omega in
+  let d9 : x / 2 ^ 9 ≡ 2 * (x / 2 ^ 10) + (x / 2 ^ 9) % 2 = omega in
+  let whole : x ≡ 1024 * (x / 2 ^ 10) + x % 1024 = omega in
+  grind (bit-at x 10 0 (omega), bit-at x 10 1 (omega), bit-at x 10 2 (omega), bit-at x 10 3 (omega), bit-at x 10 4 (omega), bit-at x 10 5 (omega), bit-at x 10 6 (omega), bit-at x 10 7 (omega), bit-at x 10 8 (omega), bit-at x 10 9 (omega), d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, whole)
+
+-- t1's decoding of 10 bytes, whose number is M: eight 10-bit values.
+pub t1-unpack : (M : ℕ) → simple_unpack_list 8 10 M ≡ M % 1024 ∷ M / 1024 % 1024 ∷ M / 1024 / 1024 % 1024 ∷ M / 1024 / 1024 / 1024 % 1024 ∷ M / 1024 / 1024 / 1024 / 1024 % 1024 ∷ M / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 ∷ M / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 ∷ M / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 ∷ []
+t1-unpack M =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (bti10 (M))
+    (bti10 (M / 1024))
+    (bti10 (M / 1024 / 1024))
+    (bti10 (M / 1024 / 1024 / 1024))
+    (bti10 (M / 1024 / 1024 / 1024 / 1024))
+    (bti10 (M / 1024 / 1024 / 1024 / 1024 / 1024))
+    (bti10 (M / 1024 / 1024 / 1024 / 1024 / 1024 / 1024))
+    (bti10 (M / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 / 1024))
+
+-- t1's decoding of five bytes into four 10-bit values, as the code computes it.
+pub t1-decode-vals : (B0 B1 B2 B3 B4 : ℕ) → B0 < 256 → B1 < 256 → B2 < 256 → B3 < 256 → B4 < 256
+  → (bitwise bit_and i32 (bitwise bit_or i32 (pos B0) (wrap i32 (pos B1 *ℤ pos (2 ^ 8)))) (pos 1023) ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1024 ^ 0 % 1024)) × (bitwise bit_and i32 (bitwise bit_or i32 (floor_div (pos B1) (2 ^ 2)) (wrap i32 (pos B2 *ℤ pos (2 ^ 6)))) (pos 1023) ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1024 ^ 1 % 1024)) × (bitwise bit_and i32 (bitwise bit_or i32 (floor_div (pos B2) (2 ^ 4)) (wrap i32 (pos B3 *ℤ pos (2 ^ 4)))) (pos 1023) ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1024 ^ 2 % 1024)) × (bitwise bit_and i32 (bitwise bit_or i32 (floor_div (pos B3) (2 ^ 6)) (wrap i32 (pos B4 *ℤ pos (2 ^ 2)))) (pos 1023) ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1024 ^ 3 % 1024))
+t1-decode-vals B0 B1 B2 B3 B4 s0 s1 s2 s3 s4 =
+  ( grind (wrap-pos (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)), or-pos (B0) (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 8 (B0) (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B0) + B1 * 2 ^ 8) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B0) + B1 * 2 ^ 8), s0, s1, s2, s3, s4)
+  , grind (wrap-pos (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)), or-pos (B1 / 2 ^ 2) (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 6 (B1 / 2 ^ 2) (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B1 / 2 ^ 2) + B2 * 2 ^ 6) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B1 / 2 ^ 2) + B2 * 2 ^ 6), s0, s1, s2, s3, s4)
+  , grind (wrap-pos (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)), or-pos (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 4 (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B2 / 2 ^ 4) + B3 * 2 ^ 4) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B2 / 2 ^ 4) + B3 * 2 ^ 4), s0, s1, s2, s3, s4)
+  , grind (wrap-pos (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)), or-pos (B3 / 2 ^ 6) (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 2 (B3 / 2 ^ 6) (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B3 / 2 ^ 6) + B4 * 2 ^ 2) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B3 / 2 ^ 6) + B4 * 2 ^ 2), s0, s1, s2, s3, s4) )

@@ -37,6 +37,7 @@ pub fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
 pub fn deserialize(serialized: &[u8], simd_unit: &mut Coefficients)
     requires { length serialized.now ≡ 10 }
     ensures { specs.ranged (pos 0) (pos 1023) simd_unit.new.values }
+    ensures twin { map specs.zq simd_unit.new.values ≡ fips.SimpleBitUnpack_i 8 10 (fips.BytesToBits serialized.now) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 10)` is a `requires`.
 

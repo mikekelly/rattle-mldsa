@@ -9,7 +9,8 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
-from Rattle.mldsa.crate.proofs.Lemmas use ranged_upto-set, ranged_upto-zero, ranged-of-upto, bits, and-mask, or3-small
+from Rattle.mldsa.crate.proofs.Lemmas use ranged_upto-set, ranged_upto-zero, ranged-of-upto, bits, and-mask, or3-small, at-between, same-at
+from Rattle.mldsa.crate.proofs.Bits use t1-decode-vals
 from RattleLanguage.Operators use bitwise
 from RattleLanguage.Syntax use i32
 from Rattle.mldsa.specs use within, bounded, ranged, ranged_upto, in_range
@@ -85,6 +86,49 @@ simd-portable-encoding-t1-deserialize-loop-i-preserved known =
     ( grind (lengths, inv.0)
     , ranged_upto-set lo hi _ (4 * i + 3) _ _ (omega) (ranged_upto-set lo hi _ (4 * i + 2) _ _ (omega)
         (ranged_upto-set lo hi _ (4 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (4 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))
+    , λ k b0 b1 b2 b3 b4 lt at0 at1 at2 at3 at4 j jl.
+        let cases : (k < i) ⊎ (k ≡ i) = omega (lt) in
+        elim cases [
+          inl before ↦
+            let o = inv.2 k b0 b1 b2 b3 b4 before at0 at1 at2 at3 at4 j jl in
+            grind (o, before, jl, at_set_other, lengths, inv.0)
+        | inr here ↦
+            let ser = known.args.serialized.now in
+            let cb = known.index-bytes.ensures.value in
+            let e0 : get_elem? ser (5 * i + 0) ≡ Some known.element-bytes.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 0 (omega) in grind (cb, known.element-bytes.is, a) in
+            let bb0 : b0 ≡ known.element-bytes.value = same-at ser (5 * i + 0) b0 _ (grind (at0, here)) e0 in
+            let sm0 : known.element-bytes.value < 256 = grind (known.ranges.serialized-items, e0) in
+            let e1 : get_elem? ser (5 * i + 1) ≡ Some known.element-bytes-2.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 1 (omega) in grind (cb, known.element-bytes-2.is, a) in
+            let bb1 : b1 ≡ known.element-bytes-2.value = same-at ser (5 * i + 1) b1 _ (grind (at1, here)) e1 in
+            let sm1 : known.element-bytes-2.value < 256 = grind (known.ranges.serialized-items, e1) in
+            let e2 : get_elem? ser (5 * i + 2) ≡ Some known.element-bytes-3.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 2 (omega) in grind (cb, known.element-bytes-3.is, a) in
+            let bb2 : b2 ≡ known.element-bytes-3.value = same-at ser (5 * i + 2) b2 _ (grind (at2, here)) e2 in
+            let sm2 : known.element-bytes-3.value < 256 = grind (known.ranges.serialized-items, e2) in
+            let e3 : get_elem? ser (5 * i + 3) ≡ Some known.element-bytes-4.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 3 (omega) in grind (cb, known.element-bytes-4.is, a) in
+            let bb3 : b3 ≡ known.element-bytes-4.value = same-at ser (5 * i + 3) b3 _ (grind (at3, here)) e3 in
+            let sm3 : known.element-bytes-4.value < 256 = grind (known.ranges.serialized-items, e3) in
+            let e4 : get_elem? ser (5 * i + 4) ≡ Some known.element-bytes-5.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 4 (omega) in grind (cb, known.element-bytes-5.is, a) in
+            let bb4 : b4 ≡ known.element-bytes-5.value = same-at ser (5 * i + 4) b4 _ (grind (at4, here)) e4 in
+            let sm4 : known.element-bytes-5.value < 256 = grind (known.ranges.serialized-items, e4) in
+            let v = t1-decode-vals known.element-bytes.value known.element-bytes-2.value known.element-bytes-3.value known.element-bytes-4.value known.element-bytes-5.value sm0 sm1 sm2 sm3 sm4 in
+            let below : i < 2 = omega (known.loop-i-test.is, known.len.ensures.value, known.requires) in
+            let jc : (j ≡ 0) ⊎ (j ≡ 1) ⊎ (j ≡ 2) ⊎ (j ≡ 3) = omega (jl) in
+            elim jc [
+              inl j0 ↦ grind (v.0, j0, here, bb0, bb1, bb2, bb3, bb4, known.byte0.is, known.byte1.is, known.byte2.is, known.byte3.is, known.byte4.is, known.mask.is, at_set_same, at_set_other, lengths, inv.0, below)
+            | inr r1 ↦ elim r1 [
+                inl j1 ↦ grind (v.1, j1, here, bb0, bb1, bb2, bb3, bb4, known.byte0.is, known.byte1.is, known.byte2.is, known.byte3.is, known.byte4.is, known.mask.is, at_set_same, at_set_other, lengths, inv.0, below)
+              | inr r2 ↦ elim r2 [
+                  inl j2 ↦ grind (v.2, j2, here, bb0, bb1, bb2, bb3, bb4, known.byte0.is, known.byte1.is, known.byte2.is, known.byte3.is, known.byte4.is, known.mask.is, at_set_same, at_set_other, lengths, inv.0, below)
+                | inr j3 ↦ grind (v.3, j3, here, bb0, bb1, bb2, bb3, bb4, known.byte0.is, known.byte1.is, known.byte2.is, known.byte3.is, known.byte4.is, known.mask.is, at_set_same, at_set_other, lengths, inv.0, below)
+                ]
+              ]
+            ]
+        ]
     )
 
 -- change_t0_interval of a 13-bit field is in [-4095, 4096].
