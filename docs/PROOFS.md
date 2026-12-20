@@ -123,6 +123,25 @@ coefficient is in (−bound, bound), and, for coefficients within (q − 1)/2, e
 `vector_infinity_norm_exceeds` gain the same `exact` clause, so the polynomial's and the vector's
 checks are exact too (signing's ‖z‖∞, ‖r₀‖∞ and ‖ct₀‖∞ checks and verification's ‖z‖∞ check).
 
+The two clauses have different reach. The `exact` one, a comparison of the stored integers with
+the bound, applies at every call. The `twin` one, FIPS 204's ‖w mod± q‖∞, needs every
+coefficient within ±4,190,208, (q − 1)/2, and only some calls establish that: verification's
+check of z (coefficients within 524,288) and the key policy's check of s1 and s2 (within 11) do;
+signing's checks of z, r₀ and ct₀ don't, since the bounds proved there are 4,735,466, 4,473,066
+and 4,211,178. At those three, the proved meaning is the integer comparison.
+
+```
+fn secret_vectors_in_range(eta, s1, s2) -> bool                // src/ml_dsa_generic.rt
+    ensures exact { specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s1.now
+                      × specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s2.now
+                    → result ≡ true }
+```
+
+The key policy's check. With its existing `result ≡ true → …`, it returns true exactly when
+every decoded coefficient of s1 and s2 is in [-η, η]. Proved by the default tactic from the
+vector check's `exact` clause, with bound η + 1. Signing's use of the result is not in a
+contract (README, "What is proved").
+
 ### Encodings of a SIMD unit (`src/simd/portable/encoding/`)
 
 | Function | Contract | FIPS 204 |
@@ -237,14 +256,18 @@ In FIPS 204's terms:
 - pkEncode (Algorithm 22) of the public key, and pkDecode's t₁ (Algorithm 23) from the bytes
   after ρ;
 - the whole of sigEncode (Algorithm 26), its hint section HintBitPack (Algorithm 20) included. The
-  contract asks that the hint section be zeros on entry, as HintBitPack starts from 0^(ω + k) and
-  writes only the positions that it uses; `sign` clears the signature before signing;
+  clause assumes that the hint section is zeros on entry, as HintBitPack starts from 0^(ω + k) and
+  writes only the positions that it uses. That is a premise of the clause, not a `requires`, so
+  no call is checked against it: `sign` and `sign_from_seed` clear the signature, and
+  `sign_internal` writes nothing to it before the encoder, which is read in the code, not
+  proved;
 - sigDecode (Algorithm 27): c̃ and z, whether or not the hint then decodes; and the hint itself.
   The decoder returns `Ok` exactly when the twin's HintBitUnpack (Algorithm 21) gives a hint, which
   is then the one decoded, and `MalformedHintError` exactly when it gives ⊥: FIPS 204's refusals
   of a count that decreases or exceeds ω, of indices that do not increase within a row, and of
-  non-zero padding. The `hint` clause asks that the hint buffer be zeros on entry, as
-  HintBitUnpack starts from zeros.
+  non-zero padding. The `hint` clause assumes that the hint array is zeros on entry, as
+  HintBitUnpack starts from zeros: again a premise, not a `requires`; `verify_internal` creates
+  it as zeros, which is read in the code.
 
 How: `lend-step-g` and `lend-step-a` (as `lend-step`, a polynomial at a time, and after ρ for
 pkEncode), `map-indices` and `of_fn-map` (of_fn over a vector's indices is a map over it), and,

@@ -1,3 +1,7 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/lib.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
 //! ML-DSA-65 and ML-DSA-87 (FIPS 204), ported from Cryspen libcrux-ml-dsa's portable code.
 //!
 //! The public API is in `ml_dsa_65` and `ml_dsa_87`: key generation from a 32-byte seed,

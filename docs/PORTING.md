@@ -50,7 +50,7 @@ gone and the generic code calls the portable functions directly:
 | libcrux | Rattle port | Why |
 |---|---|---|
 | ML-DSA-44, ML-DSA-65 and ML-DSA-87 | ML-DSA-65 and ML-DSA-87 | Out of scope. With it go the branches that only ML-DSA-44 takes: γ2 = 95,232 in `decompose_element` and `use_one_hint`, γ1 = 2^17 (`serialize_when_gamma1_is_2_pow_17`, `deserialize_when_gamma1_is_2_pow_17`, the 576-byte mask buffers of `sample_mask_vector`), and 6-bit commitments (`serialize_6`). Each `match` on γ1, γ2 or the commitment's size that chose between them, with its `unreachable!()` arm, is gone, and the function `requires` the value that ML-DSA-65 and ML-DSA-87 share (γ1 = 2^19, γ2 = 261,888, 4-bit commitments). |
-| `debug_assert!(…)` | A `requires`, an `ensures`, a loop invariant in `mldsa/proofs/Invariants.antt`, or a `prove!` in the body | A Rattle assertion is a proof goal, checked at every call instead of at run time. The asserts on lengths and on parameter values (`dimension == 4 \|\| dimension == 5 \|\| dimension == 7`, `elements_requested <= 4`, `serialized.len() == 13` and the like) are `requires`. |
+| `debug_assert!(…)` | A `requires`, an `ensures`, a loop invariant in `mldsa/proofs/Invariants.antt`, or a `prove!` in the body | A Rattle assertion is a proof goal, checked at every call instead of at run time. The asserts on lengths and on parameter values (`elements_requested <= 4`, `serialized.len() == 13` and the like) are `requires`. One is looser: `sample_mask_vector`'s `dimension == 4 \|\| dimension == 5 \|\| dimension == 7` is `4 ≤ dimension ≤ 7`, which also admits 6; ML-DSA-65 and ML-DSA-87 pass 5 and 7. |
 | hax `#[requires]`, `#[ensures]` and `fstar!` assertions | Contracts in terms of `mldsa/specs/Lib.antt` (below) | Rattle checks its own logic, AnTT, not F*. |
 | `cloop!` over `iter()`, `iter().enumerate()`, `chunks_exact(n)` | `for i in 0..n` with indexing; comments name the original form | Iterator adapters are hard to state invariants over. `chunks_exact(n).enumerate()` becomes slices `[n * i..n * i + n]` of the same bytes. |
 | `for start_index in (0..matrix.len()).step_by(4)` (`samplex4::matrix_flat`) | `while start_index < matrix.len() { …; start_index += 4 }` | The same reason. |
@@ -90,11 +90,15 @@ no check: its 13-bit fields give 2^12 − f, which covers exactly [−(2^12 − 
 of a well-formed t0.
 
 The check runs between decoding and the NTT, on the vectors that signing then uses:
-`secret_vectors_in_range(eta, s1, s2)` is proved to ensure that if it returns true, every
-coefficient of s1 and of s2 is in [-η, η] (`specs.polys_ranged`). The converse is tested, not
-proved: `tests/vectors.py` builds keys from an ACVP key with the first coefficient of s1, or of
-s2, set to η and to −η (signed) and to −η − 1 and the lowest value the encoding allows
-(refused). The check is libcrux's own norm check (`vector_infinity_norm_exceeds`, with bound
+`secret_vectors_in_range(eta, s1, s2)` is proved to return true exactly when every coefficient
+of s1 and of s2 is in [-η, η] (`specs.polys_ranged`; one `ensures` for each direction). That
+`sign_internal` returns `InvalidSigningKey` when it returns false, and only then, is in no
+contract: neither `deserialize_secret_vectors_then_ntt`'s, which states only the bounds of its
+outputs, nor `sign_internal`'s, `sign_mut`'s or the public `sign`'s, which have no functional
+postcondition. It is read in the code (one `if` on the result) and tested: `tests/vectors.py`
+builds keys from an ACVP key with the first coefficient of s1, or of s2, set to η and to −η
+(signed) and to −η − 1 and the lowest value the encoding allows (refused, with the driver
+reporting `InvalidSigningKey`). The check is libcrux's own norm check (`vector_infinity_norm_exceeds`, with bound
 η + 1): it reads every coefficient of a key in range, and can stop early only at a polynomial
 out of range, so its timing says only whether, and roughly where, a key is malformed.
 `sign_from_seed` makes its key from the seed, so that key always passes.
@@ -173,19 +177,25 @@ with every index in bounds and no overflow, but not proved to terminate.
   `ml_dsa_generic::generate_key_pair`, `sign_internal`, `verify_internal`, `sign_mut` and
   `verify`; and the eight public functions of `ml_dsa_65` and `ml_dsa_87`.
 
-Signing's own rejection loop is not a reason for this: libcrux bounds it at 814 attempts and
-returns `RejectionSamplingError` after them, which happens with probability at most 2^-256, and
-that loop is proved to end. Signing is partial only because each attempt calls SampleInBall
-(and key expansion calls RejNTTPoly and RejBoundedPoly). Everything else in the crate is total.
+Signing's own rejection loop is bounded: libcrux stops it after 814 attempts and returns
+`RejectionSamplingError` (FIPS 204, Appendix C, puts the probability of that at most 2^-256,
+under its analysis's assumptions). The loop invariant proves the attempt counter at most 814 and
+the mask's domain separator at most 7 per attempt, but has no termination measure: a loop in a
+`#[partial]` function needs none, and each attempt calls SampleInBall (and key expansion calls
+RejNTTPoly and RejBoundedPoly), which are partial. So if the samplers return, the loop ends with
+a signature or `RejectionSamplingError`; that signing terminates is not proved. Everything else
+in the crate is total.
 
 ## Constant time
 
-Rattle makes no claim about timing. The port keeps libcrux's code shape on secret data: no
-branch, index or division was added that depends on a secret. The changes to instruction
-shape are:
+Rattle makes no claim about timing, and neither does this port: nothing here shows that any
+operation's timing is independent of secret data, at the source or in machine code. The port
+follows libcrux's code on secret data. One change adds a branch on secret data, the key
+policy's check (below). The changes to instruction shape are:
 
 - `& 0xFF` before a truncating `as u8` (encodings and domain separators): one AND that the
-  truncation already implies, on the same value; LLVM folds it.
+  truncation already implies, on the same value. Whether it survives into the executable is up
+  to Rattle's own code generator; nobody has looked.
 - `cast_unsigned` and `cast_signed` in `montgomery_reduce_element`: the same reinterpretations
   as Rust's `as`.
 - The `match`es on γ1, γ2 and the commitment size are gone (above): branches on public
@@ -199,18 +209,18 @@ shape are:
 - `from_le_bytes` of eight indexed bytes in `sample_challenge_ring_element`: the same load of
   public data (the challenge seed c̃ is part of the signature).
 - `sign` and `sign_from_seed` clear the signature array before signing: stores of zeros.
-- The key policy's check of s1 and s2 (above): a norm check over every coefficient of a valid
-  key with no early exit, and a branch on whether the key is valid, whose result `sign`
-  returns anyway. The NTT of s1 and s2 now runs after both are decoded rather than
+- The key policy's check of s1 and s2 (above), on secret data: a norm check that reads every
+  coefficient of a valid key but can stop at the first polynomial out of range, and a branch on
+  whether the key is valid, whose result `sign` returns anyway. The NTT of s1 and s2 now runs after both are decoded rather than
   interleaved with the decoding.
 - SHAKE is rattle-sha3's Keccak rather than libcrux-sha3's: a fixed sequence of operations per
   block, with no branch or index on the state.
 
 Timing that libcrux accepts, and that this port keeps:
 
-- Signing's rejection loop: the number of attempts, and which norm check rejected an attempt
-  (libcrux's comments cite §5.5 of the Dilithium round-3 specification). This is public by
-  design in FIPS 204.
+- Signing's rejection loop: the number of attempts, and which norm check rejected an attempt.
+  libcrux's comments argue that revealing these is safe, citing §5.5 of the Dilithium round-3
+  specification and its qualifications; FIPS 204 itself doesn't make that argument.
 - The rejection samplers' running time depends on SHAKE's output: public for the matrix A, and
   for s1 and s2 only through how many bytes RejBoundedPoly consumes.
 - `compute_one_hint` evaluates `(low > gamma2) || (low < -gamma2) || (low == -gamma2 && high !=

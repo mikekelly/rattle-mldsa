@@ -439,9 +439,9 @@ fn eta_bound(eta: Eta) -> i32
 }
 
 /// Rattle: not in libcrux. Whether every coefficient of s1 and s2, as skDecode decodes them
-/// (FIPS 204, Algorithm 25), is in [-η, η]. skDecode's BitUnpack gives values as low as
-/// η - 7 (η = 2) or η - 15 (η = 4) for a malformed key, and the check refuses those. Like
-/// libcrux's norm checks, it reads every coefficient of an in-range vector, and can stop
+/// (FIPS 204, Algorithm 25), is in [-η, η]: true exactly then. skDecode's BitUnpack gives values
+/// as low as η - 7 (η = 2) or η - 15 (η = 4) for a malformed key, and the check refuses those.
+/// Like libcrux's norm checks, it reads every coefficient of an in-range vector, and can stop
 /// early only at a polynomial out of range.
 #[inline(always)]
 fn secret_vectors_in_range(eta: Eta, s1: &[PolynomialRingElement], s2: &[PolynomialRingElement]) -> bool
@@ -449,6 +449,11 @@ fn secret_vectors_in_range(eta: Eta, s1: &[PolynomialRingElement], s2: &[Polynom
     ensures {
         result ≡ true → specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s1.now
             × specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s2.now
+    }
+    ensures exact {
+        specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s1.now
+            × specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s2.now
+            → result ≡ true
     }
 {
     let bound = eta_bound(eta);

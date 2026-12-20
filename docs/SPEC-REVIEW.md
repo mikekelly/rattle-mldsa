@@ -58,8 +58,8 @@ is a statement about the twin's own functions. The values at the cuts come from 
 ML-DSA in Python (`tools/mldsa_ref.py`, on hashlib's SHAKE) and a Keccak in the generator, and
 AnTT checks each of them; nothing rests on that code.
 
-The largest declaration takes 38.2 million steps: a RejNTTPoly, whose loop always needs five
-blocks of SHAKE128 (four give 224 candidates, fewer than 256). An ExpandMask sample (H of 640
+The largest declaration takes 38.2 million steps: a RejNTTPoly, whose loop needs at least five
+blocks of SHAKE128 (four give 224 candidates, fewer than 256), and five for the examples here. An ExpandMask sample (H of 640
 bytes, five permutations, and BitUnpack) takes 37.5 million; four blocks of a sponge, up to 37.1
 million; the rest of a pass given y, w, c̃ and c, up to 31.5 million; Verify's w1Encode(w′₁), 23.6
 million; a RejBoundedPoly, 15.9 million; an NTT, 0.6 million. In all, a check of the known
@@ -103,8 +103,11 @@ longer hold.
 | ExpandS's s₂ counter is r + k, not r + ℓ | 12: the key generations of ML-DSA-65 and ML-DSA-87, and the Wycheproof signatures that use them. ML-DSA-44's passes: there k = ℓ |
 
 **What the answers do not reach.** No vector here rejects a pass of the signing loop at step 28
-for ‖⟨⟨ct₀⟩⟩‖∞ ≥ γ₂ (it is rare, and no vector names it), so that branch is checked by reading
-alone; the other three rejections are each run by at least one whole signature. No answer runs a
+for ‖⟨⟨ct₀⟩⟩‖∞ ≥ γ₂, so that branch is checked by reading alone. For ML-DSA-65 and ML-DSA-87 no
+pass can take it: c has τ coefficients ±1 and t₀'s are at most 2^12 in size, so
+‖⟨⟨ct₀⟩⟩‖∞ ≤ 2^12·τ, which is 200,704 or 245,760, below γ₂ = 261,888 (for ML-DSA-44, 159,744
+against 95,232, it can). Neither the twin nor the port proves that bound.
+The other three rejections are each run by at least one whole signature. No answer runs a
 message that is not a whole number of bytes, ML-DSA-44's signing or verifying (only its key
 generation and some components), HashML-DSA (not defined), or the "external μ" interface of
 ACVP's sigGen and sigVer groups (FIPS 204 lets μ be computed in another module, but its

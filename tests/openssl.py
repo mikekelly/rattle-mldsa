@@ -18,8 +18,10 @@ For each parameter set, COUNT rounds (25 by default) from Python's `random`, see
 - with one bit of the driver's deterministic signature with a context changed, or of the
   message (an empty message gets one byte instead) or of the context, the driver says
   `invalid` and OpenSSL says "Verification failure";
-- with a 256-byte context, the driver's `sign` and `verify` say `invalid`, and OpenSSL
-  refuses to sign or verify (it rejects the parameter: "too small buffer").
+- with a 256-byte context, the driver's `sign` says `error ContextTooLongError` and its
+  `verify` says `invalid`, and OpenSSL refuses to sign or verify: exit status 1, with
+  "too small buffer" (its rejection of the parameter) in the error output. Any other failure
+  of OpenSSL fails the check.
 
 OpenSSL signs with `openssl dgst -sign KEY.pem -sigopt deterministic:1` (or
 `-sigopt hextest-entropy:RND`), adding `-sigopt hexcontext-string:CTX` for a non-empty context,
@@ -72,6 +74,11 @@ def unhex(text):
         return b""
 
 
+def refused(result):
+    """Whether OpenSSL rejected the context-string parameter, as it does one over 255 bytes."""
+    return result.returncode == 1 and b"too small buffer" in result.stderr
+
+
 def flip(data, rng):
     """data with one bit, drawn uniformly, flipped; one byte for empty data."""
     if not data:
@@ -109,7 +116,7 @@ class OpenSSL:
         return pem, fields["pub"], fields["priv"], der[:-pk_size]
 
     def sign(self, pem, msg, ctx, rnd):
-        """OpenSSL's signature, or None if it refuses."""
+        """OpenSSL's signature; "refused" if it rejects the context's length; None otherwise."""
         args = ["dgst", "-sign", pem, "-out", self.sig]
         args += ["-sigopt", "deterministic:1"] if rnd == ZERO_RND else ["-sigopt", f"hextest-entropy:{rnd.hex()}"]
         if ctx:
@@ -117,13 +124,15 @@ class OpenSSL:
         if os.path.exists(self.sig):
             os.remove(self.sig)
         result = run_openssl(*args, write(self.msg, msg))
+        if refused(result):
+            return "refused"
         if result.returncode != 0:
             return None
         with open(self.sig, "rb") as f:
             return f.read()
 
     def verify(self, spki, msg, ctx, sig):
-        """"valid", "invalid" (Verification failure) or "refused" (anything else)."""
+        """"valid", "invalid" (Verification failure), "refused" (the context's length) or "error"."""
         args = ["dgst", "-verify", write(os.path.join(self.directory, "p.der"), spki), "-keyform", "DER",
                 "-signature", write(self.sig, sig)]
         if ctx:
@@ -133,7 +142,7 @@ class OpenSSL:
             return "valid"
         if result.returncode == 1 and result.stdout.strip() == b"Verification failure":
             return "invalid"
-        return "refused"
+        return "refused" if refused(result) else "error"
 
 
 def check(binary, ps, count, rng, directory, failures):
@@ -167,7 +176,8 @@ def check(binary, ps, count, rng, directory, failures):
                  ("hedged", ctx, rnd))
         ours = [unhex(s) for s in drive(binary, [f"sign {ps} {sk_hex} {msg.hex()} {c.hex()} {n.hex()}"
                                                  for _, c, n in kinds])]
-        theirs = [ossl.sign(pem, msg, c, n) or b"" for _, c, n in kinds]
+        theirs = [ossl.sign(pem, msg, c, n) for _, c, n in kinds]
+        theirs = [s if isinstance(s, bytes) else b"" for s in theirs]
         verdicts = drive(binary, [f"verify {ps} {pk_hex} {msg.hex()} {c.hex()} {s.hex()}"
                                   for (_, c, _), s in zip(kinds, theirs)])
         for (kind, c, _), mine, its, verdict in zip(kinds, ours, theirs, verdicts):
@@ -188,10 +198,11 @@ def check(binary, ps, count, rng, directory, failures):
 
         answers = drive(binary, [f"sign {ps} {sk_hex} {msg.hex()} {long_ctx.hex()} {ZERO_RND.hex()}",
                                  f"verify {ps} {pk_hex} {msg.hex()} {long_ctx.hex()} {sig.hex()}"])
-        expect(f"round {r}: driver refuses to sign with a 256-byte context", answers[0] == "invalid")
+        expect(f"round {r}: driver refuses to sign with a 256-byte context",
+               answers[0] == "error ContextTooLongError")
         expect(f"round {r}: driver refuses to verify with a 256-byte context", answers[1] == "invalid")
         expect(f"round {r}: OpenSSL refuses to sign with a 256-byte context",
-               ossl.sign(pem, msg, long_ctx, ZERO_RND) is None)
+               ossl.sign(pem, msg, long_ctx, ZERO_RND) == "refused")
         expect(f"round {r}: OpenSSL refuses to verify with a 256-byte context",
                ossl.verify(spki, msg, long_ctx, sig) == "refused")
 

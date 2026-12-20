@@ -27,7 +27,9 @@ caller's `randomness` as rnd: all zeros gives the deterministic variant, and fre
 the hedged one. `sign_from_seed` signs with the signing key that `seed` expands to. `verify` is
 ML-DSA.Verify (Algorithm 3). A context longer than 255 bytes is an error from both, never a
 panic. Signing also fails, with `RejectionSamplingError`, if all 814 attempts of its rejection
-loop are rejected (FIPS 204, Appendix C), which happens with probability at most 2^-256.
+loop are rejected. FIPS 204 (Appendix C) puts the probability of that at most 2^-256, under its
+analysis's assumptions about the values that signing samples: a bound from the standard, not
+a theorem about this code or about every input that a caller can give it.
 HashML-DSA, ML-DSA-44 and the internal interface (signing a given M′ or μ) are not provided.
 
 `sign` returns `InvalidSigningKey` if s1 or s2 in the expanded signing key holds a coefficient
@@ -46,6 +48,12 @@ from an approved one too), and §3.6.3 that potentially sensitive intermediate d
 as soon as it is no longer needed. So this library is a component for building a module (which
 must draw fresh randomness from an approved generator and wipe intermediates), not a module
 itself. This repository does not establish FIPS module compliance or validation.
+
+Nor does the library erase anything, and nothing about erasure is verified. `sign_from_seed`
+expands the seed into a signing key in a local array, and key generation and signing keep s1,
+s2, t0, the mask y and other intermediates in local arrays that the caller never sees. So a
+caller that wipes its own seed, key and signature buffers has not destroyed those copies: a
+module built on this library has to account for them.
 
 ## What is proved, and what is only tested
 
@@ -66,29 +74,31 @@ run; what it prints is checked by the tests.
 
 | Claim | Status | Where |
 |---|---|---|
-| All of `mldsa` is `#[total]` except the three rejection samplers whose loops have no bound (RejNTTPoly, RejBoundedPoly and SampleInBall) and their callers: no panic, every index in bounds, no overflow, every loop ends. The samplers and their callers, the eight public functions among them, are `#[partial]` and `#[never_panics]`: they never panic, but their termination is not proved. Signing's own loop is bounded (814 attempts) and proved to end | **Proved** | `mldsa/src/`, `mldsa/proofs/` |
+| All of `mldsa` is `#[total]` except the three rejection samplers whose loops have no bound (RejNTTPoly, RejBoundedPoly and SampleInBall) and their callers: no panic, every index in bounds, no overflow, every loop ends. The samplers and their callers, the eight public functions among them, are `#[partial]` and `#[never_panics]`: they never panic, but their termination is not proved. Signing starts at most 814 rejection-sampling attempts: the bounds on its attempt counter (at most 814) and on the mask's domain separator (at most 7 per attempt) are proved, and if the samplers return, the loop ends with a signature or `RejectionSamplingError`. That signing terminates is not proved | **Proved** | `mldsa/src/`, `mldsa/proofs/` |
 | The coefficient bounds that libcrux's hax annotations and `debug_assert!`s state hold, as a `requires`, `ensures`, loop invariant or `prove!`: the NTT's bound after each layer, the inverse NTT's, Montgomery and Barrett reduction's, the ranges of Power2Round, Decompose, the hints and every decoder; and also the bounds that libcrux leaves unproved (its matrix products and the generic layers), such as \|A·ŝ1 + s2\| ≤ 4,211,182 and, for a signature that signing returns, z in (−γ1, γ1] and at most ω ones in the hint, so that the encoder stays in its section | **Proved** | `mldsa/src/`, `mldsa/proofs/`; [docs/PORTING.md](docs/PORTING.md) lists them |
-| `sign` signs only with an s1 and s2 whose coefficients, as decoded, are all in [-η, η]: the check's contract says that it passes only then, and `sign` returns `InvalidSigningKey` when it fails. That it refuses every key out of range is tested, not proved | **Proved** (that direction) | `mldsa/src/ml_dsa_generic.rt` (`secret_vectors_in_range`) |
+| The key policy's check, `secret_vectors_in_range`, which signing runs on s1 and s2 between decoding them and their NTT, returns true exactly when every decoded coefficient is in [-η, η]. That signing returns `InvalidSigningKey` when the check fails, and only then, is not in any contract: `sign_internal`, `sign_mut` and the public `sign` have no functional postcondition. It is read in the code (one `if` on the check's result) and tested (the key-policy and Wycheproof tests below) | **Proved** for the check; reviewed and tested for its use by `sign` | `mldsa/src/ml_dsa_generic.rt` (`secret_vectors_in_range`) |
 | The driver's MIR meets the contract of every call it makes into `mldsa`, `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
 | The twin (FIPS 204 in AnTT, written from FIPS 204) gives the published answers in 129 theorems: whole-function values (ML-DSA.KeyGen_internal, ML-DSA.KeyGen, ML-DSA.Sign, ML-DSA.Sign_internal, ML-DSA.Verify, ML-DSA.Verify_internal) from NIST ACVP and Wycheproof for ML-DSA-65 and ML-DSA-87 (and an ML-DSA-44 key generation), and component values from FIPS 204's tables and Appendix B, libcrux's unit tests and chosen edge cases. Several theorems can come from one vector; [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) lists them | **Proved**, by `refl` (whole functions by joining proved pieces), under AnTT's default step limit | `fips204/kats/` |
 | The twin's BitsToBytes and BytesToBits equal those of rattle-sha3's FIPS 202 twin (on every bit string whose length is a multiple of 8, and every byte string) | **Proved** | `fips204/specs/Conversions.antt` |
 | The twin says what FIPS 204 says, on inputs of the lengths that FIPS 204 states, and given that its unbounded loops (the three samplers and the signing loop) end within 2^64 passes, where the twin's stop; no known answer comes near that bound. Where FIPS 204 casts an integer into ℤ_q, the twin holds its residue | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
-| The arithmetic, rounding, hint, norm-check and encoding kernels compute the twin's functions: Montgomery reduction and multiplication (times 2^-32 in ℤ_q), Barrett reduction, add, subtract and the shift by 2^d, as residues mod q; a polynomial's AddNTT, subtraction and MultiplyNTT (times 2^-32), and a vector's sum and difference; Power2Round, Decompose and UseHint per coefficient (for every parameter set with γ₂ = (q − 1)/32); the infinity-norm checks, exactly, and per SIMD unit against the twin's \|w mod± q\|; every SIMD unit's and every polynomial's encoding of t1, t0, s1 and s2 (η = 2 and 4), z and w1, and decoding of t1, t0, s1, s2 and z, as the twin's SimpleBitPack, BitPack, SimpleBitUnpack and BitUnpack; w1Encode; pkEncode and pkDecode's t1; skDecode's s1 and s2; sigEncode, with HintBitPack; and sigDecode, with HintBitUnpack and its refusals (the decoder fails exactly when the twin's sigDecode gives ⊥). MakeHint, the NTT, the inverse NTT (and so the matrix–vector products), the samplers, and skEncode and skDecode as wholes have no functional contract | **Proved**: contracts in `mldsa/src/` cite the twin as `fips`. [docs/PROOFS.md](docs/PROOFS.md) lists each, with what it means in FIPS 204's terms and how it is proved | `mldsa/src/`, `mldsa/proofs/` |
+| The arithmetic, rounding, hint, norm-check and encoding kernels compute the twin's functions: Montgomery reduction and multiplication (times 2^-32 in ℤ_q), Barrett reduction, add, subtract and the shift by 2^d, as residues mod q; a polynomial's AddNTT, subtraction and MultiplyNTT (times 2^-32), and a vector's sum and difference; Power2Round, Decompose and UseHint per coefficient (for every parameter set with γ₂ = (q − 1)/32); the infinity-norm checks, exactly, and per SIMD unit against the twin's \|w mod± q\|; every SIMD unit's and every polynomial's encoding of t1, t0, s1 and s2 (η = 2 and 4), z and w1, and decoding of t1, t0, s1, s2 and z, as the twin's SimpleBitPack, BitPack, SimpleBitUnpack and BitUnpack; w1Encode; pkEncode and pkDecode's t1; skDecode's s1 and s2; sigEncode, with HintBitPack; and sigDecode, with HintBitUnpack and its refusals (the decoder fails exactly when the twin's sigDecode gives ⊥). MakeHint, the NTT, the inverse NTT (and so the matrix–vector products), the samplers, and skEncode and skDecode as wholes have no functional contract | **Proved**: contracts in `mldsa/src/` cite the twin as `fips`. [docs/PROOFS.md](docs/PROOFS.md) lists each, with what it means in FIPS 204's terms and how it is proved. Two kinds of clause carry a premise that their callers' contracts don't discharge. The norm checks' exact clause (the stored integers against the bound) holds at every call, but their reading as the twin's ‖w mod± q‖∞ assumes coefficients within ±4,190,208, (q − 1)/2: verification's check of z (within 524,288) and the key check (within 11) establish that, but signing's checks of z, r₀ and ct₀ have only the bounds 4,735,466, 4,473,066 and 4,211,178. And sigEncode's and the hint decoder's clauses assume that the hint section, or the hint array, is all zeros on entry, as a premise of the clause, not a `requires`: `sign` and `sign_from_seed` clear the signature and `verify` starts from a zero hint array, which is read in the code, not proved | `mldsa/src/`, `mldsa/proofs/` |
 | Key generation, signing and verification give FIPS 204's outputs, and so do the samplers, the NTT and the SHAKE wrappers that they use | **Tested only**: these have no functional contract yet (some of the kernels that they are built from do) | `tests/` |
 | The driver interoperates with OpenSSL 3.5's ML-DSA, an independent implementation: from the same ξ both make the same keys and the same deterministic and hedged signatures, each verifies the other's, and both reject changed signatures, messages and contexts and refuse a 256-byte context | **Tested only**: on inputs from a seeded generator, and agreement with one other implementation is evidence, not proof | `tests/openssl.py` |
 
 ## The tests
 
-All run on the verified driver (`bazel-bin/cli/mldsacli`), and all pass. The counts are driver
-checks (a request and its answer); one source vector can give more than one.
+All run on the verified driver (`bazel-bin/cli/mldsacli`), and all pass. The counts for
+`tests/vectors.py` are driver checks (a request and its answer); one source vector can give more
+than one. Those for `tests/openssl.py` are its assertions, each about an answer of the driver or
+of OpenSSL, and the script fails unless every round makes all 21 of them.
 
 | Suite | ML-DSA-65 | ML-DSA-87 | What it covers |
 |---|---|---|---|
 | NIST ACVP (`tests/vectors.py`) | 70 | 70 | key generation (25); signing through the external, pure interface with a context, deterministic (15) and hedged with ACVP's rnd (15); verification (15) |
-| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
-| Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed), or to −η − 1 or the lowest value the encoding allows (refused) |
+| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused with `ContextTooLongError`), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused with `InvalidSigningKey`), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
+| Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed: the answer must be a well-formed signature, which these tests don't check further), or to −η − 1 or the lowest value the encoding allows (refused with `InvalidSigningKey`) |
 | C2SP CCTV accumulated test | 100 and 10,000 key pairs | 100 and 10,000 | over deterministic key pairs from a SHAKE-128 stream, a hash of each verification key and of a deterministic signature of the empty message, with a check that each signature verifies |
-| OpenSSL 3.5 interoperability (`tests/openssl.py`) | 525 per seed | 525 per seed | 25 rounds from a seeded generator, each with a fresh ξ: equal verification and signing keys; equal signatures, deterministic with the empty context and with one of 1 to 255 bytes, and hedged with a given rnd (OpenSSL's `test-entropy`), over messages of 0 to 8192 bytes; each side verifying the other's; a bit of the signature, the message or the context changed, rejected by both; a 256-byte context, refused by both |
+| OpenSSL 3.5 interoperability (`tests/openssl.py`) | 525 per seed | 525 per seed | 25 rounds from a seeded generator, each with a fresh ξ: equal verification and signing keys; equal signatures, deterministic with the empty context and with one of 1 to 255 bytes, and hedged with a given rnd (OpenSSL's `test-entropy`), over messages of 0 to 8192 bytes; each side verifying the other's; a bit of the signature, the message or the context changed, rejected by both; a 256-byte context, refused by both (the driver's `sign` with `ContextTooLongError`, OpenSSL by rejecting the parameter) |
 
 The driver reproduces CCTV's published hashes for 100 and 10,000 tests of both sets
 (`testdata/cctv/PROVENANCE.md`): `accumulate 65 10000` gives
@@ -104,7 +114,9 @@ kernel running the twin on the vector, or, for a whole function too costly for o
 joining such theorems at its hashes and samples. They cover key generation, deterministic and
 hedged signing (with passes of the signing loop rejected by ‖z‖∞, by ‖r₀‖∞ and by the count of
 1's in h), verification of valid and modified signatures, and HintBitUnpack's refusals. No
-answer rejects a pass for ‖ct₀‖∞ ≥ γ₂ (that branch is checked by reading alone), runs a message
+answer rejects a pass for ‖ct₀‖∞ ≥ γ₂ (that branch is checked by reading alone; for ML-DSA-65
+and ML-DSA-87 no pass can be, since c has τ coefficients ±1 and t₀'s are at most 2^12 in size,
+so ‖ct₀‖∞ ≤ 2^12·τ, 200,704 or 245,760, below γ₂ = 261,888; for ML-DSA-44 it can be), runs a message
 that is not a whole number of bytes, or runs ML-DSA-44's signing or verifying, HashML-DSA (not
 defined) or the external-μ interface ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md#evidence-beyond-the-reading)).
 
@@ -136,15 +148,21 @@ read one bit late, and others) each failed its known answers
 
 ## Constant time
 
-Rattle makes no claim about timing, and neither does this repository. The port keeps libcrux's
-branch-free code on secret data, adds no branch, index or division that depends on a secret, and
-lists every change to instruction shape in [docs/PORTING.md](docs/PORTING.md#constant-time).
-Signing's rejection loop is not constant time, by design: how many attempts it makes, and which
-check rejected each, are public in FIPS 204's analysis. The timing that libcrux accepts
-elsewhere is kept, and listed there too: the rejection samplers, and `compute_one_hint`'s
-short-circuit test `(low > gamma2) || (low < -gamma2) || (low == -gamma2 && high != 0)`, whose
-result becomes part of the signature. Not done: reading the optimized driver's machine code, or
-a mechanical secret-tracking check.
+Rattle makes no claim about timing, and neither does this repository: nothing here shows that
+any operation's timing is independent of secret data, at the source or in machine code.
+
+What the source does: the port follows libcrux's code on secret data, and
+[docs/PORTING.md](docs/PORTING.md#constant-time) lists each change to it. One change adds a
+branch on secret data: the key policy's check of s1 and s2, a norm check that can stop at the
+first polynomial out of range, and an `if` on its result, which says whether the key is
+malformed. The timing that libcrux accepts is kept, and listed there too: signing's rejection
+loop (how many attempts it makes, and which check rejected each, which libcrux's comments argue
+is safe to reveal, citing §5.5 of the Dilithium round-3 specification, not FIPS 204); the
+rejection samplers; and `compute_one_hint`'s short-circuit test
+`(low > gamma2) || (low < -gamma2) || (low == -gamma2 && high != 0)`, whose result becomes part of
+the signature. The executable comes from Rattle's own code generator, so what a C or Rust
+compiler would do with this code says nothing about it. Not done: reading the driver's machine
+code, or a mechanical secret-tracking check.
 
 ## Layout
 
@@ -170,14 +188,14 @@ string. SET is `65` or `87`.
 | Request | Answer |
 |---|---|
 | `keygen SET SEEDHEX` | `PKHEX SKHEX` |
-| `sign SET SKHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX`, or `invalid` for a key of the wrong length, a key whose s1 or s2 is out of range, or a context over 255 bytes |
-| `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX` or `invalid` |
+| `sign SET SKHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX`; `invalid` for a key of the wrong length (which `sign`'s array type can't take); or `error NAME`, the `SigningError` that `sign` returned: `InvalidSigningKey` (s1 or s2 out of range), `ContextTooLongError` (a context over 255 bytes) or `RejectionSamplingError` (all 814 attempts rejected) |
+| `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX` or `error NAME` |
 | `verify SET PKHEX MSGHEX CTXHEX SIGHEX` | `valid` or `invalid` (also for a key or signature of the wrong length) |
 | `accumulate SET N` | CCTV's accumulated hash over N tests (N below 10^9), or `mismatch` |
 
-A malformed request (an unknown request or set, a wrong number of fields, bad hex, or a seed
-or rnd that isn't 32 bytes) stops the driver with exit status 2; an input or output error gives
-status 1.
+Empty lines are skipped. A malformed request (an unknown request or set, a wrong number of
+fields, bad hex, or a seed or rnd that isn't 32 bytes) stops the driver with exit status 2; an
+input or output error, including input that isn't UTF-8, gives status 1.
 
 ## Building and testing
 

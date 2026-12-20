@@ -1,3 +1,7 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
 pub(crate) mod commitment;
 pub(crate) mod error;
 pub(crate) mod gamma1;

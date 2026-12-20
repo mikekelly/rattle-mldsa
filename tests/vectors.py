@@ -26,17 +26,22 @@ The key policy: signing refuses an expanded signing key whose s1 or s2 holds a c
 outside [-η, η], which FIPS 204 does not require (libcrux signs with it). skDecode reads each
 coefficient as η - f for a field f of 3 bits (η = 2) or 4 bits (η = 4), so the values it can
 give run from η - 7 or η - 15 up to η, and only the negative end can be out of range. So:
-- Wycheproof's signing tests flagged `InvalidPrivateKey` expect refusal, and get `invalid`.
-- Keys made from an ACVP key, with the first coefficient of s1, or of s2, set to η, -η
-  (accepted), -η - 1, and the lowest value that the encoding allows (refused).
+- Wycheproof's signing tests flagged `InvalidPrivateKey` expect refusal, and get
+  `error InvalidSigningKey`.
+- Keys made from an ACVP key, with the first coefficient of s1, or of s2, set to η or -η
+  (accepted: the answer must be a well-formed signature, which these tests don't check
+  further), or to -η - 1 or the lowest value that the encoding allows (refused with
+  `error InvalidSigningKey`).
 
 Results count driver checks: one request and its answer. A source vector can give more
 than one check (key generation and signing, for example).
 
-A signing key, verification key or signature of the wrong length is not accepted, so the
-driver answers `invalid`. A seed or rnd of the wrong length can't be expressed in the API at
-all: each such vector is sent in a process of its own, which must exit with status 2
-(malformed input) and print nothing.
+The driver names the error that signing returns: a context longer than 255 bytes gets
+`error ContextTooLongError`, and the key policy `error InvalidSigningKey`. A signing key,
+verification key or signature of the wrong length gets `invalid` (the API's array types can't
+take it). A seed or rnd of the wrong length can't be expressed in the API at all: each such
+vector is sent in a process of its own, which must exit with status 2 (malformed input) and
+print nothing. Fields are sent as published, empty ones included.
 """
 
 import json
@@ -55,6 +60,13 @@ CCTV_ACCUMULATED = {
 SIZES = {65: (1952, 4032, 3309), 87: (2592, 4896, 4627)}  # pk, sk, signature
 SEED = RND = 32
 ZERO_RND = "00" * RND
+# What the driver answers for each kind of signing test that Wycheproof expects to fail: the
+# API's SigningError, or `invalid` for a key of the wrong length, which `sign` can't be called with.
+SIGNING_REFUSALS = {
+    "InvalidContext": "error ContextTooLongError",
+    "InvalidPrivateKey": "error InvalidSigningKey",
+    "IncorrectPrivateKeyLength": "invalid",
+}
 
 
 class WellFormed:
@@ -120,7 +132,10 @@ class Suite:
         failures = []
         got = drive(binary, [line for _, line, _ in self.cases]) if self.cases else []
         for (name, line, want), have in zip(self.cases, got):
-            ok = want.matches(have) if hasattr(want, "matches") else have == want.lower()
+            if hasattr(want, "matches"):
+                ok = want.matches(have)
+            else:  # hex from the vectors may be in upper case; the error names are not
+                ok = have == (want if want.startswith("error ") else want.lower())
             if not ok:
                 failures.append((name, line, str(want), have))
         for name, line in self.malformed:
@@ -207,13 +222,13 @@ def wycheproof(binary, ps):
                 suite.skip(internal)
                 continue
             rnd = t.get("rnd", ZERO_RND)
-            line = f"sign-seed {ps} {seed or '00'} {field(t['msg'])} {field(t.get('ctx'))} {rnd}"
+            line = f"sign-seed {ps} {field(seed)} {field(t['msg'])} {field(t.get('ctx'))} {rnd}"
             if len(seed) != 2 * SEED:
                 assert t["result"] == "invalid", label("sign_seed", t)
                 suite.reject(label("sign_seed", t) + " (seed)", line)
             elif t["result"] == "invalid":
                 assert t["flags"] == ["InvalidContext"], label("sign_seed", t)
-                suite.add(label("sign_seed", t), line, "invalid")
+                suite.add(label("sign_seed", t), line, "error ContextTooLongError")
             else:
                 suite.add(label("sign_seed", t), line, t["sig"])
 
@@ -225,18 +240,17 @@ def wycheproof(binary, ps):
                 suite.skip(internal)
                 continue
             rnd = t.get("rnd", ZERO_RND)
-            line = f"sign {ps} {sk or '00'} {field(t['msg'])} {field(t.get('ctx'))} {rnd}"
+            line = f"sign {ps} {field(sk)} {field(t['msg'])} {field(t.get('ctx'))} {rnd}"
             if t["result"] == "invalid":
-                assert t["flags"] in (["InvalidContext"], ["IncorrectPrivateKeyLength"], ["InvalidPrivateKey"]), \
-                    label("sign_noseed", t)
-                suite.add(label("sign_noseed", t), line, "invalid")
+                assert len(t["flags"]) == 1 and t["flags"][0] in SIGNING_REFUSALS, label("sign_noseed", t)
+                suite.add(label("sign_noseed", t), line, SIGNING_REFUSALS[t["flags"][0]])
             else:
                 suite.add(label("sign_noseed", t), line, t["sig"])
 
     for group in load(f"wycheproof/mldsa_{ps}_verify_test.json")["testGroups"]:
         pk = group["publicKey"]
         for t in group["tests"]:
-            line = f"verify {ps} {pk or '00'} {field(t['msg'])} {field(t.get('ctx'))} {t['sig'] or '00'}"
+            line = f"verify {ps} {field(pk)} {field(t['msg'])} {field(t.get('ctx'))} {field(t['sig'])}"
             suite.add(label("verify", t), line, t["result"])
     return suite.run(binary)
 
@@ -280,8 +294,8 @@ def key_policy(binary, ps):
     # The ACVP key decodes in range: every field is at most 2η.
     assert all(get_field(sk[s1:], k, width) <= 2 * eta for k in range(256 * (cols + rows)))
     for part, offset in (("s1", s1), ("s2", s2)):
-        for value, want in ((eta, WellFormed(SIG)), (-eta, WellFormed(SIG)), (-eta - 1, "invalid"),
-                            (eta - (2 ** width - 1), "invalid")):
+        for value, want in ((eta, WellFormed(SIG)), (-eta, WellFormed(SIG)), (-eta - 1, "error InvalidSigningKey"),
+                            (eta - (2 ** width - 1), "error InvalidSigningKey")):
             key = sk[:offset] + set_field(sk[offset:offset + ring], 0, width, eta - value) + sk[offset + ring:]
             suite.add(f"{part}[0][0] = {value}", f"sign {ps} {key.hex()}   {ZERO_RND}", want)
     return suite.run(binary)

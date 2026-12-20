@@ -1,6 +1,7 @@
 //! A test driver for `mldsa`, as a proved program: its verdict covers this file and every
 //! function of `mldsa`, `sha3` and `keccak` that it calls, down to the executable. It promises
-//! nothing about its output, since `mldsa` has no functional contract yet: the tests check that.
+//! nothing about its output, since `mldsa`'s public operations have no end-to-end functional
+//! contract (many of the kernels that they are built from do): the tests check that.
 //!
 //! Each line of input is one request, and gets one line of output. Fields are separated by
 //! single spaces, and an empty field (two spaces in a row, or a space at the end of the line)
@@ -8,11 +9,13 @@
 //! - `keygen SET SEEDHEX`: SEEDHEX is the 32-byte seed ξ. Prints `PKHEX SKHEX`.
 //! - `sign SET SKHEX MSGHEX CTXHEX RNDHEX`: signs MSG with the context CTX (pure ML-DSA,
 //!   FIPS 204 Algorithm 2) and the 32-byte randomness RND (all zeros for the deterministic
-//!   variant). Prints `SIGHEX`, or `invalid` if the signing key has the wrong length, its s1 or
-//!   s2 has a coefficient outside [-η, η], or the context is longer than 255 bytes (or, with
-//!   probability at most 2^-256, if all 814 attempts are rejected).
+//!   variant). Prints `SIGHEX`; `invalid` if the signing key has the wrong length (which the
+//!   API's array types can't take, so `sign` isn't called); or `error NAME`, with the
+//!   `SigningError` that `sign` returned: `InvalidSigningKey` if s1 or s2 has a coefficient
+//!   outside [-η, η], `ContextTooLongError` if the context is longer than 255 bytes, and
+//!   `RejectionSamplingError` if all 814 attempts are rejected.
 //! - `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX`: the same, with the signing key that the
-//!   32-byte seed expands to. Prints `SIGHEX` or `invalid`.
+//!   32-byte seed expands to. Prints `SIGHEX` or `error NAME`.
 //! - `verify SET PKHEX MSGHEX CTXHEX SIGHEX`: prints `valid` or `invalid` (also for a key or
 //!   signature of the wrong length, or a context longer than 255 bytes).
 //! - `accumulate SET N`: runs CCTV's accumulated test (testdata/cctv/PROVENANCE.md) over N
@@ -148,12 +151,21 @@ mod text {
 /// The requests, on `mldsa`'s public functions.
 mod dsa {
     use super::text;
-    use mldsa::{ml_dsa_65, ml_dsa_87};
+    use mldsa::{ml_dsa_65, ml_dsa_87, SigningError};
     use sha3::KeccakState;
 
     /// The answer when a key, signature or context is not accepted.
     fn invalid() -> Vec<u8> {
         text::line(b"invalid")
+    }
+
+    /// `error NAME` for the error that signing returned.
+    fn signing_error(error: SigningError) -> Vec<u8> {
+        match error {
+            SigningError::RejectionSamplingError => text::line(b"error RejectionSamplingError"),
+            SigningError::ContextTooLongError => text::line(b"error ContextTooLongError"),
+            SigningError::InvalidSigningKey => text::line(b"error InvalidSigningKey"),
+        }
     }
 
     /// 32 bytes, or None.
@@ -185,7 +197,8 @@ mod dsa {
         }
     }
 
-    /// `SIGHEX` or `invalid`; None if `rnd` is not 32 bytes.
+    /// `SIGHEX`, `invalid` for a signing key of the wrong length, or `error NAME`; None if `rnd`
+    /// is not 32 bytes.
     pub fn sign(is_87: bool, sk: &[u8], msg: &[u8], ctx: &[u8], rnd: &[u8]) -> Option<Vec<u8>> {
         let rnd = match bytes32(rnd) {
             Some(rnd) => rnd,
@@ -200,7 +213,7 @@ mod dsa {
             let mut sig = [0u8; ml_dsa_87::SIGNATURE_SIZE];
             match ml_dsa_87::sign(&key, msg, ctx, rnd, &mut sig) {
                 Ok(()) => Some(text::hex_line(&sig)),
-                Err(_) => Some(invalid()),
+                Err(error) => Some(signing_error(error)),
             }
         } else {
             if sk.len() != ml_dsa_65::SIGNING_KEY_SIZE {
@@ -211,13 +224,13 @@ mod dsa {
             let mut sig = [0u8; ml_dsa_65::SIGNATURE_SIZE];
             match ml_dsa_65::sign(&key, msg, ctx, rnd, &mut sig) {
                 Ok(()) => Some(text::hex_line(&sig)),
-                Err(_) => Some(invalid()),
+                Err(error) => Some(signing_error(error)),
             }
         }
     }
 
-    /// `SIGHEX` or `invalid`, with the key that the seed expands to; None if the seed or `rnd`
-    /// is not 32 bytes.
+    /// `SIGHEX` or `error NAME`, with the key that the seed expands to; None if the seed or
+    /// `rnd` is not 32 bytes.
     pub fn sign_seed(is_87: bool, seed: &[u8], msg: &[u8], ctx: &[u8], rnd: &[u8]) -> Option<Vec<u8>> {
         let xi = match bytes32(seed) {
             Some(xi) => xi,
@@ -231,13 +244,13 @@ mod dsa {
             let mut sig = [0u8; ml_dsa_87::SIGNATURE_SIZE];
             match ml_dsa_87::sign_from_seed(xi, msg, ctx, rnd, &mut sig) {
                 Ok(()) => Some(text::hex_line(&sig)),
-                Err(_) => Some(invalid()),
+                Err(error) => Some(signing_error(error)),
             }
         } else {
             let mut sig = [0u8; ml_dsa_65::SIGNATURE_SIZE];
             match ml_dsa_65::sign_from_seed(xi, msg, ctx, rnd, &mut sig) {
                 Ok(()) => Some(text::hex_line(&sig)),
-                Err(_) => Some(invalid()),
+                Err(error) => Some(signing_error(error)),
             }
         }
     }

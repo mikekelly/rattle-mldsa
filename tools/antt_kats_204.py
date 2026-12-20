@@ -7,7 +7,7 @@ specification on them.
 Sources (SOURCES.md):
 - NIST ACVP-Server's ML-DSA vectors (testdata/acvp): keyGen, sigGen and sigVer, ML-DSA-65 and
   ML-DSA-87 groups, pure (no pre-hash), with the external (ML-DSA.Sign and ML-DSA.Verify, with a
-  context) and the internal interfaces, deterministic and hedged.
+  context) and the internal interfaces, deterministic and hedged; and one ML-DSA-44 keyGen.
 - C2SP Wycheproof's ML-DSA-65 and ML-DSA-87 vectors (testdata/wycheproof): sign_seed (keys from a
   seed, deterministic signing) and verify.
 - The unit tests of libcrux-ml-dsa (third_party/libcrux-ml-dsa/src): known answers for
