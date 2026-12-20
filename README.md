@@ -75,6 +75,7 @@ run; what it prints is checked by the tests.
 | The twin says what FIPS 204 says, on inputs of the lengths that FIPS 204 states, and given that its unbounded loops (the three samplers and the signing loop) end within 2^64 passes, where the twin's stop; no known answer comes near that bound. Where FIPS 204 casts an integer into ℤ_q, the twin holds its residue | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The arithmetic, rounding, hint, norm-check and encoding kernels compute the twin's functions: Montgomery reduction and multiplication (times 2^-32 in ℤ_q), Barrett reduction, add, subtract and the shift by 2^d, as residues mod q; a polynomial's AddNTT, subtraction and MultiplyNTT (times 2^-32), and a vector's sum and difference; Power2Round, Decompose and UseHint per coefficient (for every parameter set with γ₂ = (q − 1)/32); the infinity-norm checks, exactly, and per SIMD unit against the twin's \|w mod± q\|; every SIMD unit's and every polynomial's encoding of t1, t0, s1 and s2 (η = 2 and 4), z and w1, and decoding of t1, t0, s1, s2 and z, as the twin's SimpleBitPack, BitPack, SimpleBitUnpack and BitUnpack; w1Encode; pkEncode and pkDecode's t1; skDecode's s1 and s2; sigEncode, with HintBitPack; and sigDecode, with HintBitUnpack and its refusals (the decoder fails exactly when the twin's sigDecode gives ⊥). MakeHint, the NTT, the inverse NTT (and so the matrix–vector products), the samplers, and skEncode and skDecode as wholes have no functional contract | **Proved**: contracts in `mldsa/src/` cite the twin as `fips`. [docs/PROOFS.md](docs/PROOFS.md) lists each, with what it means in FIPS 204's terms and how it is proved | `mldsa/src/`, `mldsa/proofs/` |
 | Key generation, signing and verification give FIPS 204's outputs, and so do the samplers, the NTT and the SHAKE wrappers that they use | **Tested only**: these have no functional contract yet (some of the kernels that they are built from do) | `tests/` |
+| The driver interoperates with OpenSSL 3.5's ML-DSA, an independent implementation: from the same ξ both make the same keys and the same deterministic and hedged signatures, each verifies the other's, and both reject changed signatures, messages and contexts and refuse a 256-byte context | **Tested only**: on inputs from a seeded generator, and agreement with one other implementation is evidence, not proof | `tests/openssl.py` |
 
 ## The tests
 
@@ -87,6 +88,7 @@ checks (a request and its answer); one source vector can give more than one.
 | Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
 | Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed), or to −η − 1 or the lowest value the encoding allows (refused) |
 | C2SP CCTV accumulated test | 100 and 10,000 key pairs | 100 and 10,000 | over deterministic key pairs from a SHAKE-128 stream, a hash of each verification key and of a deterministic signature of the empty message, with a check that each signature verifies |
+| OpenSSL 3.5 interoperability (`tests/openssl.py`) | 525 per seed | 525 per seed | 25 rounds from a seeded generator, each with a fresh ξ: equal verification and signing keys; equal signatures, deterministic with the empty context and with one of 1 to 255 bytes, and hedged with a given rnd (OpenSSL's `test-entropy`), over messages of 0 to 8192 bytes; each side verifying the other's; a bit of the signature, the message or the context changed, rejected by both; a 256-byte context, refused by both |
 
 The driver reproduces CCTV's published hashes for 100 and 10,000 tests of both sets
 (`testdata/cctv/PROVENANCE.md`): `accumulate 65 10000` gives
@@ -153,6 +155,7 @@ a mechanical secret-tracking check.
 | `mldsa/` | The port: `src/` (from libcrux-ml-dsa's `src/`), `specs/Lib.antt` (the definitions that contracts use, among them how the code's integers are read as the twin's) and `proofs/` |
 | `cli/` | The test driver: a proved program, whose verdict covers the executable that the tests run |
 | `tests/vectors.py` | The ACVP, Wycheproof, key-policy and CCTV tests |
+| `tests/openssl.py` | Interoperability with OpenSSL 3.5 |
 | `testdata/` | NIST ACVP and Wycheproof vectors, and CCTV's hashes; `SOURCES.md` has their commits and hashes |
 | `tools/` | The known-answer generator and the reference ML-DSA that it computes the joins' values with |
 | `third_party/libcrux-ml-dsa/` | The libcrux sources that were ported, for side-by-side reading |
@@ -199,6 +202,7 @@ Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
 bazel build //fips204 //mldsa //cli:mldsacli          # exit 0: the proofs check, and the driver has its verdict
 bazel build //fips204/kats:fips204_kats                # the twin's 129 known answers: about 10 minutes on 8 cores
 python3 -I tests/vectors.py bazel-bin/cli/mldsacli     # ACVP, Wycheproof, key policy and CCTV
+python3 -I tests/openssl.py bazel-bin/cli/mldsacli     # interoperability: needs OpenSSL 3.5 or later
 echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
 ```
 
