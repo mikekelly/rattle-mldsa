@@ -8,9 +8,9 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map, map-map, append_assoc, append-nil
-from native.List use get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
+from native.List use get_elem?-eq-get_or, get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, has_some
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
 from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
@@ -269,3 +269,26 @@ lend-step-g S part newS i C g xs x lp fits ns old at unit =
   let more = concat-map-next g xs i x at in
   let ns' : newS ≡ (take (i * C) (take (i * C + length part) S) ++ part) ++ drop (i * C + length part) S = rw (← e1) ns in
   rw (e2, ns', pre, ← e3, old, unit, more) refl
+
+-- A write of Y through `&mut S[a..a + C]`, after X: the bytes before a + C are X ‖ Y.
+pub lend-step-a : (S part newS X Y : List ℕ) (a C : ℕ) → length part ≡ C → a + C ≤ length S
+  → newS ≡ (take a (take (a + C) S) ++ part) ++ drop (a + C) S
+  → take a S ≡ X → part ≡ Y → take (a + C) newS ≡ X ++ Y
+lend-step-a S part newS X Y a C lp fits ns old new =
+  let e : a + length part ≡ a + C = grind (lp) in
+  let pre = lend-prefix S part a (omega (lp, fits)) in
+  let ns' : newS ≡ (take a (take (a + length part) S) ++ part) ++ drop (a + length part) S = rw e ns in
+  rw (← e, ns', pre, old, new) refl
+
+-- map over a list, as of_fn over its indices.
+pub map-indices : {A B : Type 0} (h : A → B) (F : ℕ → B) (l : List A) (k n : ℕ) → k + n ≡ length l
+  → ((i : ℕ) (a : A) → get_elem? l i ≡ Some a → h a ≡ F i)
+  → map h (drop k l) ≡ map F (indices k n)
+map-indices h F l k zero e each = grind (lengths, elements, e)
+map-indices h F l k (suc n) e each =
+  let at = has_some l k (omega (e)) in
+  let ih = map-indices h F l (suc k) n (omega (e)) each in
+  let dd = drop-cons-g l at.0 k (omega (e)) in
+  let q = get_elem?-eq-get_or l at.0 {n = k} (omega (e)) in
+  let g : get_or l k at.0 ≡ at.0 = grind (at.1, q) in
+  grind (ih, dd, g, each k at.0 at.1)

@@ -19,7 +19,7 @@ from Rattle.mldsa.crate.given use
     simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
     simd-portable-encoding-t1-serialize-given, simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-given,
     encoding-t1-serialize-given, encoding-commitment-serialize-given, encoding-t0-serialize-given,
-    encoding-gamma1-serialize-given, encoding-error-serialize-given,
+    encoding-gamma1-serialize-given, encoding-error-serialize-given, encoding-verification_key-generate_serialized-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -56,7 +56,7 @@ from Rattle.mldsa.specs use
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -176,6 +176,14 @@ encoding-error-serialize = record {
   loop-i = λ now. (length now.serialized.old ≡ 32 * eta_chunk now.eta)
     × (now.eta ≡ Eta.Two → take (3 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 2 (zq x)) 3 (take now.i now.re.now.simd_units))
     × (now.eta ≡ Eta.Four → take (4 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 4 (zq x)) 4 (take now.i now.re.now.simd_units));
+}
+
+abbrev pub encoding-verification_key-generate_serialized {𝓁} : encoding-verification_key-generate_serialized-given {𝓁, _}
+encoding-verification_key-generate_serialized = record {
+  loop-i = λ now. (length now.verification_key_serialized.old ≡ 32 + length now.t1.now * 320)
+    × (polys_ranged (pos 0) (pos 1023) now.t1.now
+        → take (32 + 320 * now.i) now.verification_key_serialized.old
+            ≡ now.seed.now ++ concat (map (λ v. SimpleBitPack (poly v) 1023) (take now.i now.t1.now)));
 }
 
 -- ---- simd/portable/encoding/t1.rt
@@ -501,7 +509,9 @@ encoding-t1-deserialize = record {
 abbrev pub encoding-verification_key-deserialize {𝓁} : encoding-verification_key-deserialize-given {𝓁, _}
 encoding-verification_key-deserialize = record {
   loop-i = λ now. (length now.t1.old ≡ now.args.rows_in_a)
-    × changed_below (λ k a b. units_ranged (pos 0) (pos 1023) b.simd_units) now.args.t1.old now.t1.old now.i;
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 1023) b.simd_units
+        × (poly b ≡ SimpleBitUnpack (between now.serialized.now (k * 320) ((k + 1) * 320)) 1023))
+        now.args.t1.old now.t1.old now.i;
 }
 
 abbrev pub encoding-signing_key-generate_serialized {𝓁} : encoding-signing_key-generate_serialized-given {𝓁, _}

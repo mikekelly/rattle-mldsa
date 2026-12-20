@@ -8,10 +8,17 @@ use crate::{
     polynomial::PolynomialRingElement,
 };
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+
 #[inline(always)]
 pub(crate) fn generate_serialized(seed: &[u8], t1: &[PolynomialRingElement], verification_key_serialized: &mut [u8])
     requires { (length seed.now ≡ 32) × (length verification_key_serialized.old ≡ 32 + length t1.now * 320) }
     ensures { length verification_key_serialized.new ≡ length verification_key_serialized.old }
+    ensures twin {
+        specs.polys_ranged (pos 0) (pos 1023) t1.now → (p : fips.ParameterSet) → fips.k p ≡ length t1.now
+            → verification_key_serialized.new ≡ fips.pkEncode p seed.now (map specs.poly t1.now)
+    }
 {
     verification_key_serialized[0..SEED_FOR_A_SIZE].copy_from_slice(seed);
 
@@ -36,6 +43,10 @@ pub(crate) fn deserialize(
     requires { (length t1.old ≡ rows_in_a) × (rows_in_a ≤ 8) × (verification_key_size ≡ 32 + rows_in_a * 320) }
     requires { length serialized.now ≡ verification_key_size - 32 }
     ensures { specs.polys_ranged (pos 0) (pos 1023) t1.new }
+    ensures twin {
+        (p : fips.ParameterSet) (pk : List ℕ) → fips.k p ≡ rows_in_a → serialized.now ≡ drop 32 pk
+            → map specs.poly t1.new ≡ (fips.pkDecode p pk).1
+    }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == verification_key_size - SEED_FOR_A_SIZE)`
     // is a `requires`.

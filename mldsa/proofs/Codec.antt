@@ -106,7 +106,7 @@ pub encoding-verification_key-deserialize-returns {𝓁} : encoding-verification
 encoding-verification_key-deserialize-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.t1.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.requires.unnamed-1.0) in
-  rw known.end-t1 (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2)
+  rw known.end-t1 (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2.0)
 
 pub encoding-signature-deserialize-returns {𝓁} : encoding-signature-deserialize-returns-goal {𝓁}
 encoding-signature-deserialize-returns known =
