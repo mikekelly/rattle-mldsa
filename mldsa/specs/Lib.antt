@@ -13,7 +13,8 @@ from RattleIntegers.Integer use modulo
 from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits, BitsToBytes
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
-from Rattle.fips204.specs.Fips204 use HintBitPack_i, HintBitPack_j, vec_at, ω
+from Rattle.fips204.specs.Fips204 use HintBitPack_i, HintBitPack_j, vec_at, ω, HintBitUnpack_i, HintBitUnpack_while
+from std.Option use Option, some, none
 from native.List use set
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
@@ -316,3 +317,11 @@ abbrev pub hint_after_row : FipsParameterSet → ℕ → ℕ → ℕ → ℕ →
 hint_after_row p n i j Index h y =
     let r = HintBitPack_j (256 - j) j Index (vec_at h i) y in
     HintBitPack_i n p (suc i) r.0 h (set r.1 (ω p + i) r.0)
+
+-- What is left of HintBitUnpack (Algorithm 21) inside row i: steps 7 to 14 from Index on, with First
+-- and the row's stop as they stand, then the rows after it (n of them).
+abbrev pub hint_unpack_row : FipsParameterSet → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → List (List ℕ) → Option (List (List ℕ))
+hint_unpack_row p n i First Index stop y h =
+    elim (HintBitUnpack_while (stop - Index) First Index y (vec_at h i)) [
+      none ↦ none
+    | some r ↦ HintBitUnpack_i n p (suc i) r.0 y (set h i r.1) ]

@@ -55,9 +55,11 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly, hint_after_row
+from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack, BitPack, HintBitPack_i, ω
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack, BitPack, HintBitPack_i, ω, k,
+    HintBitUnpack_i, HintBitUnpack_rest, HintBitUnpack
+from std.Option use none
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -560,9 +562,27 @@ encoding-signature-deserialize = record {
             ((k + 1) * now.args.gamma1_ring_element_size)) 524287 524288))
         now.args.out_signer_response.old now.out_signer_response.old now.i;
   loop-i-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old
-    × (now.previous_true_hints_seen ≤ now.args.max_ones_in_hint);
-  loop-j = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old;
-  loop-j-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old;
+    × (now.previous_true_hints_seen ≤ now.args.max_ones_in_hint)
+    × (now.malformed_hint ≡ false)
+    × ((p : FipsParameterSet) → k p ≡ now.args.rows_in_a → ω p ≡ now.args.max_ones_in_hint
+        → map (map zq) now.args.out_hint.old ≡ replicate now.args.rows_in_a (replicate 256 0)
+        → HintBitUnpack_i (now.args.rows_in_a - now.i) p now.i now.previous_true_hints_seen now.hint_serialized.now
+            (map (map zq) now.out_hint.old)
+          ≡ HintBitUnpack p now.hint_serialized.now);
+  loop-j = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old
+    × (now.malformed_hint ≡ false)
+    × ((p : FipsParameterSet) → k p ≡ now.args.rows_in_a → ω p ≡ now.args.max_ones_in_hint
+        → map (map zq) now.args.out_hint.old ≡ replicate now.args.rows_in_a (replicate 256 0)
+        → hint_unpack_row p (now.args.rows_in_a - (now.i + 1)) now.i now.previous_true_hints_seen now.j
+            now.current_true_hints_seen now.hint_serialized.now (map (map zq) now.out_hint.old)
+          ≡ HintBitUnpack p now.hint_serialized.now);
+  loop-j-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old
+    × ((p : FipsParameterSet) → k p ≡ now.args.rows_in_a → ω p ≡ now.args.max_ones_in_hint
+        → map (map zq) now.args.out_hint.old ≡ replicate now.args.rows_in_a (replicate 256 0)
+        → (now.malformed_hint ≡ true → HintBitUnpack p now.hint_serialized.now ≡ none)
+          × (now.malformed_hint ≡ false
+             → HintBitUnpack_rest (now.args.max_ones_in_hint - now.j) now.j now.hint_serialized.now (map (map zq) now.out_hint.old)
+               ≡ HintBitUnpack p now.hint_serialized.now));
 }
 
 -- ---- sample.rt and samplex4.rt: while a sampler is not done, it has fewer than 256 samples;

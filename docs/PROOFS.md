@@ -183,19 +183,37 @@ signature::deserialize(…, serialized, out_commitment_hash, out_signer_response
     ensures twin { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
                    → (take commitment_hash_size out_commitment_hash.new ≡ (fips.sigDecode p serialized.now).0)
                      × (map specs.poly out_signer_response.new ≡ (fips.sigDecode p serialized.now).1) }
+    ensures hint { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
+                   → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
+                   → map (map specs.zq) out_hint.old ≡ replicate rows_in_a (replicate 256 0)
+                   → elim result [
+                       Ok _ ↦ (fips.sigDecode p serialized.now).2 ≡ some (map (map specs.zq) out_hint.new)
+                     | Err _ ↦ (fips.sigDecode p serialized.now).2 ≡ none ] }
+signature::set_hint(out_hint, i, j)
+    ensures exact { out_hint.new ≡ set out_hint.old i (set (get_or out_hint.old i []) j (pos 1)) }
 ```
 
 w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
 pkDecode's t₁ (Algorithm 23) from the bytes after ρ, the whole of sigEncode (Algorithm 26),
 hint section (HintBitPack, Algorithm 20) included, and sigDecode's c̃ and z (Algorithm 27), whether
-the hint then decodes or not (its decoding, HintBitUnpack, has no functional contract).
+the hint then decodes or not. The decoder's result is `Ok` exactly when the twin's HintBitUnpack
+(Algorithm 21) gives a hint, which is then the code's, and `MalformedHintError` exactly when it
+gives ⊥: FIPS 204's refusals of a count that decreases or exceeds ω, of indices that do not
+increase within a row, and of non-zero padding (`hint` clause, for a hint buffer that is zeros on
+entry, as HintBitUnpack starts from zeros).
 sigEncode's contract asks that the hint section be zeros on entry, as HintBitPack starts from
 0^(ω + k) and writes only the positions that it uses; `sign` clears the signature before signing.
 For HintBitPack, the loops' invariants say that what is left of the twin's recursion
 (`HintBitPack_i`, and `hint_after_row` inside a row), run from the code's Index and hint section,
 gives the twin's HintBitPack: each step of the code is one step of the twin's
 (`hint-step-0`, `hint-step-1`, `hint-row-done`), and a write at `offset + x` is a write at x of the
-section (`drop-set`) that leaves what is before it (`take-set-hi`). How: `lend-step-g` and `lend-step-a` (the
+section (`drop-set`) that leaves what is before it (`take-set-hi`). HintBitUnpack is proved the
+same way (`proofs/HintCodec.antt`): the invariants of the decoder's three loops say that what is
+left of the twin's recursion (`HintBitUnpack_i`, `hint_unpack_row` inside a row, and
+`HintBitUnpack_rest`), from the code's state, gives the twin's result, and, once the code has set
+`malformed_hint`, that the twin's result is ⊥; each refusal of the code is one of the twin's
+(`row-refuse`, `row-bad`, `rest-bad`), and each accepted step one of its steps (`row-start`,
+`row-step`, `row-done`, `rest-step`). `set_hint` gains an exact contract for this. How: `lend-step-g` and `lend-step-a` (the
 same as `lend-step`, one polynomial a step, after ρ for pkEncode), `map-indices` and `of_fn-map`
 (of_fn over a vector's indices is a map over it), and, for pkDecode, that the twin's
 `slice pk (32 + 320 i) 320` is the code's `serialized[320 i..320 (i + 1)]` when
@@ -229,6 +247,8 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | pkEncode always encoding t1[0] | refused |
 | sigDecode reading every z[i] from the first 640 bytes | the loop's invariant refused |
 | sigEncode writing `(j / 2) as u8` for a hint's position j | refused |
+| sigDecode accepting equal consecutive hint indices (`<` for `<=`) | refuted at y[j − 1] = y[j] = 0 |
+| sigDecode checking the padding only up to ω − 1 | refuted |
 
 ## What is not proved
 
@@ -240,9 +260,9 @@ state the code's own byte expressions, so a changed expression no longer fits th
   bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
   units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
   with the factor 2³² explicit.
-- **The hint of the signature's decoding**: HintBitUnpack with its refusals (Algorithm 21), and so
-  sigDecode's h; **skEncode and skDecode**, which also hash pk; and the
-  samplers, hashing, key generation, signing and verification end to end: tested only.
+- **skEncode and skDecode** as wholes (the polynomial encodings of s₁, s₂ and t₀ in them are
+  proved; skEncode also hashes pk for tr, and the signer decodes t₀ straight into the NTT); and
+  the samplers, hashing, key generation, signing and verification end to end: tested only.
 - Vector-level Power2Round, Decompose and UseHint (`arithmetic::power2round_vector` and the like)
   have their per-coefficient contracts through the unit functions, but no contract in terms of the
   twin's `vec_Power2Round` and the like.

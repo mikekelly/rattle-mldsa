@@ -1,0 +1,369 @@
+from RattleGenerated.Prelude use ThisTarget
+mod HintCodec ⦃this_target : ThisTarget⦄ where
+
+-- Answers for the signature's hint decoding (src/encoding/signature.rt) against the twin's
+-- HintBitUnpack (Algorithm 21), refusals included.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use map
+from std.Option use some, none
+from native.List use get_elem?, get_or, set, replicate, lengths, elements, get_elem?-eq-get_or
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.mldsa.specs use zq, hint_unpack_row
+from Rattle.fips204.specs.Fips204 use HintBitUnpack, HintBitUnpack_i, HintBitUnpack_while, HintBitUnpack_rest, vec_at, ω, k,
+    sigDecode, slice, γ₁, ℓ, λ_, ML_DSA_44, ML_DSA_65, ML_DSA_87
+from native.List use drop-drop, take_of_length-le
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+from Rattle.mldsa.crate.needs use
+    encoding-signature-set_hint-returns-clause-exact-goal,
+    encoding-signature-deserialize-loop-i-2-init-goal,
+    encoding-signature-deserialize-loop-j-init-goal,
+    encoding-signature-deserialize-loop-j-preserved-goal,
+    encoding-signature-deserialize-loop-i-2-preserved-goal,
+    encoding-signature-deserialize-loop-j-2-init-goal,
+    encoding-signature-deserialize-loop-j-2-preserved-goal,
+    encoding-signature-deserialize-returns-clause-hint-goal
+
+pub encoding-signature-set_hint-returns-clause-exact {𝓁} : encoding-signature-set_hint-returns-clause-exact-goal {𝓁}
+encoding-signature-set_hint-returns-clause-exact known =
+  let q = get_elem?-eq-get_or known.args.out_hint.old [] {n = known.args.i} (at_bound known.args.out_hint.old known.args.i known.element-out_hint.is) in
+  let e : known.element-out_hint.value ≡ get_or known.args.out_hint.old known.args.i [] = grind (q, known.element-out_hint.is) in
+  known.end-out_hint ∙ ap (λ r. set known.args.out_hint.old known.args.i (set r known.args.j (pos 1))) e
+
+-- ---- HintBitUnpack, one step at a time
+
+-- The twin reads y[x] as get_or; the code reads it with get_elem?.
+pub at-y : (y : List ℕ) (x v : ℕ) → get_elem? y x ≡ Some v → get_or y x 0 ≡ v
+at-y y x v at =
+  let q = get_elem?-eq-get_or y 0 {n = x} (at_bound y x at) in
+  grind (q, at)
+
+-- Steps 3 to 6 of a row: refused, or into the row's loop.
+pub row-refuse : (p : FipsParameterSet) (n i I : ℕ) (y : List ℕ) (h : List (List ℕ))
+  → (get_or y (ω p + i) 0 < I) ⊎ (ω p < get_or y (ω p + i) 0)
+  → HintBitUnpack_i (suc n) p i I y h ≡ none
+row-refuse p n i I y h bad = elim bad [ inl a ↦ grind (a) | inr b ↦ grind (b) ]
+
+pub row-start : (p : FipsParameterSet) (n i I : ℕ) (y : List ℕ) (h : List (List ℕ))
+  → I ≤ get_or y (ω p + i) 0 → get_or y (ω p + i) 0 ≤ ω p
+  → HintBitUnpack_i (suc n) p i I y h ≡ hint_unpack_row p n i I I (get_or y (ω p + i) 0) y h
+row-start p n i I y h a b = grind (a, b)
+
+-- Steps 7 to 14: one index refused, or one set.
+pub row-bad : (p : FipsParameterSet) (n i First I stop : ℕ) (y : List ℕ) (h : List (List ℕ))
+  → I < stop → First < I → get_or y I 0 ≤ get_or y (I - 1) 0
+  → hint_unpack_row p n i First I stop y h ≡ none
+row-bad p n i First I stop y h lt f le =
+  let e : stop - I ≡ suc (stop - (I + 1)) = omega (lt) in
+  grind (e, f, le)
+
+pub row-step : (p : FipsParameterSet) (n i First I stop : ℕ) (y : List ℕ) (h : List (List ℕ))
+  → i < length h → I < stop → ((I ≤ First) ⊎ (get_or y (I - 1) 0 < get_or y I 0))
+  → hint_unpack_row p n i First I stop y h
+    ≡ hint_unpack_row p n i First (I + 1) stop y (set h i (set (vec_at h i) (get_or y I 0) 1))
+row-step p n i First I stop y h il lt ok =
+  let e : stop - I ≡ suc (stop - (I + 1)) = omega (lt) in
+  let vs : vec_at (set h i (set (vec_at h i) (get_or y I 0) 1)) i ≡ set (vec_at h i) (get_or y I 0) 1 = vs-lemma h i _ il in
+  let ss : (x : List ℕ) → set (set h i (set (vec_at h i) (get_or y I 0) 1)) i x ≡ set h i x = λ x. ss-lemma h i _ x in
+  elim ok [
+    inl a ↦ grind (e, a, vs, ss)
+  | inr b ↦ grind (e, b, vs, ss)
+  ]
+  where
+    vs-lemma : (l : List (List ℕ)) (j : ℕ) (x : List ℕ) → j < length l → vec_at (set l j x) j ≡ x
+    vs-lemma [] j x lt' = absurd (grind (lt'))
+    vs-lemma (a ∷ l) zero x lt' = refl
+    vs-lemma (a ∷ l) (suc j) x lt' = vs-lemma l j x (grind (lt'))
+    ss-lemma : (l : List (List ℕ)) (j : ℕ) (x x' : List ℕ) → set (set l j x) j x' ≡ set l j x'
+    ss-lemma [] j x x' = refl
+    ss-lemma (a ∷ l) zero x x' = refl
+    ss-lemma (a ∷ l) (suc j) x x' = grind (ss-lemma l j x x')
+
+pub row-done : (p : FipsParameterSet) (n i First stop : ℕ) (y : List ℕ) (h : List (List ℕ)) → i < length h
+  → hint_unpack_row p n i First stop stop y h ≡ HintBitUnpack_i n p (suc i) stop y h
+row-done p n i First stop y h il =
+  let e : stop - stop ≡ 0 = omega in
+  let sg = sg-lemma h i il in
+  grind (e, sg)
+  where
+    sg-lemma : (l : List (List ℕ)) (j : ℕ) → j < length l → set l j (vec_at l j) ≡ l
+    sg-lemma [] j lt' = absurd (grind (lt'))
+    sg-lemma (a ∷ l) zero lt' = refl
+    sg-lemma (a ∷ l) (suc j) lt' = grind (sg-lemma l j (grind (lt')))
+
+-- Steps 16 to 19.
+pub rest-step : (n j : ℕ) (y : List ℕ) (h : List (List ℕ)) → get_or y j 0 ≡ 0
+  → HintBitUnpack_rest (suc n) j y h ≡ HintBitUnpack_rest n (j + 1) y h
+rest-step n j y h z = grind (z)
+
+pub rest-bad : (n j : ℕ) (y : List ℕ) (h : List (List ℕ)) → get_or y j 0 ≢ 0
+  → HintBitUnpack_rest (suc n) j y h ≡ none
+rest-bad n j y h nz = grind (nz)
+
+pub hint-unpack-is : (p : FipsParameterSet) (y : List ℕ)
+  → HintBitUnpack p y ≡ HintBitUnpack_i (k p) p 0 0 y (replicate (k p) (replicate 256 0))
+unfolding HintBitUnpack
+hint-unpack-is p y = refl
+
+-- ---- The decoder's loops
+
+pub encoding-signature-deserialize-loop-i-2-init {𝓁} : encoding-signature-deserialize-loop-i-2-init-goal {𝓁}
+encoding-signature-deserialize-loop-i-2-init known =
+  ( grind (known.requires)
+  , grind (known.requires)
+  , omega
+  , refl
+  , λ p kp wp z0.
+      let y = known.split_at-signer_response_serialized.result.1.now in
+      let rows = known.args.rows_in_a in
+      let e0 : rows - 0 ≡ rows = omega in
+      rw z0 (ap (λ m. HintBitUnpack_i m p 0 0 y (replicate rows (replicate 256 0))) e0
+        ∙ sym (hint-unpack-is p y ∙ ap (λ m. HintBitUnpack_i m p 0 0 y (replicate m (replicate 256 0))) kp))
+  )
+
+pub encoding-signature-deserialize-loop-j-init {𝓁} : encoding-signature-deserialize-loop-j-init-goal {𝓁}
+encoding-signature-deserialize-loop-j-init known =
+  let inv = known.loop-i-2.invariant in
+  let i = known.loop-i-2.i in
+  let rows = known.args.rows_in_a in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let c = known.current_true_hints_seen.result in
+  ( inv.0
+  , inv.1
+  , inv.3
+  , λ p kp wp z0.
+      let stop : get_or y (ω p + i) 0 ≡ c = grind (wp, at-y y (known.args.max_ones_in_hint + i) _ known.element-hint_serialized.is, known.current_true_hints_seen.is) in
+      let e : rows - i ≡ suc (rows - (i + 1)) = omega (known.loop-i-2-test.is) in
+      let st = row-start p (rows - (i + 1)) i known.loop-i-2.previous_true_hints_seen y (map (map zq) known.loop-i-2.out_hint)
+        (grind (stop, known.if-current_true_hints_seen-previous_true_hints_seen.is))
+        (grind (stop, wp, known.if-current_true_hints_seen-max_ones_in_hint.is)) in
+      rw (← stop) (sym st ∙ ap (λ m. HintBitUnpack_i m p i known.loop-i-2.previous_true_hints_seen y (map (map zq) known.loop-i-2.out_hint)) (sym e) ∙ inv.4 p kp wp z0)
+  )
+
+-- The code's hint rows, read as the twin's, after set_hint.
+zh-set : (OH : List (List ℤ)) (i v : ℕ)
+  → map (map zq) (set OH i (set (get_or OH i []) v (pos 1))) ≡ set (map (map zq) OH) i (set (vec_at (map (map zq) OH) i) v 1)
+zh-set OH i v =
+  let a = map-set (map zq) OH i (set (get_or OH i []) v (pos 1)) in
+  let b = map-set zq (get_or OH i []) v (pos 1) in
+  let c = get-map OH i in
+  grind (a, b, c)
+  where
+    map-set : {A B : Type 0} (f : A → B) (l : List A) (n : ℕ) (x : A) → map f (set l n x) ≡ set (map f l) n (f x)
+    map-set f [] n x = refl
+    map-set f (a ∷ l) zero x = refl
+    map-set f (a ∷ l) (suc n) x = grind (map-set f l n x)
+    get-map : (l : List (List ℤ)) (n : ℕ) → get_or (map (map zq) l) n [] ≡ map zq (get_or l n [])
+    get-map [] n = refl
+    get-map (a ∷ l) zero = refl
+    get-map (a ∷ l) (suc n) = get-map l n
+
+pub encoding-signature-deserialize-loop-j-preserved {𝓁} : encoding-signature-deserialize-loop-j-preserved-goal {𝓁}
+encoding-signature-deserialize-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i-2.i in
+  let j = known.loop-j.j in
+  let rows = known.args.rows_in_a in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let c = known.current_true_hints_seen.result in
+  let OH = known.loop-j.out_hint in
+  let v = known.element-hint_serialized-2.value in
+  let jc : j < c = known.loop-j-test.is in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (jc, known.ranges-loop-j.j)) in
+  let yj : get_or y j 0 ≡ v = at-y y j v known.element-hint_serialized-2.is in
+  let il : i < length (map (map zq) OH) = grind (lengths, inv.0, known.loop-i-2-test.is) in
+  let ok : (j ≤ known.loop-i-2.previous_true_hints_seen) ⊎ (get_or y (j - 1) 0 < get_or y j 0) =
+    elim known.not-then-j-previous_true_hints_seen.branch [
+      inl way ↦ inl way.if-j-previous_true_hints_seen.is
+    | inr way ↦ inr (grind (at-y y (j - 1) _ way.element-hint_serialized-3.is, at-y y j _ way.element-hint_serialized-2.is,
+        way.if-hint_serialized-hint_serialized.is))
+    ] in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-set_hint.length, inv.0)
+    , known.set_hint.ensures.value.0
+    , inv.2
+    , λ p kp wp z0.
+        let st = row-step p (rows - (i + 1)) i known.loop-i-2.previous_true_hints_seen j c y (map (map zq) OH) il jc ok in
+        rw (known.set_hint.ensures.exact, zh-set OH i v, ← yj) (sym st ∙ inv.3 p kp wp z0)
+    )
+
+pub encoding-signature-deserialize-loop-i-2-preserved {𝓁} : encoding-signature-deserialize-loop-i-2-preserved-goal {𝓁}
+encoding-signature-deserialize-loop-i-2-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i-2.i in
+  let rows = known.args.rows_in_a in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let c = known.current_true_hints_seen.result in
+  let OH = known.loop-j.out_hint in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.loop-i-2-test.is, known.requires)) in
+  let jc : known.loop-j.j ≡ c =
+    elim known.after-loop-j.branch [
+      inl way ↦ absurd (grind (way.malformed_hint-is, known.if-malformed_hint.is))
+    | inr way ↦
+        let b = known.loop-j.is-between in
+        let pc = known.if-current_true_hints_seen-previous_true_hints_seen.is in
+        let cases : (known.loop-i-2.previous_true_hints_seen < known.loop-j.j) ⊎ (known.loop-j.j ≤ known.loop-i-2.previous_true_hints_seen) = omega in
+        elim cases [
+          inl lt ↦ let le = b.1 lt in omega (way.loop-j-test.is, le)
+        | inr ge ↦ omega (way.loop-j-test.is, b.0, ge, pc)
+        ]
+    ] in
+  let il : i < length (map (map zq) OH) = grind (lengths, inv.0, known.loop-i-2-test.is) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , known.if-current_true_hints_seen-max_ones_in_hint.is
+    , known.if-malformed_hint.is
+    , λ p kp wp z0.
+        let e1 : i + 1 ≡ suc i = omega in
+        let e2 : rows - (i + 1) ≡ rows - (i + 1) = refl in
+        ap (λ m. HintBitUnpack_i (rows - (i + 1)) p m c y (map (map zq) OH)) e1
+          ∙ sym (row-done p (rows - (i + 1)) i known.loop-i-2.previous_true_hints_seen c y (map (map zq) OH) il)
+          ∙ ap (λ jj. hint_unpack_row p (rows - (i + 1)) i known.loop-i-2.previous_true_hints_seen jj c y (map (map zq) OH)) (sym jc)
+          ∙ inv.3 p kp wp z0
+    )
+
+pub encoding-signature-deserialize-loop-j-2-init {𝓁} : encoding-signature-deserialize-loop-j-2-init-goal {𝓁}
+encoding-signature-deserialize-loop-j-2-init known =
+  let inv = known.loop-i-2.invariant in
+  let i = known.loop-i-2.i in
+  let rows = known.args.rows_in_a in
+  let mx = known.args.max_ones_in_hint in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let prev = known.loop-i-2.previous_true_hints_seen in
+  ( grind (known.after-loop-i-2.out_hint-keeps_length, known.loop-i-2.out_hint-keeps_length, known.requires)
+  , elim known.after-loop-i-2.branch [
+      inl first ↦ rw first.out_hint-is inv.1
+    | inr rest ↦ elim rest [
+        inl second ↦ rw second.out_hint-is second.loop-j.invariant.1
+      | inr third ↦ rw third.out_hint-is inv.1
+      ]
+    ]
+  , λ p kp wp z0.
+      elim known.after-loop-i-2.branch [
+        inl first ↦
+          let c = first.current_true_hints_seen.result in
+          let stop : get_or y (ω p + i) 0 ≡ c = grind (wp, at-y y (mx + i) _ first.element-hint_serialized.is, first.current_true_hints_seen.is) in
+          let e : rows - i ≡ suc (rows - (i + 1)) = omega (first.loop-i-2-test.is) in
+          let bad : (get_or y (ω p + i) 0 < prev) ⊎ (ω p < get_or y (ω p + i) 0) =
+            elim first.after-if-current_true_hints_seen-previous_true_hints_seen-2.branch [
+              inl a ↦ inl (grind (stop, a.if-current_true_hints_seen-previous_true_hints_seen.is))
+            | inr b ↦ inr (grind (stop, wp, b.if-current_true_hints_seen-max_ones_in_hint.is))
+            ] in
+          let none-full : HintBitUnpack p y ≡ none =
+            sym (inv.4 p kp wp z0) ∙ ap (λ m. HintBitUnpack_i m p i prev y (map (map zq) known.loop-i-2.out_hint)) e
+              ∙ row-refuse p (rows - (i + 1)) i prev y (map (map zq) known.loop-i-2.out_hint) bad in
+          ( λ t. none-full
+          , λ f. absurd (grind (f, first.malformed_hint-is))
+          )
+      | inr rest ↦ elim rest [
+          inl second ↦
+            let jinv = second.loop-j.invariant in
+            elim second.after-loop-j.branch [
+              inl brk ↦
+                let c = second.current_true_hints_seen.result in
+                let j = second.loop-j.j in
+                let le : get_or y j 0 ≤ get_or y (j - 1) 0 =
+                  grind (at-y y j _ brk.element-hint_serialized-2.is, at-y y (j - 1) _ brk.element-hint_serialized-3.is,
+                    brk.if-hint_serialized-hint_serialized.is) in
+                let none-full : HintBitUnpack p y ≡ none =
+                  sym (jinv.3 p kp wp z0) ∙ row-bad p (rows - (i + 1)) i prev j c y (map (map zq) second.loop-j.out_hint)
+                    brk.loop-j-test.is brk.if-j-previous_true_hints_seen.is le in
+                ( λ t. none-full
+                , λ f. absurd (grind (f, second.malformed_hint-is, second.if-malformed_hint.is))
+                )
+            | inr fin ↦ absurd (grind (fin.malformed_hint-is, second.if-malformed_hint.is, inv.3))
+            ]
+        | inr third ↦
+            let e : rows - i ≡ 0 = omega (third.loop-i-2-test.is, known.loop-i-2.is-between) in
+            ( λ t. absurd (grind (t, third.malformed_hint-is, inv.3))
+            , λ f.
+                rw (third.out_hint-is, ← wp)
+                  (sym (ap (λ m. HintBitUnpack_i m p i prev y (map (map zq) known.loop-i-2.out_hint)) e) ∙ inv.4 p kp wp z0)
+            )
+        ]
+      ]
+  )
+
+pub encoding-signature-deserialize-loop-j-2-preserved {𝓁} : encoding-signature-deserialize-loop-j-2-preserved-goal {𝓁}
+encoding-signature-deserialize-loop-j-2-preserved known =
+  let inv = known.loop-j-2.invariant in
+  let j = known.loop-j-2.j in
+  let mx = known.args.max_ones_in_hint in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (grind (known.loop-j-2-test.is, known.ranges, known.wide_words.address_space)) in
+  let zero : get_or y j 0 ≡ 0 = at-y y j _ known.element-hint_serialized.is ∙ known.if-hint_serialized-ne0.is in
+  let e : mx - j ≡ suc (mx - (j + 1)) = omega (known.loop-j-2-test.is) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , λ p kp wp z0.
+        let h = inv.2 p kp wp z0 in
+        ( h.0
+        , λ f. sym (rest-step (mx - (j + 1)) j y (map (map zq) known.after-loop-i-2.out_hint) zero)
+            ∙ ap (λ m. HintBitUnpack_rest m j y (map (map zq) known.after-loop-i-2.out_hint)) (sym e) ∙ h.1 f
+        )
+    )
+
+sig-decode-h : (p : FipsParameterSet) → γ₁ p ≡ 524288 → (σ : List ℕ)
+  → (sigDecode p σ).2 ≡ HintBitUnpack p (slice σ (λ_ p / 4 + 640 * ℓ p) (ω p + k p))
+unfolding sigDecode
+sig-decode-h ML_DSA_44 g σ = absurd (grind (g))
+sig-decode-h ML_DSA_65 g σ = refl
+sig-decode-h ML_DSA_87 g σ = refl
+
+bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+pub encoding-signature-deserialize-returns-clause-hint {𝓁} : encoding-signature-deserialize-returns-clause-hint-goal {𝓁}
+encoding-signature-deserialize-returns-clause-hint known p lp kp wp chs gp z0 =
+  let inv = known.loop-j-2.invariant in
+  let j = known.loop-j-2.j in
+  let mx = known.args.max_ones_in_hint in
+  let rows = known.args.rows_in_a in
+  let σ = known.args.serialized.now in
+  let C = known.args.commitment_hash_size in
+  let y = known.split_at-signer_response_serialized.result.1.now in
+  let zh = map (map zq) known.after-loop-i-2.out_hint in
+  let h = inv.2 p kp wp z0 in
+  let yd : y ≡ drop (C + 640 * known.args.columns_in_a) σ =
+    grind (known.split_at-signer_response_serialized.ensures.rest, known.split_at-commitment_hash.ensures.rest,
+      drop-drop (known.args.gamma1_ring_element_size * known.args.columns_in_a) C σ, known.requires) in
+  let ly : length y ≡ mx + rows = grind (yd, lengths, known.requires) in
+  let sl : slice σ (λ_ p / 4 + 640 * ℓ p) (ω p + k p) ≡ y =
+    grind (yd, chs, lp, wp, kp, take_of_length-le (drop (C + 640 * known.args.columns_in_a) σ) {i = mx + rows} (grind (yd, ly))) in
+  let sd : (sigDecode p σ).2 ≡ HintBitUnpack p y = sig-decode-h p gp σ ∙ ap (HintBitUnpack p) sl in
+  elim known.if-malformed_hint-2.branch [
+    inl way ↦
+      let none-full : HintBitUnpack p y ≡ none =
+        elim known.after-loop-j-2.branch [
+          inl brk ↦
+            elim (bool-cases known.after-loop-i-2.malformed_hint) [
+              inl t ↦ h.0 (grind (t))
+            | inr f ↦
+                let nz : get_or y j 0 ≢ 0 = λ q. brk.if-hint_serialized-ne0.is (sym (at-y y j _ brk.element-hint_serialized.is) ∙ q) in
+                let e : mx - j ≡ suc (mx - (j + 1)) = omega (brk.loop-j-2-test.is) in
+                sym (h.1 (grind (f))) ∙ ap (λ m. HintBitUnpack_rest m j y zh) e ∙ rest-bad (mx - (j + 1)) j y zh nz
+            ]
+        | inr fin ↦ h.0 (grind (fin.malformed_hint-is, way.if-malformed_hint-2.is))
+        ] in
+      rw way.value-is (sd ∙ none-full)
+  | inr way ↦
+      let some-full : HintBitUnpack p y ≡ some zh =
+        elim known.after-loop-j-2.branch [
+          inl brk ↦ absurd (grind (brk.malformed_hint-is, way.if-malformed_hint-2.is))
+        | inr fin ↦
+            let f : known.after-loop-i-2.malformed_hint ≡ false = grind (fin.malformed_hint-is, way.if-malformed_hint-2.is) in
+            let b = known.loop-j-2.is-between in
+            let jm : mx - j ≡ 0 = omega (fin.loop-j-2-test.is) in
+            sym (h.1 f) ∙ ap (λ m. HintBitUnpack_rest m j y zh) jm
+        ] in
+      rw (way.value-is, known.end-out_hint) (sd ∙ some-full)
+  ]

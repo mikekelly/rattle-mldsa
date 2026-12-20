@@ -8,7 +8,8 @@ use crate::{
 };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
-ghost { from native.List use take, drop, replicate };
+ghost { from native.List use take, drop, replicate, set, get_or };
+ghost { from std.Option use some, none };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from std.List use map };
 
@@ -94,6 +95,14 @@ pub(crate) fn deserialize(
     requires { specs.rows_ranged (pos 0) (pos 1) out_hint.old }
     ensures { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) out_signer_response.new × specs.rows_ranged (pos 0) (pos 1) out_hint.new }
     ensures { (length out_commitment_hash.new ≡ length out_commitment_hash.old) × (length out_hint.new ≡ length out_hint.old) }
+    ensures hint {
+        (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
+            → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
+            → map (map specs.zq) out_hint.old ≡ replicate rows_in_a (replicate 256 0)
+            → elim result [
+                Ok _ ↦ (fips.sigDecode p serialized.now).2 ≡ some (map (map specs.zq) out_hint.new)
+              | Err _ ↦ (fips.sigDecode p serialized.now).2 ≡ none ]
+    }
     ensures twin {
         (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
             → (take commitment_hash_size out_commitment_hash.new ≡ (fips.sigDecode p serialized.now).0)
@@ -175,6 +184,7 @@ pub(crate) fn deserialize(
 fn set_hint(out_hint: &mut [[i32; 256]], i: usize, j: usize)
     requires { (i < length out_hint.old) × (j < 256) × specs.rows_ranged (pos 0) (pos 1) out_hint.old }
     ensures { specs.rows_ranged (pos 0) (pos 1) out_hint.new × (length out_hint.new ≡ length out_hint.old) }
+    ensures exact { out_hint.new ≡ set out_hint.old i (set (get_or out_hint.old i []) j (pos 1)) }
 {
     out_hint[i][j] = 1
 }
