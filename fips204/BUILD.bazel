@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The twin: FIPS 204 in AnTT (specs/), built on the FIPS 202 twin of @rattle_sha3//fips202.
+rattle_library(
+    name = "fips204",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_sha3//fips202",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,872 @@
+-- FIPS 204: the Module-Lattice-Based Digital Signature Standard (ML-DSA), August 2024.
+--
+-- This is the specification that the functional contracts of this repository's ML-DSA port are
+-- to cite, and that the known-answer tests in fips204/kats run. No verified specification of
+-- ML-DSA was at hand to transliterate (libcrux's F* covers only its arithmetic and NTT), so it
+-- is written from FIPS 204 itself, algorithm by algorithm. Section and algorithm numbers are
+-- FIPS 204's, and each definition says which steps it gives. docs/SPEC-REVIEW.md compares each
+-- definition with FIPS 204 and lists every place where the twin departs from its text, and why.
+--
+-- It is generic over the parameter set, as FIPS 204 is: ML-DSA-44, ML-DSA-65 and ML-DSA-87 are
+-- `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87` (Table 1).
+--
+-- Conventions:
+-- - A byte is a ℕ below 256, a byte string is `List ℕ`, and a bit string is `List Bool`, with
+--   true for 1 and the bit of index 0 first.
+-- - An element of ℤ_q is a ℕ, read mod q: every function reads its inputs mod q and returns
+--   values below q. FIPS 204 also casts integers into ℤ_q and back (§2.4.1); every integer that
+--   it so casts lies in (−(q − 1)/2, (q − 1)/2], and the twin holds such an integer as its residue
+--   mod q (so −1 is q − 1). Where FIPS 204 compares or rounds an integer, the twin reads the
+--   residue back as that integer: `abs_q` gives |w mod± q| (§2.3), `is_positive` tests w > 0.
+-- - A polynomial (of R, R_q or T_q) is a `List ℕ` of 256 coefficients, a vector is a `List` of
+--   polynomials, and a matrix `A` is read `A[i][j]`: a list of rows (i), each a list of
+--   polynomials (j). A hint h ∈ R_2^k holds coefficients 0 and 1. Lengths are not in the types:
+--   each function gives FIPS 204's result on inputs of the lengths that FIPS 204 states.
+-- - Every loop is a recursion, with the index and the state that the loop changes as arguments.
+--   A loop over a range recurs once for each index. A `while` loop recurs while its condition
+--   holds; where FIPS 204 bounds it by nothing (Appendix C), a count of 2^64 steps bounds it,
+--   which no input reaches in practice (docs/SPEC-REVIEW.md, departure 1).
+-- - SHAKE128 and SHAKE256 are those of the FIPS 202 twin, Rattle.fips202.specs.Fips202.
+
+from Prim.Native.Nat use suc, zero, ℕ, max, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, replicate, set, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], foldl, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from Rattle.fips202.specs.Fips202 use
+    KECCAK_f, KECCAK_p, SHAKE128, SHAKE256, SPONGE_absorb, Trunc, b as keccak_b, of_fn,
+    pad10*1, xofSuffix
+
+-- Helpers in place of FIPS 204's array notation.
+
+-- v[off : off + len]: the len entries of v from index off on.
+abbrev pub slice {ℓ} : {A : Type ℓ} → List A → ℕ → ℕ → List A
+slice v off len = take len (drop off v)
+
+-- Arrays one after another (FIPS 204's ‖ over a loop).
+abbrev pub concat : List (List ℕ) → List ℕ
+concat [] = []
+concat (x ∷ xs) = x ++ concat xs
+
+abbrev pub concat_bits : List (List Bool) → List Bool
+concat_bits [] = []
+concat_bits (x ∷ xs) = x ++ concat_bits xs
+
+-- Σ_{j < n} b[off + j] · 2^j: the number whose bits, from the least significant, are those of b
+-- from index off on; a bit past the end of b counts as 0.
+abbrev pub bits_value : ℕ → ℕ → List Bool → ℕ
+bits_value zero off b = 0
+bits_value (suc n) off b = cond (get_or b off false) 1 0 + 2 * bits_value n (suc off) b
+
+-- Byte strings are equal (FIPS 204's = on 𝔹^n).
+abbrev pub bytes_eq : List ℕ → List ℕ → Bool
+bytes_eq [] [] = true
+bytes_eq (x ∷ xs) (y ∷ ys) = eqb x y && bytes_eq xs ys
+bytes_eq [] (y ∷ ys) = false
+bytes_eq (x ∷ xs) [] = false
+
+-- A count of steps that bounds a loop that FIPS 204 does not bound.
+abbrev pub fuel : ℕ
+fuel = 2 ^ 64
+
+-- §2.3: q = 2^23 − 2^13 + 1, the modulus.
+abbrev pub q : ℕ
+q = 8380417
+
+-- §2.3, mod±: |w mod± q|, the infinity norm of w ∈ ℤ_q. As q is odd, w mod± q is r = w mod q
+-- if r ≤ (q − 1)/2, and r − q otherwise.
+abbrev pub abs_q : ℕ → ℕ
+abs_q w =
+    let r = w % q in
+    cond (leb r ((q - 1) / 2)) r (q - r)
+
+-- w > 0, for the integer w ∈ (−(q − 1)/2, (q − 1)/2] that the residue w stands for (Conventions).
+abbrev pub is_positive : ℕ → Bool
+is_positive w =
+    let r = w % q in
+    ltb 0 r && leb r ((q - 1) / 2)
+
+-- §2.3, bitlen a: the number of digits of a in base 2, for a > 0. The first argument counts the
+-- halvings that are left; a of them always suffice.
+abbrev pub bitlen_i : ℕ → ℕ → ℕ
+bitlen_i zero a = 0
+bitlen_i (suc n) a = cond (eqb a 0) 0 (suc (bitlen_i n (a / 2)))
+
+abbrev pub bitlen : ℕ → ℕ
+bitlen a = bitlen_i a a
+
+-- Arithmetic in ℤ_q, on any representatives.
+abbrev pub add_q : ℕ → ℕ → ℕ
+add_q a c = (a + c) % q
+
+abbrev pub sub_q : ℕ → ℕ → ℕ
+sub_q a c = (a % q + q - c % q) % q
+
+abbrev pub mul_q : ℕ → ℕ → ℕ
+mul_q a c = (a * c) % q
+
+abbrev pub neg_q : ℕ → ℕ
+neg_q a = (q - a % q) % q
+
+-- §4, Table 1: the parameter sets.
+pub data ParameterSet : Type 0 where
+  ML_DSA_44 : ParameterSet
+  ML_DSA_65 : ParameterSet
+  ML_DSA_87 : ParameterSet
+
+-- ζ = 1753, a 512th root of unity in ℤ_q (§2.5).
+abbrev pub ζ : ℕ
+ζ = 1753
+
+-- d, the number of bits dropped from t.
+abbrev pub d : ℕ
+d = 13
+
+-- τ, the number of ±1's in the polynomial c.
+abbrev pub τ : ParameterSet → ℕ
+τ ML_DSA_44 = 39
+τ ML_DSA_65 = 49
+τ ML_DSA_87 = 60
+
+-- λ, the collision strength of c̃ (λ_, since λ is AnTT's lambda).
+abbrev pub λ_ : ParameterSet → ℕ
+λ_ ML_DSA_44 = 128
+λ_ ML_DSA_65 = 192
+λ_ ML_DSA_87 = 256
+
+-- γ₁, the coefficient range of y.
+abbrev pub γ₁ : ParameterSet → ℕ
+γ₁ ML_DSA_44 = 2 ^ 17
+γ₁ ML_DSA_65 = 2 ^ 19
+γ₁ ML_DSA_87 = 2 ^ 19
+
+-- γ₂, the low-order rounding range.
+abbrev pub γ₂ : ParameterSet → ℕ
+γ₂ ML_DSA_44 = (q - 1) / 88
+γ₂ ML_DSA_65 = (q - 1) / 32
+γ₂ ML_DSA_87 = (q - 1) / 32
+
+-- (k, ℓ), the dimensions of A.
+abbrev pub k : ParameterSet → ℕ
+k ML_DSA_44 = 4
+k ML_DSA_65 = 6
+k ML_DSA_87 = 8
+
+abbrev pub ℓ : ParameterSet → ℕ
+ℓ ML_DSA_44 = 4
+ℓ ML_DSA_65 = 5
+ℓ ML_DSA_87 = 7
+
+-- η, the private key range.
+abbrev pub η : ParameterSet → ℕ
+η ML_DSA_44 = 2
+η ML_DSA_65 = 4
+η ML_DSA_87 = 2
+
+-- β = τ · η.
+abbrev pub β : ParameterSet → ℕ
+β p = τ p * η p
+
+-- ω, the most 1's in the hint h.
+abbrev pub ω : ParameterSet → ℕ
+ω ML_DSA_44 = 80
+ω ML_DSA_65 = 55
+ω ML_DSA_87 = 75
+
+-- The lengths of keys and signatures, as Algorithms 1 to 3 state them (Table 2 gives their values):
+-- pk ∈ 𝔹^(32 + 32k(bitlen(q − 1) − d)), sk ∈ 𝔹^(32 + 32 + 64 + 32((ℓ + k) bitlen(2η) + dk)) and
+-- σ ∈ 𝔹^(λ/4 + ℓ · 32 · (1 + bitlen(γ₁ − 1)) + ω + k).
+abbrev pub pk_length : ParameterSet → ℕ
+pk_length p = 32 + 32 * k p * (bitlen (q - 1) - d)
+
+abbrev pub sk_length : ParameterSet → ℕ
+sk_length p = 32 + 32 + 64 + 32 * ((ℓ p + k p) * bitlen (2 * η p) + d * k p)
+
+abbrev pub sig_length : ParameterSet → ℕ
+sig_length p = λ_ p / 4 + ℓ p * 32 * (1 + bitlen (γ₁ p - 1)) + ω p + k p
+
+-- §2.4: polynomials, vectors and matrices.
+
+abbrev pub Polynomial : Type 0
+Polynomial = List ℕ
+
+abbrev pub PolyVector : Type 0
+PolyVector = List Polynomial
+
+abbrev pub PolyMatrix : Type 0
+PolyMatrix = List (List Polynomial)
+
+-- v[i], and A[i][j].
+abbrev pub vec_at : PolyVector → ℕ → Polynomial
+vec_at v i = get_or v i []
+
+abbrev pub mat_at : PolyMatrix → ℕ → ℕ → Polynomial
+mat_at A i j = get_or (get_or A i []) j []
+
+-- §7.1: conversion between data types.
+
+-- Algorithm 9: IntegerToBits(x, α). For i from 0 to α − 1: y[i] = x′ mod 2, x′ = ⌊x′/2⌋.
+abbrev pub IntegerToBits : ℕ → ℕ → List Bool
+IntegerToBits x zero = []
+IntegerToBits x (suc α) = not (eqb (x % 2) 0) ∷ IntegerToBits (x / 2) α
+
+-- Algorithm 10: BitsToInteger(y, α). x = 0; for i from 1 to α: x = 2x + y[α − i]. The first
+-- argument counts the values of i that are left, and i is the next.
+abbrev pub BitsToInteger_i : ℕ → ℕ → ℕ → List Bool → ℕ → ℕ
+BitsToInteger_i zero α i y x = x
+BitsToInteger_i (suc n) α i y x = BitsToInteger_i n α (suc i) y (2 * x + cond (get_or y (α - i) false) 1 0)
+
+abbrev pub BitsToInteger : List Bool → ℕ → ℕ
+BitsToInteger y α = BitsToInteger_i α α 1 y 0
+
+-- Algorithm 11: IntegerToBytes(x, α). For i from 0 to α − 1: y[i] = x′ mod 256, x′ = ⌊x′/256⌋.
+abbrev pub IntegerToBytes : ℕ → ℕ → List ℕ
+IntegerToBytes x zero = []
+IntegerToBytes x (suc α) = x % 256 ∷ IntegerToBytes (x / 256) α
+
+-- Algorithm 12: BitsToBytes(y), of length ⌈α/8⌉ for α = |y|. Each y[i] adds y[i] · 2^(i mod 8) to
+-- byte ⌊i/8⌋, so byte j is Σ_{t < 8} y[8j + t] · 2^t, a bit past the end of y counting as 0. The
+-- twin reads byte j from the bits after those of bytes 0 to j − 1 (departure 3).
+abbrev pub BitsToBytes_i : ℕ → List Bool → List ℕ
+BitsToBytes_i zero y = []
+BitsToBytes_i (suc n) y = bits_value 8 0 y ∷ BitsToBytes_i n (drop 8 y)
+
+unfoldable pub BitsToBytes : List Bool → List ℕ
+BitsToBytes y = BitsToBytes_i ((length y + 7) / 8) y
+
+-- Algorithm 13: BytesToBits(z). For each byte z[i], bits 8i to 8i + 7 are z′[i] mod 2, then
+-- z′[i] = ⌊z′[i]/2⌋: IntegerToBits(z[i], 8). Byte i's bits follow those of bytes 0 to i − 1.
+unfoldable pub BytesToBits : List ℕ → List Bool
+BytesToBits [] = []
+BytesToBits (x ∷ z) = IntegerToBits x 8 ++ BytesToBits z
+
+-- §3.7: the symmetric functions. H(str, ℓ) = SHAKE256(str, 8ℓ) and G(str, ℓ) = SHAKE128(str, 8ℓ),
+-- on the FIPS 202 twin's SHAKE, with the output read as bytes by BitsToBytes, and a byte string
+-- str given as BytesToBits(str), as §3.7 states. H_bits takes a bit string, for Algorithm 7
+-- step 6 and Algorithm 8 step 7.
+unfoldable pub H_bits : List Bool → ℕ → List ℕ
+H_bits str n = BitsToBytes (SHAKE256 str (8 * n))
+
+unfoldable pub H : List ℕ → ℕ → List ℕ
+H str n = H_bits (BytesToBits str) n
+
+unfoldable pub G : List ℕ → ℕ → List ℕ
+G str n = BitsToBytes (SHAKE128 (BytesToBits str) (8 * n))
+
+-- §3.7: the incremental API (SP 800-185's Init, Absorb and Squeeze) of SHAKE at rate r, which
+-- H.Init, H.Absorb, H.Squeeze (r = 1088, SHAKE256) and G.Init, G.Absorb, G.Squeeze (r = 1344,
+-- SHAKE128) are. FIPS 202 has no incremental sponge, so this one is built on the FIPS 202 twin's
+-- parts, as the FIPS 203 twin of rattle-mlkem builds its XOF (departure 4). The context holds
+-- S, the permutation's state; Z, the bits squeezed before S's own block; and x, how many bits
+-- have been returned. Z ‖ Trunc_r(S) is the output so far, so S's block is read before S is
+-- permuted, as in step 8 of FIPS 202's Algorithm 8.
+pub record XOF_State : Type 0 where
+  pub S : List Bool
+  pub Z : List Bool
+  pub x : ℕ
+
+abbrev pub XOF_Init : XOF_State
+XOF_Init = record { S = replicate keccak_b false; Z = []; x = 0 }
+
+-- Absorb(ctx, B), for a context fresh from Init, the only kind that FIPS 204 absorbs into: S is
+-- FIPS 202's absorbing (Algorithm 8, steps 1 to 6) of P = N ‖ pad10*1(r, |N|), for
+-- N = BytesToBits(B) ‖ 1111, SHAKE's suffix.
+abbrev pub XOF_Absorb : ℕ → XOF_State → List ℕ → XOF_State
+XOF_Absorb r ctx B =
+    let N = BytesToBits B ++ xofSuffix in
+    let P = N ++ pad10*1 r (length N) in
+    record ctx { S = SPONGE_absorb KECCAK_f r P }
+
+-- n bits from the context: bits x to x + n − 1 of Z ‖ Trunc_r(S), after appending Trunc_r(S) to
+-- Z and permuting S while |Z| + r < x + n (FIPS 202's Algorithm 8, steps 7 to 10). The first
+-- argument counts the blocks that may still be appended; n of them always suffice, as each
+-- adds r ≥ 1 bits and x ≤ |Z| + r.
+abbrev pub XOF_squeeze_bits : ℕ → ℕ → XOF_State → ℕ → XOF_State × List Bool
+XOF_squeeze_bits zero r ctx n = (record ctx { x = ctx.x + n }, take n (drop ctx.x (ctx.Z ++ Trunc r ctx.S)))
+XOF_squeeze_bits (suc m) r ctx n =
+    cond (ltb (length ctx.Z + r) (ctx.x + n))
+      (XOF_squeeze_bits m r (record ctx { S = KECCAK_f ctx.S; Z = ctx.Z ++ Trunc r ctx.S }) n)
+      (record ctx { x = ctx.x + n }, take n (drop ctx.x (ctx.Z ++ Trunc r ctx.S)))
+
+-- (ctx, out) = Squeeze(ctx, 8n): n bytes.
+abbrev pub XOF_Squeeze : ℕ → XOF_State → ℕ → XOF_State × List ℕ
+XOF_Squeeze r ctx n =
+    let s = XOF_squeeze_bits (8 * n) r ctx (8 * n) in
+    (s.0, BitsToBytes s.1)
+
+abbrev pub H_rate : ℕ
+H_rate = 1088
+
+abbrev pub G_rate : ℕ
+G_rate = 1344
+
+-- §7.1, continued: coefficients from bytes.
+
+-- Algorithm 14: CoeffFromThreeBytes(b₀, b₁, b₂). b₂′ = b₂ − 128 if b₂ > 127; z = 2^16 · b₂′ +
+-- 2^8 · b₁ + b₀; z if z < q, else ⊥ (`none`).
+abbrev pub CoeffFromThreeBytes : ℕ → ℕ → ℕ → Option ℕ
+CoeffFromThreeBytes b₀ b₁ b₂ =
+    let b₂' = cond (ltb 127 b₂) (b₂ - 128) b₂ in
+    let z = 2 ^ 16 * b₂' + 2 ^ 8 * b₁ + b₀ in
+    cond (ltb z q) (some z) none
+
+-- Algorithm 15: CoeffFromHalfByte(b), for η ∈ {2, 4}: 2 − (b mod 5) if η = 2 and b < 15;
+-- 4 − b if η = 4 and b < 9; else ⊥. The integer result is given as its residue mod q.
+abbrev pub CoeffFromHalfByte : ParameterSet → ℕ → Option ℕ
+CoeffFromHalfByte p b =
+    cond (eqb (η p) 2 && ltb b 15) (some ((q + 2 - b % 5) % q))
+      (cond (eqb (η p) 4 && ltb b 9) (some ((q + 4 - b) % q)) none)
+
+-- Algorithm 16: SimpleBitPack(w, b). z = IntegerToBits(w₀, bitlen b) ‖ … ‖ IntegerToBits(w₂₅₅,
+-- bitlen b); BitsToBytes(z).
+unfoldable pub SimpleBitPack : Polynomial → ℕ → List ℕ
+SimpleBitPack w b =
+    let c = bitlen b in
+    BitsToBytes (concat_bits (of_fn 256 (λ i. IntegerToBits (get_or w i 0) c)))
+
+-- Algorithm 17: BitPack(w, a, b). z = IntegerToBits(b − w₀, bitlen(a + b)) ‖ …; BitsToBytes(z).
+-- w_i ∈ [−a, b] is given as its residue mod q, so b − w_i is (b − w_i) mod q.
+unfoldable pub BitPack : Polynomial → ℕ → ℕ → List ℕ
+BitPack w a b =
+    let c = bitlen (a + b) in
+    BitsToBytes (concat_bits (of_fn 256 (λ i. IntegerToBits (sub_q b (get_or w i 0)) c)))
+
+-- Algorithm 18: SimpleBitUnpack(v, b). c = bitlen b; z = BytesToBits(v); w_i = BitsToInteger(
+-- (z[ic], …, z[ic + c − 1]), c). Coefficient i reads the c bits after those of coefficients 0 to
+-- i − 1 (departure 3).
+abbrev pub SimpleBitUnpack_i : ℕ → ℕ → List Bool → Polynomial
+SimpleBitUnpack_i zero c z = []
+SimpleBitUnpack_i (suc n) c z = BitsToInteger (take c z) c ∷ SimpleBitUnpack_i n c (drop c z)
+
+unfoldable pub SimpleBitUnpack : List ℕ → ℕ → Polynomial
+SimpleBitUnpack v b = SimpleBitUnpack_i 256 (bitlen b) (BytesToBits v)
+
+-- Algorithm 19: BitUnpack(v, a, b). c = bitlen(a + b); w_i = b − BitsToInteger(…, c), an
+-- integer given as its residue mod q.
+abbrev pub BitUnpack_i : ℕ → ℕ → ℕ → List Bool → Polynomial
+BitUnpack_i zero b c z = []
+BitUnpack_i (suc n) b c z = sub_q b (BitsToInteger (take c z) c) ∷ BitUnpack_i n b c (drop c z)
+
+unfoldable pub BitUnpack : List ℕ → ℕ → ℕ → Polynomial
+BitUnpack v a b = BitUnpack_i 256 b (bitlen (a + b)) (BytesToBits v)
+
+-- Algorithm 20: HintBitPack(h). y = 0^(ω + k); Index = 0; for i from 0 to k − 1: for j from 0 to
+-- 255, if h[i]_j ≠ 0 then y[Index] = j and Index = Index + 1; then y[ω + i] = Index.
+abbrev pub HintBitPack_j : ℕ → ℕ → ℕ → Polynomial → List ℕ → ℕ × List ℕ
+HintBitPack_j zero j Index hi y = (Index, y)
+HintBitPack_j (suc n) j Index hi y =
+    cond (eqb (get_or hi j 0) 0)
+      (HintBitPack_j n (suc j) Index hi y)
+      (HintBitPack_j n (suc j) (suc Index) hi (set y Index j))
+
+abbrev pub HintBitPack_i : ℕ → ParameterSet → ℕ → ℕ → PolyVector → List ℕ → List ℕ
+HintBitPack_i zero p i Index h y = y
+HintBitPack_i (suc n) p i Index h y =
+    let r = HintBitPack_j 256 0 Index (vec_at h i) y in
+    HintBitPack_i n p (suc i) r.0 h (set r.1 (ω p + i) r.0)
+
+unfoldable pub HintBitPack : ParameterSet → PolyVector → List ℕ
+HintBitPack p h = HintBitPack_i (k p) p 0 0 h (replicate (ω p + k p) 0)
+
+-- Algorithm 21: HintBitUnpack(y), h or ⊥ (`none`).
+-- Steps 7–14: while Index < y[ω + i]: if Index > First and y[Index − 1] ≥ y[Index], ⊥; else
+-- h[i]_y[Index] = 1 and Index = Index + 1. The loop runs y[ω + i] − Index times, its first
+-- argument. It returns Index and h[i].
+abbrev pub HintBitUnpack_while : ℕ → ℕ → ℕ → List ℕ → Polynomial → Option (ℕ × Polynomial)
+HintBitUnpack_while zero First Index y hi = some (Index, hi)
+HintBitUnpack_while (suc n) First Index y hi =
+    cond (ltb First Index && leb (get_or y Index 0) (get_or y (Index - 1) 0))
+      none
+      (HintBitUnpack_while n First (suc Index) y (set hi (get_or y Index 0) 1))
+
+-- Steps 16–19: for i from Index to ω − 1, ⊥ if y[i] ≠ 0. The first argument counts the i left.
+abbrev pub HintBitUnpack_rest : ℕ → ℕ → List ℕ → PolyVector → Option PolyVector
+HintBitUnpack_rest zero i y h = some h
+HintBitUnpack_rest (suc n) i y h = cond (eqb (get_or y i 0) 0) (HintBitUnpack_rest n (suc i) y h) none
+
+-- Steps 3–15, for i from 0 to k − 1: ⊥ if y[ω + i] < Index or y[ω + i] > ω; else First = Index
+-- and steps 7–14. Then steps 16–20.
+abbrev pub HintBitUnpack_i : ℕ → ParameterSet → ℕ → ℕ → List ℕ → PolyVector → Option PolyVector
+HintBitUnpack_i zero p i Index y h = HintBitUnpack_rest (ω p - Index) Index y h
+HintBitUnpack_i (suc n) p i Index y h =
+    let stop = get_or y (ω p + i) 0 in
+    cond (ltb stop Index || ltb (ω p) stop)
+      none
+      (elim (HintBitUnpack_while (stop - Index) Index Index y (vec_at h i)) [
+        none ↦ none
+      | some r ↦ HintBitUnpack_i n p (suc i) r.0 y (set h i r.1) ])
+
+unfoldable pub HintBitUnpack : ParameterSet → List ℕ → Option PolyVector
+HintBitUnpack p y = HintBitUnpack_i (k p) p 0 0 y (replicate (k p) (replicate 256 0))
+
+-- §7.2: encodings of keys and signatures.
+
+-- Algorithm 22: pkEncode(ρ, t₁) = ρ ‖ SimpleBitPack(t₁[0], 2^(bitlen(q − 1) − d) − 1) ‖ … ‖
+-- SimpleBitPack(t₁[k − 1], …).
+unfoldable pub pkEncode : ParameterSet → List ℕ → PolyVector → List ℕ
+pkEncode p ρ t₁ = ρ ++ concat (of_fn (k p) (λ i. SimpleBitPack (vec_at t₁ i) (2 ^ (bitlen (q - 1) - d) - 1)))
+
+-- Algorithm 23: pkDecode(pk) = (ρ, t₁): ρ = pk[0 : 32], and t₁[i] = SimpleBitUnpack(z_i,
+-- 2^(bitlen(q − 1) − d) − 1) for z_i the 32(bitlen(q − 1) − d) bytes after ρ and z₀ … z_(i − 1).
+unfoldable pub pkDecode : ParameterSet → List ℕ → List ℕ × PolyVector
+pkDecode p pk =
+    let n = 32 * (bitlen (q - 1) - d) in
+    (slice pk 0 32, of_fn (k p) (λ i. SimpleBitUnpack (slice pk (32 + n * i) n) (2 ^ (bitlen (q - 1) - d) - 1)))
+
+-- Algorithm 24: skEncode(ρ, K, tr, s₁, s₂, t₀) = ρ ‖ K ‖ tr ‖ BitPack(s₁[i], η, η) for i < ℓ ‖
+-- BitPack(s₂[i], η, η) for i < k ‖ BitPack(t₀[i], 2^(d − 1) − 1, 2^(d − 1)) for i < k.
+unfoldable pub skEncode : ParameterSet → List ℕ → List ℕ → List ℕ → PolyVector → PolyVector → PolyVector → List ℕ
+skEncode p ρ K tr s₁ s₂ t₀ =
+    ρ ++ K ++ tr
+      ++ concat (of_fn (ℓ p) (λ i. BitPack (vec_at s₁ i) (η p) (η p)))
+      ++ concat (of_fn (k p) (λ i. BitPack (vec_at s₂ i) (η p) (η p)))
+      ++ concat (of_fn (k p) (λ i. BitPack (vec_at t₀ i) (2 ^ (d - 1) - 1) (2 ^ (d - 1))))
+
+-- Algorithm 25: skDecode(sk) = (ρ, K, tr, s₁, s₂, t₀), reading sk as 𝔹^32 × 𝔹^32 × 𝔹^64 ×
+-- (𝔹^(32 bitlen(2η)))^ℓ × (𝔹^(32 bitlen(2η)))^k × (𝔹^(32d))^k.
+unfoldable pub skDecode : ParameterSet → List ℕ → List ℕ × List ℕ × List ℕ × PolyVector × PolyVector × PolyVector
+skDecode p sk =
+    let n = 32 * bitlen (2 * η p) in
+    let o₂ = 128 + n * ℓ p in
+    let o₃ = o₂ + n * k p in
+    (slice sk 0 32, slice sk 32 32, slice sk 64 64,
+     of_fn (ℓ p) (λ i. BitUnpack (slice sk (128 + n * i) n) (η p) (η p)),
+     of_fn (k p) (λ i. BitUnpack (slice sk (o₂ + n * i) n) (η p) (η p)),
+     of_fn (k p) (λ i. BitUnpack (slice sk (o₃ + 32 * d * i) (32 * d)) (2 ^ (d - 1) - 1) (2 ^ (d - 1))))
+
+-- Algorithm 26: sigEncode(c̃, z, h) = c̃ ‖ BitPack(z[i], γ₁ − 1, γ₁) for i < ℓ ‖ HintBitPack(h).
+unfoldable pub sigEncode : ParameterSet → List ℕ → PolyVector → PolyVector → List ℕ
+sigEncode p c_tilde z h =
+    c_tilde ++ concat (of_fn (ℓ p) (λ i. BitPack (vec_at z i) (γ₁ p - 1) (γ₁ p))) ++ HintBitPack p h
+
+-- Algorithm 27: sigDecode(σ) = (c̃, z, h), reading σ as 𝔹^(λ/4) × (𝔹^(32(1 + bitlen(γ₁ − 1))))^ℓ ×
+-- 𝔹^(ω + k), with z[i] = BitUnpack(x_i, γ₁ − 1, γ₁) and h = HintBitUnpack(y), which may be ⊥.
+unfoldable pub sigDecode : ParameterSet → List ℕ → List ℕ × PolyVector × Option PolyVector
+sigDecode p σ =
+    let n = 32 * (1 + bitlen (γ₁ p - 1)) in
+    (slice σ 0 (λ_ p / 4),
+     of_fn (ℓ p) (λ i. BitUnpack (slice σ (λ_ p / 4 + n * i) n) (γ₁ p - 1) (γ₁ p)),
+     HintBitUnpack p (slice σ (λ_ p / 4 + n * ℓ p) (ω p + k p)))
+
+-- Algorithm 28: w1Encode(w₁) = SimpleBitPack(w₁[i], (q − 1)/(2γ₂) − 1) for i < k.
+unfoldable pub w1Encode : ParameterSet → PolyVector → List ℕ
+w1Encode p w₁ = concat (of_fn (k p) (λ i. SimpleBitPack (vec_at w₁ i) ((q - 1) / (2 * γ₂ p) - 1)))
+
+-- §7.3: pseudorandom sampling.
+
+-- A sample accepted into a polynomial: if v ≠ ⊥, a_j = v and j = j + 1 (Algorithm 30 steps 6–9,
+-- Algorithm 31 steps 8–15). FIPS 204's RejNTTPoly writes â[j] = ⊥ too and then overwrites it;
+-- the twin writes only accepted values (departure 5).
+abbrev pub accept : Option ℕ → ℕ × Polynomial → ℕ × Polynomial
+accept none ja = ja
+accept (some v) ja = (suc ja.0, set ja.1 ja.0 v)
+
+-- Algorithm 29: SampleInBall(ρ). c = 0; ctx = H.Absorb(H.Init(), ρ); (ctx, s) = H.Squeeze(ctx, 8);
+-- h = BytesToBits(s); for i from 256 − τ to 255: (ctx, j) = H.Squeeze(ctx, 1); while j > i,
+-- (ctx, j) = H.Squeeze(ctx, 1); then c_i = c_j and c_j = (−1)^h[i + τ − 256], given as its
+-- residue mod q.
+abbrev pub SampleInBall_while : ℕ → ℕ → XOF_State → ℕ → XOF_State × ℕ
+SampleInBall_while zero i ctx j = (ctx, j)
+SampleInBall_while (suc n) i ctx j =
+    cond (ltb i j)
+      (let r = XOF_Squeeze H_rate ctx 1 in SampleInBall_while n i r.0 (get_or r.1 0 0))
+      (ctx, j)
+
+abbrev pub SampleInBall_i : ℕ → ParameterSet → ℕ → List Bool → XOF_State → Polynomial → Polynomial
+SampleInBall_i zero p i h ctx c = c
+SampleInBall_i (suc n) p i h ctx c =
+    let r = XOF_Squeeze H_rate ctx 1 in
+    let w = SampleInBall_while fuel i r.0 (get_or r.1 0 0) in
+    let j = w.1 in
+    let c₁ = set c i (get_or c j 0) in
+    let c₂ = set c₁ j (cond (get_or h (i + τ p - 256) false) (q - 1) 1) in
+    SampleInBall_i n p (suc i) h w.0 c₂
+
+unfoldable pub SampleInBall : ParameterSet → List ℕ → Polynomial
+SampleInBall p ρ =
+    let ctx = XOF_Absorb H_rate XOF_Init ρ in
+    let r = XOF_Squeeze H_rate ctx 8 in
+    SampleInBall_i (τ p) p (256 - τ p) (BytesToBits r.1) r.0 (replicate 256 0)
+
+-- Algorithm 30: RejNTTPoly(ρ). j = 0; ctx = G.Absorb(G.Init(), ρ); while j < 256:
+-- (ctx, s) = G.Squeeze(ctx, 3), and â[j] = CoeffFromThreeBytes(s[0], s[1], s[2]), accepted if
+-- not ⊥. The first argument bounds the loop (departure 1).
+abbrev pub RejNTTPoly_loop : ℕ → XOF_State → ℕ × Polynomial → Polynomial
+RejNTTPoly_loop zero ctx ja = ja.1
+RejNTTPoly_loop (suc n) ctx ja =
+    cond (ltb ja.0 256)
+      (let r = XOF_Squeeze G_rate ctx 3 in
+       let s = r.1 in
+       RejNTTPoly_loop n r.0 (accept (CoeffFromThreeBytes (get_or s 0 0) (get_or s 1 0) (get_or s 2 0)) ja))
+      ja.1
+
+unfoldable pub RejNTTPoly : List ℕ → Polynomial
+RejNTTPoly ρ = RejNTTPoly_loop fuel (XOF_Absorb G_rate XOF_Init ρ) (0, replicate 256 0)
+
+-- Algorithm 31: RejBoundedPoly(ρ). j = 0; ctx = H.Absorb(H.Init(), ρ); while j < 256: z, a byte
+-- squeezed from ctx; z₀ = CoeffFromHalfByte(z mod 16); z₁ = CoeffFromHalfByte(⌊z/16⌋); z₀ is
+-- accepted if not ⊥, then z₁ if not ⊥ and j < 256. FIPS 204's step 5 reads z ← H.Squeeze(ctx, 1);
+-- the twin keeps the context that Squeeze returns, as Algorithms 29 and 30 do (departure 6).
+abbrev pub RejBoundedPoly_loop : ℕ → ParameterSet → XOF_State → ℕ × Polynomial → Polynomial
+RejBoundedPoly_loop zero p ctx ja = ja.1
+RejBoundedPoly_loop (suc n) p ctx ja =
+    cond (ltb ja.0 256)
+      (let r = XOF_Squeeze H_rate ctx 1 in
+       let z = get_or r.1 0 0 in
+       let ja₁ = accept (CoeffFromHalfByte p (z % 16)) ja in
+       let ja₂ = cond (ltb ja₁.0 256) (accept (CoeffFromHalfByte p (z / 16)) ja₁) ja₁ in
+       RejBoundedPoly_loop n p r.0 ja₂)
+      ja.1
+
+unfoldable pub RejBoundedPoly : ParameterSet → List ℕ → Polynomial
+RejBoundedPoly p ρ = RejBoundedPoly_loop fuel p (XOF_Absorb H_rate XOF_Init ρ) (0, replicate 256 0)
+
+-- Algorithm 32: ExpandA(ρ). Â[r][s] = RejNTTPoly(ρ ‖ IntegerToBytes(s, 1) ‖ IntegerToBytes(r, 1)),
+-- for r < k and s < ℓ.
+unfoldable pub ExpandA : ParameterSet → List ℕ → PolyMatrix
+ExpandA p ρ = of_fn (k p) (λ r. of_fn (ℓ p) (λ s. RejNTTPoly (ρ ++ IntegerToBytes s 1 ++ IntegerToBytes r 1)))
+
+-- Algorithm 33: ExpandS(ρ) = (s₁, s₂), with s₁[r] = RejBoundedPoly(ρ ‖ IntegerToBytes(r, 2)) for
+-- r < ℓ and s₂[r] = RejBoundedPoly(ρ ‖ IntegerToBytes(r + ℓ, 2)) for r < k.
+unfoldable pub ExpandS : ParameterSet → List ℕ → PolyVector × PolyVector
+ExpandS p ρ =
+    (of_fn (ℓ p) (λ r. RejBoundedPoly p (ρ ++ IntegerToBytes r 2)),
+     of_fn (k p) (λ r. RejBoundedPoly p (ρ ++ IntegerToBytes (r + ℓ p) 2)))
+
+-- Algorithm 34: ExpandMask(ρ, μ). c = 1 + bitlen(γ₁ − 1); for r < ℓ:
+-- y[r] = BitUnpack(H(ρ ‖ IntegerToBytes(μ + r, 2), 32c), γ₁ − 1, γ₁).
+unfoldable pub ExpandMask : ParameterSet → List ℕ → ℕ → PolyVector
+ExpandMask p ρ μ =
+    let c = 1 + bitlen (γ₁ p - 1) in
+    of_fn (ℓ p) (λ r. BitUnpack (H (ρ ++ IntegerToBytes (μ + r) 2) (32 * c)) (γ₁ p - 1) (γ₁ p))
+
+-- §7.4: high-order and low-order bits and hints. Each returns the integer r₀ as its residue mod q
+-- (Conventions); r₁ is a natural number.
+
+-- Algorithm 35: Power2Round(r). r⁺ = r mod q; r₀ = r⁺ mod± 2^d; ((r⁺ − r₀)/2^d, r₀). With
+-- m = r⁺ mod 2^d, r₀ is m if m ≤ 2^(d − 1), and m − 2^d otherwise.
+abbrev pub Power2Round : ℕ → ℕ × ℕ
+Power2Round r =
+    let r⁺ = r % q in
+    let m = r⁺ % 2 ^ d in
+    cond (leb m (2 ^ (d - 1)))
+      ((r⁺ - m) / 2 ^ d, m)
+      ((r⁺ - m + 2 ^ d) / 2 ^ d, q + m - 2 ^ d)
+
+-- Algorithm 36: Decompose(r). r⁺ = r mod q; r₀ = r⁺ mod± (2γ₂); if r⁺ − r₀ = q − 1 then (0, r₀ − 1),
+-- else ((r⁺ − r₀)/(2γ₂), r₀). With m = r⁺ mod 2γ₂, r₀ is m if m ≤ γ₂ and m − 2γ₂ otherwise, so
+-- r⁺ − r₀ is r⁺ − m or r⁺ − m + 2γ₂.
+abbrev pub Decompose : ParameterSet → ℕ → ℕ × ℕ
+Decompose p r =
+    let α = 2 * γ₂ p in
+    let r⁺ = r % q in
+    let m = r⁺ % α in
+    let neg = ltb (γ₂ p) m in
+    let r₀ = cond neg (q + m - α) m in
+    let high = cond neg (r⁺ - m + α) (r⁺ - m) in
+    cond (eqb high (q - 1)) (0, sub_q r₀ 1) (high / α, r₀)
+
+-- Algorithm 37: HighBits(r) = r₁ of Decompose(r).
+abbrev pub HighBits : ParameterSet → ℕ → ℕ
+HighBits p r = (Decompose p r).0
+
+-- Algorithm 38: LowBits(r) = r₀ of Decompose(r).
+abbrev pub LowBits : ParameterSet → ℕ → ℕ
+LowBits p r = (Decompose p r).1
+
+-- Algorithm 39: MakeHint(z, r) = [[HighBits(r) ≠ HighBits(r + z)]], as 1 or 0.
+abbrev pub MakeHint : ParameterSet → ℕ → ℕ → ℕ
+MakeHint p z r = cond (eqb (HighBits p r) (HighBits p (add_q r z))) 0 1
+
+-- Algorithm 40: UseHint(h, r). m = (q − 1)/(2γ₂); (r₁, r₀) = Decompose(r); (r₁ + 1) mod m if h = 1
+-- and r₀ > 0; (r₁ − 1) mod m if h = 1 and r₀ ≤ 0; else r₁.
+abbrev pub UseHint : ParameterSet → ℕ → ℕ → ℕ
+UseHint p h r =
+    let m = (q - 1) / (2 * γ₂ p) in
+    let rr = Decompose p r in
+    cond (eqb h 1)
+      (cond (is_positive rr.1) ((rr.0 + 1) % m) ((rr.0 + m - 1) % m))
+      rr.0
+
+-- The same, coefficientwise on vectors (§7.4).
+abbrev pub vec_Power2Round : PolyVector → PolyVector × PolyVector
+vec_Power2Round v = (map (λ f. map (λ c. (Power2Round c).0) f) v, map (λ f. map (λ c. (Power2Round c).1) f) v)
+
+abbrev pub vec_HighBits : ParameterSet → PolyVector → PolyVector
+vec_HighBits p v = map (λ f. map (HighBits p) f) v
+
+abbrev pub vec_LowBits : ParameterSet → PolyVector → PolyVector
+vec_LowBits p v = map (λ f. map (LowBits p) f) v
+
+-- Coefficientwise on two lists of one length.
+abbrev pub zip_with : (ℕ → ℕ → ℕ) → List ℕ → List ℕ → List ℕ
+zip_with f (x ∷ xs) (y ∷ ys) = f x y ∷ zip_with f xs ys
+zip_with f [] ys = []
+zip_with f (x ∷ xs) [] = []
+
+abbrev pub vec_MakeHint : ParameterSet → PolyVector → PolyVector → PolyVector
+vec_MakeHint p z r = of_fn (k p) (λ i. zip_with (MakeHint p) (vec_at z i) (vec_at r i))
+
+abbrev pub vec_UseHint : ParameterSet → PolyVector → PolyVector → PolyVector
+vec_UseHint p h r = of_fn (k p) (λ i. zip_with (UseHint p) (vec_at h i) (vec_at r i))
+
+-- §7.5: NTT and NTT⁻¹.
+
+-- Algorithm 43: BitRev₈(m). b = IntegerToBits(m, 8); b_rev[i] = b[7 − i]; BitsToInteger(b_rev, 8).
+abbrev pub BitRev₈ : ℕ → ℕ
+BitRev₈ m =
+    let b = IntegerToBits m 8 in
+    BitsToInteger (of_fn 8 (λ i. get_or b (7 - i) false)) 8
+
+-- zetas[m] = ζ^BitRev₈(m) mod q (§7.5, Appendix B), computed.
+abbrev pub zetas : ℕ → ℕ
+zetas m = ζ ^ BitRev₈ m % q
+
+-- Algorithm 41: NTT(w). m = 0; len = 128; while len ≥ 1: start = 0; while start < 256:
+-- m = m + 1; z = zetas[m]; for j from start to start + len − 1: t = z · ŵ[j + len] mod q;
+-- ŵ[j + len] = ŵ[j] − t mod q; ŵ[j] = ŵ[j] + t mod q; then start = start + 2 · len. Then
+-- len = ⌊len/2⌋. The loops over start and len recur while their conditions hold, with counts of
+-- 256 and 9 steps, more than they take.
+abbrev pub NTT_j : ℕ → ℕ → ℕ → ℕ → Polynomial → Polynomial
+NTT_j zero z len j w = w
+NTT_j (suc n) z len j w =
+    let t = mul_q z (get_or w (j + len) 0) in
+    let w₁ = set w (j + len) (sub_q (get_or w j 0) t) in
+    let w₂ = set w₁ j (add_q (get_or w₁ j 0) t) in
+    NTT_j n z len (suc j) w₂
+
+abbrev pub NTT_start : ℕ → ℕ → ℕ → ℕ → Polynomial → ℕ × Polynomial
+NTT_start zero len start m w = (m, w)
+NTT_start (suc n) len start m w =
+    cond (ltb start 256)
+      (NTT_start n len (start + 2 * len) (suc m) (NTT_j len (zetas (suc m)) len start w))
+      (m, w)
+
+abbrev pub NTT_len : ℕ → ℕ → ℕ → Polynomial → Polynomial
+NTT_len zero len m w = w
+NTT_len (suc n) len m w =
+    cond (leb 1 len)
+      (let r = NTT_start 256 len 0 m w in NTT_len n (len / 2) r.0 r.1)
+      w
+
+unfoldable pub NTT : Polynomial → Polynomial
+NTT w = NTT_len 9 128 0 w
+
+-- Algorithm 42: NTT⁻¹(ŵ). m = 256; len = 1; while len < 256: start = 0; while start < 256:
+-- m = m − 1; z = −zetas[m]; for j from start to start + len − 1: t = w_j; w_j = t + w_(j + len)
+-- mod q; w_(j + len) = t − w_(j + len) mod q; w_(j + len) = z · w_(j + len) mod q; then
+-- start = start + 2 · len. Then len = 2 · len. Last, w_j = f · w_j mod q for f = 8347681
+-- (256⁻¹ mod q).
+abbrev pub NTTInv_j : ℕ → ℕ → ℕ → ℕ → Polynomial → Polynomial
+NTTInv_j zero z len j w = w
+NTTInv_j (suc n) z len j w =
+    let t = get_or w j 0 in
+    let w₁ = set w j (add_q t (get_or w (j + len) 0)) in
+    let w₂ = set w₁ (j + len) (sub_q t (get_or w₁ (j + len) 0)) in
+    let w₃ = set w₂ (j + len) (mul_q z (get_or w₂ (j + len) 0)) in
+    NTTInv_j n z len (suc j) w₃
+
+abbrev pub NTTInv_start : ℕ → ℕ → ℕ → ℕ → Polynomial → ℕ × Polynomial
+NTTInv_start zero len start m w = (m, w)
+NTTInv_start (suc n) len start m w =
+    cond (ltb start 256)
+      (NTTInv_start n len (start + 2 * len) (m - 1) (NTTInv_j len (neg_q (zetas (m - 1))) len start w))
+      (m, w)
+
+abbrev pub NTTInv_len : ℕ → ℕ → ℕ → Polynomial → Polynomial
+NTTInv_len zero len m w = w
+NTTInv_len (suc n) len m w =
+    cond (ltb len 256)
+      (let r = NTTInv_start 256 len 0 m w in NTTInv_len n (2 * len) r.0 r.1)
+      w
+
+unfoldable pub NTTInv : Polynomial → Polynomial
+NTTInv ŵ = map (λ c. mul_q 8347681 c) (NTTInv_len 9 1 256 ŵ)
+
+-- §7.6: arithmetic under the NTT.
+
+-- Algorithm 44: AddNTT(â, b̂): ĉ[i] = â[i] + b̂[i]. Algorithm 45: MultiplyNTT(â, b̂): ĉ[i] = â[i] · b̂[i].
+abbrev pub AddNTT : Polynomial → Polynomial → Polynomial
+AddNTT a b = zip_with add_q a b
+
+abbrev pub MultiplyNTT : Polynomial → Polynomial → Polynomial
+MultiplyNTT a b = zip_with mul_q a b
+
+-- Algorithm 46: AddVectorNTT(v̂, ŵ): û[i] = AddNTT(v̂[i], ŵ[i]), for i < ℓ.
+abbrev pub AddVectorNTT : ℕ → PolyVector → PolyVector → PolyVector
+AddVectorNTT n v w = of_fn n (λ i. AddNTT (vec_at v i) (vec_at w i))
+
+-- Algorithm 47: ScalarVectorNTT(ĉ, v̂): ŵ[i] = MultiplyNTT(ĉ, v̂[i]), for i < ℓ.
+abbrev pub ScalarVectorNTT : ℕ → Polynomial → PolyVector → PolyVector
+ScalarVectorNTT n c v = of_fn n (λ i. MultiplyNTT c (vec_at v i))
+
+-- Algorithm 48: MatrixVectorNTT(M̂, v̂). ŵ = 0^k; for i < k: for j < ℓ:
+-- ŵ[i] = AddNTT(ŵ[i], MultiplyNTT(M̂[i, j], v̂[j])).
+abbrev pub MatrixVectorNTT_j : ℕ → ℕ → ℕ → PolyMatrix → PolyVector → PolyVector → PolyVector
+MatrixVectorNTT_j zero i j M v w = w
+MatrixVectorNTT_j (suc n) i j M v w =
+    MatrixVectorNTT_j n i (suc j) M v (set w i (AddNTT (vec_at w i) (MultiplyNTT (mat_at M i j) (vec_at v j))))
+
+abbrev pub MatrixVectorNTT_i : ℕ → ℕ → ℕ → PolyMatrix → PolyVector → PolyVector → PolyVector
+MatrixVectorNTT_i zero l i M v w = w
+MatrixVectorNTT_i (suc n) l i M v w = MatrixVectorNTT_i n l (suc i) M v (MatrixVectorNTT_j l i 0 M v w)
+
+abbrev pub MatrixVectorNTT : ℕ → ℕ → PolyMatrix → PolyVector → PolyVector
+MatrixVectorNTT kk l M v = MatrixVectorNTT_i kk l 0 M v (replicate kk (replicate 256 0))
+
+-- Arithmetic in R_q and on vectors over it, coefficientwise (§2.4.1), and the NTT of a vector
+-- (§2.5: entry by entry).
+abbrev pub vec_NTT : PolyVector → PolyVector
+vec_NTT v = map NTT v
+
+abbrev pub vec_NTTInv : PolyVector → PolyVector
+vec_NTTInv v = map NTTInv v
+
+abbrev pub vec_add : ℕ → PolyVector → PolyVector → PolyVector
+vec_add n v w = of_fn n (λ i. zip_with add_q (vec_at v i) (vec_at w i))
+
+abbrev pub vec_sub : ℕ → PolyVector → PolyVector → PolyVector
+vec_sub n v w = of_fn n (λ i. zip_with sub_q (vec_at v i) (vec_at w i))
+
+abbrev pub vec_neg : PolyVector → PolyVector
+vec_neg v = map (λ f. map neg_q f) v
+
+abbrev pub vec_scale : ℕ → PolyVector → PolyVector
+vec_scale c v = map (λ f. map (λ x. mul_q c x) f) v
+
+-- ‖v‖∞ (§2.3): the largest |v[i]_j mod± q|.
+abbrev pub poly_norm : Polynomial → ℕ
+poly_norm f = foldl (λ acc x. max acc (abs_q x)) 0 f
+
+abbrev pub vec_norm : PolyVector → ℕ
+vec_norm v = foldl (λ acc f. max acc (poly_norm f)) 0 v
+
+-- The number of 1's in a hint h ∈ R_2^k.
+abbrev pub count_ones : PolyVector → ℕ
+count_ones h = foldl (λ acc f. foldl (λ a x. a + cond (eqb x 1) 1 0) acc f) 0 h
+
+-- §6.1, Algorithm 6: ML-DSA.KeyGen_internal(ξ) = (pk, sk).
+unfoldable pub KeyGen_internal : ParameterSet → List ℕ → List ℕ × List ℕ
+KeyGen_internal p ξ =
+    let seeds = H (ξ ++ IntegerToBytes (k p) 1 ++ IntegerToBytes (ℓ p) 1) 128 in    -- step 1
+    let ρ = slice seeds 0 32 in
+    let ρ' = slice seeds 32 64 in
+    let K = slice seeds 96 32 in
+    let A_hat = ExpandA p ρ in                                                      -- step 3
+    let s = ExpandS p ρ' in                                                         -- step 4
+    let t = vec_add (k p) (vec_NTTInv (MatrixVectorNTT (k p) (ℓ p) A_hat (vec_NTT s.0))) s.1 in   -- step 5
+    let t₁t₀ = vec_Power2Round t in                                                 -- step 6
+    let pk = pkEncode p ρ t₁t₀.0 in                                                 -- step 8
+    let tr = H pk 64 in                                                             -- step 9
+    let sk = skEncode p ρ K tr s.0 s.1 t₁t₀.1 in                                     -- step 10
+    (pk, sk)
+
+-- §6.2, Algorithm 7: ML-DSA.Sign_internal(sk, M′, rnd).
+
+-- One pass of the rejection sampling loop, steps 11 to 30, at counter κ: (c̃, z, h), or ⊥
+-- (`none`) if a validity check fails.
+unfoldable pub Sign_attempt : ParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector → List ℕ → List ℕ → ℕ → Option (List ℕ × PolyVector × PolyVector)
+Sign_attempt p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' κ =
+    let y = ExpandMask p ρ'' κ in                                                   -- step 11
+    let w = vec_NTTInv (MatrixVectorNTT (k p) (ℓ p) A_hat (vec_NTT y)) in           -- step 12
+    let w₁ = vec_HighBits p w in                                                    -- step 13
+    let c_tilde = H (μ ++ w1Encode p w₁) (λ_ p / 4) in                              -- step 15
+    let c = SampleInBall p c_tilde in                                               -- step 16
+    let c_hat = NTT c in                                                            -- step 17
+    let cs₁ = vec_NTTInv (ScalarVectorNTT (ℓ p) c_hat s₁_hat) in                    -- step 18
+    let cs₂ = vec_NTTInv (ScalarVectorNTT (k p) c_hat s₂_hat) in                    -- step 19
+    let z = vec_add (ℓ p) y cs₁ in                                                  -- step 20
+    let r₀ = vec_LowBits p (vec_sub (k p) w cs₂) in                                 -- step 21
+    cond (leb (γ₁ p - β p) (vec_norm z) || leb (γ₂ p - β p) (vec_norm r₀))          -- step 23
+      none
+      (let ct₀ = vec_NTTInv (ScalarVectorNTT (k p) c_hat t₀_hat) in                 -- step 25
+       let h = vec_MakeHint p (vec_neg ct₀) (vec_add (k p) (vec_sub (k p) w cs₂) ct₀) in   -- step 26
+       cond (leb (γ₂ p) (vec_norm ct₀) || ltb (ω p) (count_ones h))                 -- step 28
+         none
+         (some (c_tilde, z, h)))
+
+-- Steps 10 to 34: while (z, h) = ⊥, a pass at κ, then κ = κ + ℓ; then σ = sigEncode(c̃, z mod± q,
+-- h). z mod± q and z are the same residues (Conventions). The first argument bounds the loop:
+-- if 2^64 passes all fail, the twin gives ⊥ (departure 1).
+unfoldable pub Sign_loop : ℕ → ParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector → List ℕ → List ℕ → ℕ → Option (List ℕ)
+Sign_loop zero p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' κ = none
+Sign_loop (suc n) p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' κ =
+    elim (Sign_attempt p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' κ) [
+      none ↦ Sign_loop n p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' (κ + ℓ p)
+    | some r ↦ some (sigEncode p r.0 r.1 r.2) ]
+
+unfoldable pub Sign_internal : ParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
+Sign_internal p sk M' rnd =
+    let keys = skDecode p sk in                                                     -- step 1
+    let s₁_hat = vec_NTT keys.3 in                                                  -- step 2
+    let s₂_hat = vec_NTT keys.4 in                                                  -- step 3
+    let t₀_hat = vec_NTT keys.5 in                                                  -- step 4
+    let A_hat = ExpandA p keys.0 in                                                 -- step 5
+    let μ = H_bits (BytesToBits keys.2 ++ M') 64 in                                 -- step 6
+    let ρ'' = H (keys.1 ++ rnd ++ μ) 64 in                                          -- step 7
+    Sign_loop fuel p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' 0                             -- steps 8–34
+
+-- §6.3, Algorithm 8: ML-DSA.Verify_internal(pk, M′, σ). The twin's byte strings have any length,
+-- so, as §3.6.2 and §6.3 require of such an implementation, it returns false unless |pk| and |σ|
+-- are those of Algorithm 8's inputs (departure 7).
+
+-- Steps 5 to 13, given (ρ, t₁), c̃, z and h.
+unfoldable pub Verify_core : ParameterSet → List ℕ → List ℕ × PolyVector → List ℕ → PolyVector → PolyVector → List Bool → Bool
+Verify_core p pk keys c_tilde z h M' =
+    let A_hat = ExpandA p keys.0 in                                                 -- step 5
+    let tr = H pk 64 in                                                             -- step 6
+    let μ = H_bits (BytesToBits tr ++ M') 64 in                                     -- step 7
+    let c = SampleInBall p c_tilde in                                               -- step 8
+    let w'_Approx = vec_NTTInv (vec_sub (k p) (MatrixVectorNTT (k p) (ℓ p) A_hat (vec_NTT z))
+                      (ScalarVectorNTT (k p) (NTT c) (vec_NTT (vec_scale (2 ^ d) keys.1)))) in   -- step 9
+    let w'₁ = vec_UseHint p h w'_Approx in                                          -- step 10
+    let c_tilde' = H (μ ++ w1Encode p w'₁) (λ_ p / 4) in                            -- step 12
+    ltb (vec_norm z) (γ₁ p - β p) && bytes_eq c_tilde c_tilde'                      -- step 13
+
+-- Steps 1 to 4: decoding, and false if h = ⊥.
+abbrev pub Verify_hint : ParameterSet → List ℕ → List ℕ × PolyVector → List ℕ → PolyVector → Option PolyVector → List Bool → Bool
+Verify_hint p pk keys c_tilde z none M' = false
+Verify_hint p pk keys c_tilde z (some h) M' = Verify_core p pk keys c_tilde z h M'
+
+unfoldable pub Verify_internal : ParameterSet → List ℕ → List Bool → List ℕ → Bool
+Verify_internal p pk M' σ =
+    cond (eqb (length pk) (pk_length p) && eqb (length σ) (sig_length p))
+      (let keys = pkDecode p pk in                                                  -- step 1
+       let sig = sigDecode p σ in                                                   -- step 2
+       Verify_hint p pk keys sig.0 sig.1 sig.2 M')                                  -- steps 3–13
+      false
+
+-- §5: the external functions.
+
+-- Algorithm 1: ML-DSA.KeyGen(). ξ, the 32 bytes that the RBG gives, is the argument; the twin's
+-- RBG does not fail (departure 8).
+unfoldable pub KeyGen : ParameterSet → List ℕ → List ℕ × List ℕ
+KeyGen p ξ = KeyGen_internal p ξ
+
+-- Algorithms 2 and 3, step 10 and step 5: M′ = BytesToBits(IntegerToBytes(0, 1) ‖
+-- IntegerToBytes(|ctx|, 1) ‖ ctx) ‖ M.
+abbrev pub format_message : List ℕ → List Bool → List Bool
+format_message ctx M = BytesToBits (IntegerToBytes 0 1 ++ IntegerToBytes (length ctx) 1 ++ ctx) ++ M
+
+-- Algorithm 2: ML-DSA.Sign(sk, M, ctx). ⊥ if |ctx| > 255. rnd, the 32 bytes that the RBG gives
+-- at step 5, is an argument; the deterministic variant passes {0}^32 (`Sign_deterministic`).
+unfoldable pub Sign : ParameterSet → List ℕ → List Bool → List ℕ → List ℕ → Option (List ℕ)
+Sign p sk M ctx rnd = cond (ltb 255 (length ctx)) none (Sign_internal p sk (format_message ctx M) rnd)
+
+abbrev pub Sign_deterministic : ParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
+Sign_deterministic p sk M ctx = Sign p sk M ctx (replicate 32 0)
+
+-- Algorithm 3: ML-DSA.Verify(pk, M, σ, ctx). ⊥ (`none`) if |ctx| > 255, else
+-- ML-DSA.Verify_internal(pk, M′, σ).
+unfoldable pub Verify : ParameterSet → List ℕ → List Bool → List ℕ → List ℕ → Option Bool
+Verify p pk M σ ctx = cond (ltb 255 (length ctx)) none (some (Verify_internal p pk (format_message ctx M) σ))
+
+-- All that a computation of the twin unfolds, for the `unfolding` lines of its tests:
+-- `unfolding fips204`.
+pub unfolding fips204 = (
+    BitsToBytes, BytesToBits, H_bits, H, G, SimpleBitPack, BitPack, SimpleBitUnpack, BitUnpack,
+    HintBitPack, HintBitUnpack, pkEncode, pkDecode, skEncode, skDecode, sigEncode, sigDecode,
+    w1Encode, SampleInBall, RejNTTPoly, RejBoundedPoly, ExpandA, ExpandS, ExpandMask, NTT, NTTInv,
+    KeyGen_internal, Sign_attempt, Sign_loop, Sign_internal, Verify_core, Verify_internal, KeyGen, Sign,
+    Verify, SHAKE128, SHAKE256, KECCAK_f, KECCAK_p, replicate)

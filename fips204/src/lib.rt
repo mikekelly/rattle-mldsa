@@ -1,0 +1,4 @@
+//! FIPS 204 (ML-DSA) as a specification. This crate has no code: its `specs/` hold the twin that
+//! the functional contracts of the ML-DSA port are to cite, as `Rattle.fips204.specs.Fips204`.
+
+#![targets("x86_64-linux")]
