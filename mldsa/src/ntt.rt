@@ -12,6 +12,18 @@ pub(crate) fn ntt(re: &mut PolynomialRingElement)
     portable::ntt::ntt(&mut re.simd_units);
 }
 
+/// Rattle: not in libcrux. The NTT of each polynomial of a vector, which libcrux's
+/// `encoding::error::deserialize_to_vector_then_ntt` applies as it decodes.
+#[inline(always)]
+pub(crate) fn ntt_vector(vector: &mut [PolynomialRingElement])
+    requires { specs.polys_bounded (specs.ntt_bound 0) vector.old }
+    ensures { specs.polys_bounded (specs.ntt_bound 8) vector.new }
+{
+    for i in 0..vector.len() {
+        ntt(&mut vector[i]);
+    }
+}
+
 #[inline(always)]
 pub(crate) fn invert_ntt_montgomery(re: &mut PolynomialRingElement)
     requires { specs.units_bounded 8380416 re.old.simd_units }

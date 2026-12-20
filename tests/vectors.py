@@ -22,13 +22,13 @@ Not run, since the API doesn't offer them:
   forms M′ itself, so it can't sign an arbitrary M′ or a precomputed μ.
 - ML-DSA-44 (ACVP's groups for it): not ported.
 
-One policy differs from Wycheproof's expectation. Two Wycheproof signing tests for each set
-(flagged `InvalidPrivateKey`) give an expanded signing key whose s1 or s2 holds a
-coefficient outside [-η, η], and expect the signer to refuse it. FIPS 204 doesn't require
-signers to check the signing key, and neither libcrux nor this port does: the key is
-decoded as given (each coefficient into η - [0, 2^b)) and used. Every bound that the proofs
-rely on holds for any decoded key, so the driver prints a well-formed signature; the test
-checks that.
+The key policy: signing refuses an expanded signing key whose s1 or s2 holds a coefficient
+outside [-η, η], which FIPS 204 does not require (libcrux signs with it). skDecode reads each
+coefficient as η - f for a field f of 3 bits (η = 2) or 4 bits (η = 4), so the values it can
+give run from η - 7 or η - 15 up to η, and only the negative end can be out of range. So:
+- Wycheproof's signing tests flagged `InvalidPrivateKey` expect refusal, and get `invalid`.
+- Keys made from an ACVP key, with the first coefficient of s1, or of s2, set to η, -η
+  (accepted), -η - 1, and the lowest value that the encoding allows (refused).
 
 Results count driver checks: one request and its answer. A source vector can give more
 than one check (key generation and signing, for example).
@@ -226,12 +226,9 @@ def wycheproof(binary, ps):
                 continue
             rnd = t.get("rnd", ZERO_RND)
             line = f"sign {ps} {sk or '00'} {field(t['msg'])} {field(t.get('ctx'))} {rnd}"
-            if "InvalidPrivateKey" in t["flags"]:
-                # The policy that the module docstring explains: the key is used as decoded.
-                assert t["result"] == "invalid", label("sign_noseed", t)
-                suite.add(label("sign_noseed", t) + " (signed as decoded)", line, WellFormed(SIG))
-            elif t["result"] == "invalid":
-                assert t["flags"] in (["InvalidContext"], ["IncorrectPrivateKeyLength"]), label("sign_noseed", t)
+            if t["result"] == "invalid":
+                assert t["flags"] in (["InvalidContext"], ["IncorrectPrivateKeyLength"], ["InvalidPrivateKey"]), \
+                    label("sign_noseed", t)
                 suite.add(label("sign_noseed", t), line, "invalid")
             else:
                 suite.add(label("sign_noseed", t), line, t["sig"])
@@ -251,9 +248,48 @@ def cctv(binary, ps):
     return suite.run(binary)
 
 
+# η, the field width of a coefficient of s1 and s2, and the number of columns (s1's length).
+ETA = {65: (4, 4, 5), 87: (2, 3, 7)}
+
+
+def set_field(encoded, index, width, value):
+    """The index-th field of `width` bits, little-endian, set to value."""
+    out = bytearray(encoded)
+    bit = width * index
+    for b in range(width):
+        byte, shift = divmod(bit + b, 8)
+        out[byte] = (out[byte] & ~(1 << shift)) | (((value >> b) & 1) << shift)
+    return bytes(out)
+
+
+def get_field(encoded, index, width):
+    return sum(((encoded[(width * index + b) // 8] >> ((width * index + b) % 8)) & 1) << b for b in range(width))
+
+
+def key_policy(binary, ps):
+    PK, SK, SIG = SIZES[ps]
+    eta, width, cols = ETA[ps]
+    rows = {65: 6, 87: 8}[ps]
+    suite = Suite(f"ML-DSA-{ps} key policy")
+    keygen = load("acvp/ML-DSA-keyGen-FIPS204-internalProjection.json")
+    t = next(t for g in keygen["testGroups"] if g["parameterSet"] == f"ML-DSA-{ps}" for t in g["tests"])
+    sk = bytes.fromhex(t["sk"])
+    assert len(sk) == SK
+    ring = 32 * width  # bytes of one polynomial of s1 or s2
+    s1, s2 = 128, 128 + cols * ring
+    # The ACVP key decodes in range: every field is at most 2η.
+    assert all(get_field(sk[s1:], k, width) <= 2 * eta for k in range(256 * (cols + rows)))
+    for part, offset in (("s1", s1), ("s2", s2)):
+        for value, want in ((eta, WellFormed(SIG)), (-eta, WellFormed(SIG)), (-eta - 1, "invalid"),
+                            (eta - (2 ** width - 1), "invalid")):
+            key = sk[:offset] + set_field(sk[offset:offset + ring], 0, width, eta - value) + sk[offset + ring:]
+            suite.add(f"{part}[0][0] = {value}", f"sign {ps} {key.hex()}   {ZERO_RND}", want)
+    return suite.run(binary)
+
+
 def main():
     binary = sys.argv[1]
-    failures = sum(suite(binary, ps) for ps in (65, 87) for suite in (acvp, wycheproof, cctv))
+    failures = sum(suite(binary, ps) for ps in (65, 87) for suite in (acvp, wycheproof, cctv, key_policy))
     sys.exit(1 if failures else 0)
 
 

@@ -21,4 +21,7 @@ pub enum VerificationError {
 pub enum SigningError {
     RejectionSamplingError,
     ContextTooLongError,
+    // Rattle: not in libcrux. The expanded signing key's s1 or s2 has a coefficient outside
+    // [-η, η]; see docs/PORTING.md.
+    InvalidSigningKey,
 }

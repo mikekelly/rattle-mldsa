@@ -72,7 +72,32 @@ gone and the generic code calls the portable functions directly:
 | `ml_dsa_65::generate_key_pair(randomness) -> MLDSA65KeyPair`, `generate_key_pair_mut(randomness, &mut sk, &mut vk)` | `generate_key_pair(randomness, &mut sk, &mut vk)`: libcrux's `generate_key_pair_mut` | The caller owns the arrays. |
 | `sign(…) -> Result<MLDSASignature, _>`, which starts from `MLDSASignature::zero()`; `sign_mut(…, &mut signature)`, which writes into the caller's array as it is | `sign(sk, message, context, randomness, &mut signature)`: zeros the array, then calls `ml_dsa_generic::sign_mut` | The hint encoder writes only the indices it uses, and the rest of the hint section must be zero. libcrux's `sign` gets that from its zeroed signature; its `sign_mut` doesn't, so with an array that isn't all zeros it can produce a signature that fails to verify. Clearing first gives `sign`'s behaviour on the caller's array. |
 | — | `sign_from_seed(seed, message, context, randomness, &mut signature)` | New: expands the 32-byte seed as `generate_key_pair` does, and signs with that signing key (FIPS 204's seed form of the private key). |
+| `sign_internal` decodes s1 and s2 with `encoding::error::deserialize_to_vector_then_ntt`, and signs with whatever they decode to | `deserialize_secret_vectors_then_ntt` decodes them (`encoding::error::deserialize_to_vector`, libcrux's function without the NTT), checks them (`secret_vectors_in_range`), then applies the NTT (`ntt::ntt_vector`); if the check fails, signing returns the new `SigningError::InvalidSigningKey` | The key policy below: a stricter policy than libcrux's and than FIPS 204 requires. |
 | `matrix.rs`, `polynomial::barrett_reduce` and the generic layers state no bounds (hax proofs `lax` or admitted) | Contracts on every function, proved (below) | The bounds that the code's arithmetic and indexing need. |
+
+## The key policy: s1 and s2 in [-η, η]
+
+`sign` refuses an expanded signing key whose s1 or s2 holds a coefficient outside [-η, η],
+with `SigningError::InvalidSigningKey`, and never panics on one. This narrows the keys it
+accepts beyond FIPS 204, which doesn't require a signer to check its key, and beyond libcrux,
+which signs with whatever the key decodes to. It is what Wycheproof's `InvalidPrivateKey`
+signing tests expect.
+
+skDecode (FIPS 204, Algorithm 25) reads each coefficient of s1 and s2 with BitUnpack as η − f,
+for a field f of bitlen(2η) bits: 3 bits for η = 2 and 4 for η = 4. So a malformed key can give
+values from η − 7 or η − 15 up to η, and only the negative end can be out of range. t0 needs
+no check: its 13-bit fields give 2^12 − f, which covers exactly [−(2^12 − 1), 2^12], the range
+of a well-formed t0.
+
+The check runs between decoding and the NTT, on the vectors that signing then uses:
+`secret_vectors_in_range(eta, s1, s2)` is proved to ensure that if it returns true, every
+coefficient of s1 and of s2 is in [-η, η] (`specs.polys_ranged`). The converse is tested, not
+proved: `tests/vectors.py` builds keys from an ACVP key with the first coefficient of s1, or of
+s2, set to η and to −η (signed) and to −η − 1 and the lowest value the encoding allows
+(refused). The check is libcrux's own norm check (`vector_infinity_norm_exceeds`, with bound
+η + 1): it reads every coefficient of a key in range, and can stop early only at a polynomial
+out of range, so its timing says only whether, and roughly where, a key is malformed.
+`sign_from_seed` makes its key from the seed, so that key always passes.
 
 ## Not ported
 
@@ -172,6 +197,10 @@ shape are:
 - `from_le_bytes` of eight indexed bytes in `sample_challenge_ring_element`: the same load of
   public data (the challenge seed c̃ is part of the signature).
 - `sign` and `sign_from_seed` clear the signature array before signing: stores of zeros.
+- The key policy's check of s1 and s2 (above): a norm check over every coefficient of a valid
+  key with no early exit, and a branch on whether the key is valid, whose result `sign`
+  returns anyway. The NTT of s1 and s2 now runs after both are decoded rather than
+  interleaved with the decoding.
 - SHAKE is rattle-sha3's Keccak rather than libcrux-sha3's: a fixed sequence of operations per
   block, with no branch or index on the state.
 

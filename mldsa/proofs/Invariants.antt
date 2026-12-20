@@ -23,13 +23,13 @@ from Rattle.mldsa.crate.given use
     polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-given,
     polynomial-impl-PolynomialRingElement-add-given,
     polynomial-impl-PolynomialRingElement-subtract-given,
-    ntt-ntt_multiply_montgomery-given, arithmetic-vector_infinity_norm_exceeds-given,
+    ntt-ntt_multiply_montgomery-given, ntt-ntt_vector-given, arithmetic-vector_infinity_norm_exceeds-given,
     arithmetic-shift_left_then_reduce-given, arithmetic-power2round_vector-given,
     arithmetic-decompose_vector-given, arithmetic-make_hint-given, arithmetic-use_hint-given,
     matrix-compute_as1_plus_s2-given, matrix-compute_matrix_x_mask-given, matrix-vector_times_ring_element-given,
     matrix-add_vectors-given, matrix-subtract_vectors-given, matrix-compute_w_approx-given,
     encoding-commitment-serialize_vector-given, encoding-error-deserialize-given,
-    encoding-error-deserialize_to_vector_then_ntt-given, encoding-gamma1-deserialize-given,
+    encoding-error-deserialize_to_vector-given, encoding-gamma1-deserialize-given,
     encoding-t0-deserialize-given, encoding-t0-deserialize_to_vector_then_ntt-given, encoding-t1-deserialize-given,
     encoding-verification_key-deserialize-given, encoding-signing_key-generate_serialized-given,
     encoding-signature-serialize-given, encoding-signature-deserialize-given,
@@ -348,9 +348,9 @@ encoding-error-deserialize = record {
     × changed_below (λ k a b. bounded 11 b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
 }
 
-abbrev pub encoding-error-deserialize_to_vector_then_ntt {𝓁} : encoding-error-deserialize_to_vector_then_ntt-given {𝓁, _}
-encoding-error-deserialize_to_vector_then_ntt = record {
-  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old;
+abbrev pub encoding-error-deserialize_to_vector {𝓁} : encoding-error-deserialize_to_vector-given {𝓁, _}
+encoding-error-deserialize_to_vector = record {
+  loop-i = λ now. polys_bounded 11 now.ring_elements.old;
 }
 
 abbrev pub encoding-gamma1-deserialize {𝓁} : encoding-gamma1-deserialize-given {𝓁, _}
@@ -504,4 +504,10 @@ ml_dsa_generic-sign_internal = record {
 abbrev pub ml_dsa_generic-verify_internal {𝓁} : ml_dsa_generic-verify_internal-given {𝓁, _}
 ml_dsa_generic-verify_internal = record {
   loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.deserialized_signer_response now.i;
+}
+
+-- The polynomials before i are transformed.
+abbrev pub ntt-ntt_vector {𝓁} : ntt-ntt_vector-given {𝓁, _}
+ntt-ntt_vector = record {
+  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 0) (ntt_bound 8) now.vector.old now.i;
 }

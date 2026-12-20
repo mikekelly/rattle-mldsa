@@ -8,9 +8,9 @@
 //! - `keygen SET SEEDHEX`: SEEDHEX is the 32-byte seed ξ. Prints `PKHEX SKHEX`.
 //! - `sign SET SKHEX MSGHEX CTXHEX RNDHEX`: signs MSG with the context CTX (pure ML-DSA,
 //!   FIPS 204 Algorithm 2) and the 32-byte randomness RND (all zeros for the deterministic
-//!   variant). Prints `SIGHEX`, or `invalid` if the signing key has the wrong length or the
-//!   context is longer than 255 bytes (or, with probability at most 2^-256, if all 814
-//!   attempts are rejected).
+//!   variant). Prints `SIGHEX`, or `invalid` if the signing key has the wrong length, its s1 or
+//!   s2 has a coefficient outside [-η, η], or the context is longer than 255 bytes (or, with
+//!   probability at most 2^-256, if all 814 attempts are rejected).
 //! - `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX`: the same, with the signing key that the
 //!   32-byte seed expands to. Prints `SIGHEX` or `invalid`.
 //! - `verify SET PKHEX MSGHEX CTXHEX SIGHEX`: prints `valid` or `invalid` (also for a key or

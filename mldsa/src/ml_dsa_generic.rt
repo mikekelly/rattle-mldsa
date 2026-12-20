@@ -22,7 +22,7 @@ use crate::{
     encoding,
     hash_functions::portable::{Shake256, Shake256Xof},
     matrix::{add_vectors, compute_as1_plus_s2, compute_matrix_x_mask, compute_w_approx, subtract_vectors, vector_times_ring_element},
-    ntt::ntt,
+    ntt::{ntt, ntt_vector},
     polynomial::PolynomialRingElement,
     pre_hash::DomainSeparationContext,
     sample::{sample_challenge_ring_element, sample_mask_vector},
@@ -172,18 +172,20 @@ pub(crate) fn sign_internal(
     let mut s2_as_ntt = [PolynomialRingElement::zero(); MAX_ROWS_IN_A];
     let mut t0_as_ntt = [PolynomialRingElement::zero(); MAX_ROWS_IN_A];
 
-    encoding::error::deserialize_to_vector_then_ntt(
+    // Rattle: libcrux's two calls of `encoding::error::deserialize_to_vector_then_ntt`, with a
+    // check of s1 and s2's coefficients between the decoding and the NTT. A key that fails it
+    // is refused; see docs/PORTING.md.
+    let secret_vectors_in_range = deserialize_secret_vectors_then_ntt(
         p.eta,
         p.error_ring_element_size,
         s1_serialized,
-        &mut s1_as_ntt[0..p.columns_in_a],
-    );
-    encoding::error::deserialize_to_vector_then_ntt(
-        p.eta,
-        p.error_ring_element_size,
         s2_serialized,
+        &mut s1_as_ntt[0..p.columns_in_a],
         &mut s2_as_ntt[0..p.rows_in_a],
     );
+    if !secret_vectors_in_range {
+        return Err(SigningError::InvalidSigningKey);
+    }
     encoding::t0::deserialize_to_vector_then_ntt(t0_serialized, &mut t0_as_ntt[0..p.rows_in_a]);
     // Rattle: the bounds that the loop relies on (here and below).
     prove! { specs.polys_bounded (specs.ntt_bound 8) (take p.columns_in_a s1_as_ntt) };
@@ -422,6 +424,63 @@ pub(crate) fn sign_internal(
     );
 
     Ok(())
+}
+
+/// Rattle: not in libcrux. ±(η + 1): the least magnitude that a coefficient of s1 or s2 may
+/// not have.
+#[inline(always)]
+fn eta_bound(eta: Eta) -> i32
+    ensures { result ≡ pos (specs.eta_value eta + 1) }
+{
+    match eta {
+        Eta::Two => 3,
+        Eta::Four => 5,
+    }
+}
+
+/// Rattle: not in libcrux. Whether every coefficient of s1 and s2, as skDecode decodes them
+/// (FIPS 204, Algorithm 25), is in [-η, η]. skDecode's BitUnpack gives values as low as
+/// η - 7 (η = 2) or η - 15 (η = 4) for a malformed key, and the check refuses those. Like
+/// libcrux's norm checks, it reads every coefficient of an in-range vector, and can stop
+/// early only at a polynomial out of range.
+#[inline(always)]
+fn secret_vectors_in_range(eta: Eta, s1: &[PolynomialRingElement], s2: &[PolynomialRingElement]) -> bool
+    requires { specs.polys_bounded 11 s1.now × specs.polys_bounded 11 s2.now }
+    ensures {
+        result ≡ true → specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s1.now
+            × specs.polys_ranged (neg_ℤ (pos (specs.eta_value eta))) (pos (specs.eta_value eta)) s2.now
+    }
+{
+    let bound = eta_bound(eta);
+    let s1_exceeds = vector_infinity_norm_exceeds(s1, bound);
+    let s2_exceeds = vector_infinity_norm_exceeds(s2, bound);
+    !s1_exceeds && !s2_exceeds
+}
+
+/// Rattle: not in libcrux. libcrux's `deserialize_to_vector_then_ntt` for s1 and for s2, with
+/// `secret_vectors_in_range` between the decoding and the NTT. False if the check fails.
+#[inline(always)]
+fn deserialize_secret_vectors_then_ntt(
+    eta: Eta,
+    ring_element_size: usize,
+    s1_serialized: &[u8],
+    s2_serialized: &[u8],
+    s1: &mut [PolynomialRingElement],
+    s2: &mut [PolynomialRingElement],
+) -> bool
+    requires {
+        (ring_element_size ≡ 32 * specs.eta_chunk eta) × (length s1_serialized.now / ring_element_size ≤ length s1.old)
+            × (length s2_serialized.now / ring_element_size ≤ length s2.old)
+    }
+    requires { specs.polys_bounded 11 s1.old × specs.polys_bounded 11 s2.old }
+    ensures { specs.polys_bounded (specs.ntt_bound 8) s1.new × specs.polys_bounded (specs.ntt_bound 8) s2.new }
+{
+    encoding::error::deserialize_to_vector(eta, ring_element_size, s1_serialized, s1);
+    encoding::error::deserialize_to_vector(eta, ring_element_size, s2_serialized, s2);
+    let in_range = secret_vectors_in_range(eta, s1, s2);
+    ntt_vector(s1);
+    ntt_vector(s2);
+    in_range
 }
 
 /// The internal verification API.

@@ -29,9 +29,11 @@ panic. Signing also fails, with `RejectionSamplingError`, if all 814 attempts of
 loop are rejected (FIPS 204, Appendix C), which happens with probability at most 2^-256.
 HashML-DSA, ML-DSA-44 and the internal interface (signing a given M′ or μ) are not provided.
 
-Like libcrux, signing uses an expanded signing key as given: it doesn't check that s1 and s2
-are in [-η, η], which FIPS 204 doesn't require. Verification checks the hint encoding and
-the bound on z.
+`sign` returns `InvalidSigningKey` if s1 or s2 in the expanded signing key holds a coefficient
+outside [-η, η]. That narrows the keys it accepts beyond FIPS 204, which doesn't require the
+check, and beyond libcrux, which signs with them ([docs/PORTING.md](docs/PORTING.md#the-key-policy-s1-and-s2-in--η-η)).
+t0 needs no check: every encoding of it decodes in range. Verification checks the hint encoding
+and the bound on z.
 
 These are deterministic primitives. FIPS 204 puts the generation of randomness inside the
 cryptographic module, and asks that intermediate values be destroyed. So this library is a
@@ -57,6 +59,7 @@ abort if it runs out of a resource such as stack). The tests run that executable
 |---|---|---|
 | All of `mldsa` is `#[total]` except the three rejection samplers whose loops have no bound (RejNTTPoly, RejBoundedPoly and SampleInBall) and their callers: no panic, every index in bounds, no overflow, every loop ends. The samplers and their callers, the eight public functions among them, are `#[partial]` and `#[never_panics]`: they never panic, but their termination is not proved. Signing's own loop is bounded (814 attempts) and proved to end | **Proved** | `mldsa/src/`, `mldsa/proofs/` |
 | The coefficient bounds that libcrux's hax annotations and `debug_assert!`s state hold, as a `requires`, `ensures`, loop invariant or `prove!`: the NTT's bound after each layer, the inverse NTT's, Montgomery and Barrett reduction's, the ranges of Power2Round, Decompose, the hints and every decoder; and also the bounds that libcrux leaves unproved (its matrix products and the generic layers), such as \|A·ŝ1 + s2\| ≤ 4,211,182 and, for a signature that signing returns, z in (−γ1, γ1] and at most ω ones in the hint, so that the encoder stays in its section | **Proved** | `mldsa/src/`, `mldsa/proofs/`; [docs/PORTING.md](docs/PORTING.md) lists them |
+| `sign` signs only with an s1 and s2 whose coefficients, as decoded, are all in [-η, η]: the check's contract says that it passes only then, and `sign` returns `InvalidSigningKey` when it fails. That it refuses every key out of range is tested, not proved | **Proved** (that direction) | `mldsa/src/ml_dsa_generic.rt` (`secret_vectors_in_range`) |
 | The driver's MIR meets the contract of every call it makes into `mldsa`, `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
 | Key generation, signing and verification compute FIPS 204's functions | **Tested only**: no function has a functional contract yet (hax's functional postconditions are not ported) | `tests/` |
 
@@ -68,7 +71,8 @@ checks (a request and its answer); one source vector can give more than one.
 | Suite | ML-DSA-65 | ML-DSA-87 | What it covers |
 |---|---|---|---|
 | NIST ACVP (`tests/vectors.py`) | 70 | 70 | key generation (25); signing through the external, pure interface with a context, deterministic (15) and hedged with ACVP's rnd (15); verification (15) |
-| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused), keys of the wrong length, boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
+| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
+| Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed), or to −η − 1 or the lowest value the encoding allows (refused) |
 | C2SP CCTV accumulated test | 100 and 10,000 key pairs | 100 and 10,000 | over deterministic key pairs from a SHAKE-128 stream, a hash of each verification key and of a deterministic signature of the empty message, with a check that each signature verifies |
 
 The driver reproduces CCTV's published hashes for 100 and 10,000 tests of both sets
@@ -79,11 +83,6 @@ gives `80a8cf39317f7d0be0e24972c51ac152bd2a3e09bc0c32ce29dd82c4e7385e60`, in 7.7
 **Not run**, since the API doesn't offer them: ACVP's HashML-DSA groups (45 vectors a set),
 its internal-interface groups (90 a set), Wycheproof's tests that give only μ (27 a set), and
 everything for ML-DSA-44.
-
-**One expectation differs.** Wycheproof's signing tests flagged `InvalidPrivateKey` (two a
-set) give an expanded key whose s1 or s2 is out of range, and expect a signer to refuse it. This
-port, like libcrux, signs with the key as decoded; every bound that the proofs need holds for
-any decoded key, so the driver returns a well-formed signature, and the test checks that.
 
 **Planted bugs.** By hand during development (the patches are not in this repository), each
 of these failed the proof check, and was reverted:
@@ -97,7 +96,9 @@ of these failed the proof check, and was reverted:
   proof that r1 is in [0, 15], which the 4-bit commitment encoding needs, no longer checks;
 - the signature decoder without its check that a row's hint count is at most ω: two
   out-of-bounds reads of the hint section (Wycheproof's "too many hints" vectors) fail to
-  prove.
+  prove;
+- the key policy's bound for η = 2 set to 4 instead of 3, and its two results joined with `||`
+  instead of `&&`: each fails the check's contract.
 
 ## Constant time
 
@@ -129,7 +130,7 @@ string. SET is `65` or `87`.
 | Request | Answer |
 |---|---|
 | `keygen SET SEEDHEX` | `PKHEX SKHEX` |
-| `sign SET SKHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX`, or `invalid` for a key of the wrong length or a context over 255 bytes |
+| `sign SET SKHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX`, or `invalid` for a key of the wrong length, a key whose s1 or s2 is out of range, or a context over 255 bytes |
 | `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX` or `invalid` |
 | `verify SET PKHEX MSGHEX CTXHEX SIGHEX` | `valid` or `invalid` (also for a key or signature of the wrong length) |
 | `accumulate SET N` | CCTV's accumulated hash over N tests (N below 10^9), or `mismatch` |

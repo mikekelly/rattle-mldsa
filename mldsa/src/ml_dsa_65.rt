@@ -9,8 +9,10 @@
 //! key pair (as `generate_key_pair` does) and signs with that signing key. All four sample the
 //! matrix A, whose rejection loop is not proved to end, so they are `#[partial]` and
 //! `#[never_panics]`: they never panic, but that they terminate is not proved. Signing returns
-//! `ContextTooLongError` for a context longer than 255 bytes, and `RejectionSamplingError` if
-//! 814 attempts all fail (FIPS 204, Appendix C), which happens with probability at most 2^-256.
+//! `ContextTooLongError` for a context longer than 255 bytes, `InvalidSigningKey` for a signing
+//! key whose s1 or s2 has a coefficient outside [-η, η] (a stricter policy than FIPS 204's; see
+//! docs/PORTING.md), and `RejectionSamplingError` if 814 attempts all fail (FIPS 204, Appendix
+//! C), which happens with probability at most 2^-256.
 
 use crate::{
     constants::{Eta, KEY_GENERATION_RANDOMNESS_SIZE, SIGNING_RANDOMNESS_SIZE},

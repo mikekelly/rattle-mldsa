@@ -13,7 +13,7 @@ from Rattle.core.specs.Lemmas.Auto use with_powers
 from Rattle.core.specs.Sequences.Slice use between
 from RattleIntegers.Integer use neg_ℤ
 from std.Path use ap, subst, sym, ◌∙◌
-from native.List use get_elem?, set, lengths, replicate
+from native.List use get_elem?, set, lengths, replicate, set-set
 from native.Nat use mod-eq_of_lt, mul-div_right, add-mul, mul_comm
 from native.List use take_of_length-le
 from std.Option use some_inj
@@ -32,11 +32,11 @@ from Rattle.mldsa.crate.needs use
     ml_dsa_generic-generate_key_pair-generate_serialized-2-requires-goal,
     ml_dsa_generic-generate_key_pair-loop-i-init-goal,
     ml_dsa_generic-generate_key_pair-loop-i-preserved-goal,
+    ml_dsa_generic-sign_internal-deserialize_secret_vectors_then_ntt-secret_vectors_in_range-requires-goal,
     ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires-goal,
-    ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires-goal,
-    ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires-goal,
     ml_dsa_generic-sign_internal-prove-goal,
     ml_dsa_generic-sign_internal-prove-2-goal,
+    ntt-ntt_vector-loop-i-preserved-goal,
     ml_dsa_generic-sign_internal-prove-3-goal,
     ml_dsa_generic-sign_internal-matrix_flat-requires-goal,
     ml_dsa_generic-sign_internal-prove-4-goal,
@@ -192,42 +192,63 @@ ml_dsa_generic-generate_key_pair-generate_serialized-2-requires known =
       , rw t0_is known.power2round_vector.ensures.value.0);
   }
 
+-- ---- ntt_vector
+
+pub ntt-ntt_vector-loop-i-preserved {𝓁} : ntt-ntt_vector-loop-i-preserved-goal {𝓁}
+ntt-ntt_vector-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.range, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , polys_progress-set _ _ known.loop-i.vector i _ inv.1 known.ntt.ensures.value
+    )
+
 -- ---- sign_internal
 
-pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires-goal {𝓁}
-ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires known =
+-- The expanded key's s1 and s2: their sizes in the key, and zeros to decode into.
+pub ml_dsa_generic-sign_internal-deserialize_secret_vectors_then_ntt-secret_vectors_in_range-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_secret_vectors_then_ntt-secret_vectors_in_range-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-deserialize_secret_vectors_then_ntt-secret_vectors_in_range-requires known =
   let vp = known.requires.unnamed-1 in
-  let lend = known.index.ensures.value in
   let p = known.args.p in
-  let len : length known.split_at-s1_serialized.result.0.now ≡ p.error_ring_element_size * p.columns_in_a =
+  let lend = known.index.ensures.value in
+  let lend2 = known.index-2.ensures.value in
+  let len1 : length known.split_at-s1_serialized.result.0.now ≡ p.error_ring_element_size * p.columns_in_a =
     grind (known.split_at-s1_serialized.ensures.front, known.split_at-verification_key_hash.ensures.rest,
       known.split_at-seed_for_signing.ensures.rest, known.split_at-seed_for_a.ensures.rest, lengths,
       known.requires.unnamed-2, sk-size p vp) in
-  let q : length known.split_at-s1_serialized.result.0.now / p.error_ring_element_size ≡ p.columns_in_a =
-    rw len (mul-div_right p.columns_in_a (ers-pos p vp)) in
-  record {
-    unnamed-1 = (vp.4, grind (q, lend.0, lengths, vp));
-    unnamed-2 = rw lend.0 (pb-take _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value));
-  }
-
-pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires-goal {𝓁}
-ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires known =
-  let vp = known.requires.unnamed-1 in
-  let lend = known.index-2.ensures.value in
-  let p = known.args.p in
-  let len : length known.split_at-s2_serialized.result.0.now ≡ p.error_ring_element_size * p.rows_in_a =
+  let len2 : length known.split_at-s2_serialized.result.0.now ≡ p.error_ring_element_size * p.rows_in_a =
     grind (known.split_at-s2_serialized.ensures.front, known.split_at-s1_serialized.ensures.rest,
       known.split_at-verification_key_hash.ensures.rest, known.split_at-seed_for_signing.ensures.rest,
       known.split_at-seed_for_a.ensures.rest, lengths, known.requires.unnamed-2, sk-size p vp) in
-  let q : length known.split_at-s2_serialized.result.0.now / p.error_ring_element_size ≡ p.rows_in_a =
-    rw len (mul-div_right p.rows_in_a (ers-pos p vp)) in
+  let q1 : length known.split_at-s1_serialized.result.0.now / p.error_ring_element_size ≡ p.columns_in_a =
+    rw len1 (mul-div_right p.columns_in_a (ers-pos p vp)) in
+  let q2 : length known.split_at-s2_serialized.result.0.now / p.error_ring_element_size ≡ p.rows_in_a =
+    rw len2 (mul-div_right p.rows_in_a (ers-pos p vp)) in
   record {
-    unnamed-1 = (vp.4, grind (q, lend.0, lengths, vp));
-    unnamed-2 = rw lend.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value));
+    unnamed-1 = (vp.4, grind (q1, lend.0, lengths, vp), grind (q2, lend2.0, lengths, vp));
+    unnamed-2 = ( rw lend.0 (pb-take _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value))
+      , rw lend2.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value)));
   }
 
-pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires-goal {𝓁}
-ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires known =
+pub ml_dsa_generic-sign_internal-prove {𝓁} : ml_dsa_generic-sign_internal-prove-goal {𝓁}
+ml_dsa_generic-sign_internal-prove known =
+  let call = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range.ensures.value in
+  let r : polys_bounded (ntt_bound 8) (take known.args.p.columns_in_a known.borrow-index.new) =
+    rw (known.index.ensures.value.1, known.end-value-2)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value) call.0)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-2 {𝓁} : ml_dsa_generic-sign_internal-prove-2-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-2 known =
+  let call = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range.ensures.value in
+  let r : polys_bounded (ntt_bound 8) (take known.args.p.rows_in_a known.borrow-index-2.new) =
+    rw (known.index-2.ensures.value.1, known.end-value)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value) call.1)) in
+  r
+
+pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires known =
   let vp = known.requires.unnamed-1 in
   let lend = known.index-3.ensures.value in
   let p = known.args.p in
@@ -239,25 +260,11 @@ ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires known =
   , rw lend.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-3.ensures.value))
   )
 
-pub ml_dsa_generic-sign_internal-prove {𝓁} : ml_dsa_generic-sign_internal-prove-goal {𝓁}
-ml_dsa_generic-sign_internal-prove known =
-  let r : polys_bounded (ntt_bound 8) (take known.args.p.columns_in_a known.borrow-index.new) =
-    rw (known.index.ensures.value.1, known.end-value)
-      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value) known.deserialize_to_vector_then_ntt.ensures.value)) in
-  r
-
-pub ml_dsa_generic-sign_internal-prove-2 {𝓁} : ml_dsa_generic-sign_internal-prove-2-goal {𝓁}
-ml_dsa_generic-sign_internal-prove-2 known =
-  let r : polys_bounded (ntt_bound 8) (take known.args.p.rows_in_a known.borrow-index-2.new) =
-    rw (known.index-2.ensures.value.1, known.end-value-2)
-      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value) known.deserialize_to_vector_then_ntt-2.ensures.value)) in
-  r
-
 pub ml_dsa_generic-sign_internal-prove-3 {𝓁} : ml_dsa_generic-sign_internal-prove-3-goal {𝓁}
 ml_dsa_generic-sign_internal-prove-3 known =
   let r : polys_bounded (ntt_bound 8) (take known.args.p.rows_in_a known.borrow-index-3.new) =
     rw (known.index-3.ensures.value.1, known.end-value-3)
-      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-3.ensures.value) known.deserialize_to_vector_then_ntt-3.ensures.value)) in
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-3.ensures.value) known.deserialize_to_vector_then_ntt.ensures.value)) in
   r
 
 pub ml_dsa_generic-sign_internal-matrix_flat-requires {𝓁} : ml_dsa_generic-sign_internal-matrix_flat-requires-goal {𝓁}

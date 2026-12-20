@@ -4,7 +4,7 @@
 
 // Functions for serializing and deserializing an error ring element.
 
-use crate::{constants::Eta, ntt::ntt, polynomial::PolynomialRingElement, simd::portable::encoding::error};
+use crate::{constants::Eta, polynomial::PolynomialRingElement, simd::portable::encoding::error};
 
 #[inline(always)]
 pub(crate) fn serialize(
@@ -55,22 +55,24 @@ fn deserialize(eta: Eta, serialized: &[u8], output: &mut PolynomialRingElement)
     }
 }
 
+/// Rattle: libcrux's `deserialize_to_vector_then_ntt` without the NTT, so that the signer can
+/// check the decoded coefficients first (`ml_dsa_generic::deserialize_secret_vectors_then_ntt`
+/// applies the NTT after the check; see docs/PORTING.md).
 #[inline(always)]
-pub(crate) fn deserialize_to_vector_then_ntt(
+pub(crate) fn deserialize_to_vector(
     eta: Eta,
     ring_element_size: usize,
     serialized: &[u8],
     ring_elements: &mut [PolynomialRingElement],
 )
     requires { (ring_element_size ≡ 32 * specs.eta_chunk eta) × (length serialized.now / ring_element_size ≤ length ring_elements.old) }
-    requires { specs.polys_bounded (specs.ntt_bound 8) ring_elements.old }
-    ensures { specs.polys_bounded (specs.ntt_bound 8) ring_elements.new }
+    requires { specs.polys_bounded 11 ring_elements.old }
+    ensures { specs.polys_bounded 11 ring_elements.new }
 {
     // Rattle: libcrux's `cloop!` over `chunks_exact(ring_element_size).enumerate()`, in its index
     // form.
     for i in 0..serialized.len() / ring_element_size {
         let bytes = &serialized[i * ring_element_size..i * ring_element_size + ring_element_size];
         deserialize(eta, bytes, &mut ring_elements[i]);
-        ntt(&mut ring_elements[i]);
     }
 }
