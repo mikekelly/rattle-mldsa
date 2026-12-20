@@ -35,6 +35,7 @@ pub(crate) fn serialize(
 pub(crate) fn deserialize(gamma1_exponent: usize, serialized: &[u8], output: &mut PolynomialRingElement)
     requires { (gamma1_exponent ≡ 19) × (length serialized.now ≡ 640) }
     ensures { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) output.new.simd_units }
+    ensures twin { specs.poly output.new ≡ fips.BitUnpack serialized.now 524287 524288 }
 {
     for i in 0..output.simd_units.len() {
         gamma1::deserialize(

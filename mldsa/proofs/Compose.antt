@@ -8,12 +8,14 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map, map-map, append_assoc, append-nil
-from native.List use get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements
+from native.List use get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
 from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
-from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen
+from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen,
+    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack
 from Rattle.fips202.specs.Fips202 use of_fn, indices
 
 -- The first byte of X ‖ Y is X's, if X has 8 bits or more.
@@ -149,3 +151,79 @@ lend-step S part newS i C f c us u lp fits ns old at unit =
   let more = units_bytes-next f c us i u at in
   let ns' : newS ≡ (take (i * C) (take (i * C + length part) S) ++ part) ++ drop (i * C + length part) S = rw (← e1) ns in
   rw (e2, ns', pre, ← e3, old, unit, more) refl
+
+-- ---- Decoding: a polynomial's coefficients are its units' decodings, one after another
+
+pub BytesToBits-append : (X Y : List ℕ) → BytesToBits (X ++ Y) ≡ BytesToBits X ++ BytesToBits Y
+unfolding BytesToBits
+BytesToBits-append [] Y = refl
+BytesToBits-append (x ∷ X) Y = grind (BytesToBits-append X Y, append_assoc)
+
+pub length-BytesToBits : (B : List ℕ) → length (BytesToBits B) ≡ 8 * length B
+unfolding BytesToBits
+length-BytesToBits [] = refl
+length-BytesToBits (x ∷ B) = grind (length-BytesToBits B, lengths, length-itb8 x)
+  where
+    length-itb8 : (v : ℕ) → length (IntegerToBits v 8) ≡ 8
+    length-itb8 v = grind
+
+pub sbu-append : (m n c : ℕ) (Z1 Z2 : List Bool) → length Z1 ≡ c * m
+  → SimpleBitUnpack_i (m + n) c (Z1 ++ Z2) ≡ SimpleBitUnpack_i m c Z1 ++ SimpleBitUnpack_i n c Z2
+sbu-append zero n c Z1 Z2 l = grind (lengths, l)
+sbu-append (suc m) n c Z1 Z2 l =
+  let t = take-append_of_le c Z1 Z2 (grind (l)) in
+  let d = drop-append_of_le c Z1 Z2 (grind (l)) in
+  let ld : length (drop c Z1) ≡ c * m = grind (lengths, l) in
+  let ih = sbu-append m n c (drop c Z1) Z2 ld in
+  let e : suc m + n ≡ suc (m + n) = omega in
+  grind (t, d, ih, e)
+
+pub bu-append : (m n b c : ℕ) (Z1 Z2 : List Bool) → length Z1 ≡ c * m
+  → BitUnpack_i (m + n) b c (Z1 ++ Z2) ≡ BitUnpack_i m b c Z1 ++ BitUnpack_i n b c Z2
+bu-append zero n b c Z1 Z2 l = grind (lengths, l)
+bu-append (suc m) n b c Z1 Z2 l =
+  let t = take-append_of_le c Z1 Z2 (grind (l)) in
+  let d = drop-append_of_le c Z1 Z2 (grind (l)) in
+  let ld : length (drop c Z1) ≡ c * m = grind (lengths, l) in
+  let ih = bu-append m n b c (drop c Z1) Z2 ld in
+  let e : suc m + n ≡ suc (m + n) = omega in
+  grind (t, d, ih, e)
+
+-- The units, each the decoding (by D) of its c bytes, are the decoding of all the bytes.
+pub units-decode : (D : ℕ → List Bool → List ℕ) (c : ℕ) → ((Z : List Bool) → D 0 Z ≡ [])
+  → ((m n : ℕ) (Z1 Z2 : List Bool) → length Z1 ≡ c * m → D (m + n) (Z1 ++ Z2) ≡ D m Z1 ++ D n Z2)
+  → (us : List Coefficients) (ser : List ℕ) → length ser ≡ c * length us
+  → ((j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u → map zq u.values ≡ D 8 (BytesToBits (between ser (j * c) (j * c + c))))
+  → map zq (flatten us) ≡ D (8 * length us) (BytesToBits ser)
+units-decode D c z0 app [] ser l each = sym (z0 (BytesToBits ser))
+units-decode D c z0 app (u ∷ us) ser l each =
+  let here = each 0 u refl in
+  let first : between ser (0 * c) (0 * c + c) ≡ take c ser = grind in
+  let rest : (j : ℕ) → between ser ((suc j) * c) ((suc j) * c + c) ≡ between (drop c ser) (j * c) (j * c + c) =
+    λ j. let a = drop-take ((suc j) * c) ((suc j) * c + c) ser in
+         let b = drop-take (j * c) (j * c + c) (drop c ser) in
+         let dd = drop-drop (j * c) c ser in
+         let e1 : (suc j) * c ≡ c + j * c = grind in
+         let e2 : (suc j) * c + c - (suc j) * c ≡ j * c + c - j * c = omega (e1) in
+         grind (a, b, dd, e1, e2) in
+  let ih = units-decode D c z0 app us (drop c ser) (grind (lengths, l))
+    (λ j v at. each (suc j) v at ∙ ap (λ z. D 8 (BytesToBits z)) (rest j)) in
+  let split : take c ser ++ drop c ser ≡ ser = take-append-drop c ser in
+  let bb = BytesToBits-append (take c ser) (drop c ser) in
+  let lt : length (BytesToBits (take c ser)) ≡ c * 8 = grind (length-BytesToBits (take c ser), lengths, l) in
+  let ap8 = app 8 (8 * length us) (BytesToBits (take c ser)) (BytesToBits (drop c ser)) lt in
+  let e8 : 8 + 8 * length us ≡ 8 * length (u ∷ us) = grind (lengths) in
+  let mp = map-append-z u.values (flatten us) in
+  rw (← split) (grind (here, first, ih, bb, ap8, e8, mp))
+  where
+    map-append-z : (xs ys : List ℤ) → map zq (xs ++ ys) ≡ map zq xs ++ map zq ys
+    map-append-z [] ys = refl
+    map-append-z (x ∷ xs) ys = grind (map-append-z xs ys)
+
+pub SimpleBitUnpack-is : (v : List ℕ) (b : ℕ) → SimpleBitUnpack v b ≡ SimpleBitUnpack_i 256 (bitlen b) (BytesToBits v)
+unfolding SimpleBitUnpack
+SimpleBitUnpack-is v b = refl
+
+pub BitUnpack-is : (v : List ℕ) (a b : ℕ) → BitUnpack v a b ≡ BitUnpack_i 256 b (bitlen (a + b)) (BytesToBits v)
+unfolding BitUnpack
+BitUnpack-is v a b = refl

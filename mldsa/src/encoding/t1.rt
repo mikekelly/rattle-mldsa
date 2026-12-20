@@ -30,6 +30,7 @@ pub(crate) fn serialize(
 pub(crate) fn deserialize(serialized: &[u8], output: &mut PolynomialRingElement)
     requires { length serialized.now ≡ 320 }
     ensures { specs.units_ranged (pos 0) (pos 1023) output.new.simd_units }
+    ensures twin { specs.poly output.new ≡ fips.SimpleBitUnpack serialized.now 1023 }
 {
     const WINDOW: usize = 10;
     for i in 0..output.simd_units.len() {

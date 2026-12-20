@@ -31,25 +31,25 @@ pub encoding-error-deserialize-returns {𝓁} : encoding-error-deserialize-retur
 encoding-error-deserialize-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 pub encoding-gamma1-deserialize-returns {𝓁} : encoding-gamma1-deserialize-returns-goal {𝓁}
 encoding-gamma1-deserialize-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 pub encoding-t0-deserialize-returns {𝓁} : encoding-t0-deserialize-returns-goal {𝓁}
 encoding-t0-deserialize-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 pub encoding-t1-deserialize-returns {𝓁} : encoding-t1-deserialize-returns-goal {𝓁}
 encoding-t1-deserialize-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 -- ---- signature::serialize: the hint's ones fit their section.
 

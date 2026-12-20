@@ -56,7 +56,8 @@ from Rattle.mldsa.specs use
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits
+from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
 -- ---- simd/portable/arithmetic.rt: each loop changes the entries before i
@@ -456,7 +457,10 @@ encoding-commitment-serialize_vector = record {
 abbrev pub encoding-error-deserialize {𝓁} : encoding-error-deserialize-given {𝓁, _}
 encoding-error-deserialize = record {
   loop-i = λ now. (length now.output.old.simd_units ≡ 32)
-    × changed_below (λ k a b. bounded 11 b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+    × changed_below (λ k a b. bounded 11 b.values
+        × (now.eta ≡ Eta.Two → map zq b.values ≡ BitUnpack_i 8 2 3 (BytesToBits (between now.serialized.now (k * now.chunk_size) ((k + 1) * now.chunk_size))))
+        × (now.eta ≡ Eta.Four → map zq b.values ≡ BitUnpack_i 8 4 4 (BytesToBits (between now.serialized.now (k * now.chunk_size) ((k + 1) * now.chunk_size)))))
+        now.args.output.old.simd_units now.output.old.simd_units now.i;
 }
 
 abbrev pub encoding-error-deserialize_to_vector {𝓁} : encoding-error-deserialize_to_vector-given {𝓁, _}
@@ -467,13 +471,17 @@ encoding-error-deserialize_to_vector = record {
 abbrev pub encoding-gamma1-deserialize {𝓁} : encoding-gamma1-deserialize-given {𝓁, _}
 encoding-gamma1-deserialize = record {
   loop-i = λ now. (length now.output.old.simd_units ≡ 32)
-    × changed_below (λ k a b. ranged (neg_ℤ (pos 524287)) (pos 524288) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+    × changed_below (λ k a b. ranged (neg_ℤ (pos 524287)) (pos 524288) b.values
+        × (map zq b.values ≡ BitUnpack_i 8 524288 20 (BytesToBits (between now.serialized.now (k * (now.gamma1_exponent + 1)) ((k + 1) * (now.gamma1_exponent + 1))))))
+        now.args.output.old.simd_units now.output.old.simd_units now.i;
 }
 
 abbrev pub encoding-t0-deserialize {𝓁} : encoding-t0-deserialize-given {𝓁, _}
 encoding-t0-deserialize = record {
   loop-i = λ now. (length now.output.old.simd_units ≡ 32)
-    × changed_below (λ k a b. ranged (neg_ℤ (pos 4095)) (pos 4096) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+    × changed_below (λ k a b. ranged (neg_ℤ (pos 4095)) (pos 4096) b.values
+        × (map zq b.values ≡ BitUnpack_i 8 4096 13 (BytesToBits (between now.serialized.now (k * 13) ((k + 1) * 13)))))
+        now.args.output.old.simd_units now.output.old.simd_units now.i;
 }
 
 abbrev pub encoding-t0-deserialize_to_vector_then_ntt {𝓁} : encoding-t0-deserialize_to_vector_then_ntt-given {𝓁, _}
@@ -484,7 +492,9 @@ encoding-t0-deserialize_to_vector_then_ntt = record {
 abbrev pub encoding-t1-deserialize {𝓁} : encoding-t1-deserialize-given {𝓁, _}
 encoding-t1-deserialize = record {
   loop-i = λ now. (length now.output.old.simd_units ≡ 32)
-    × changed_below (λ k a b. ranged (pos 0) (pos 1023) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+    × changed_below (λ k a b. ranged (pos 0) (pos 1023) b.values
+        × (map zq b.values ≡ SimpleBitUnpack_i 8 10 (BytesToBits (between now.serialized.now (k * 10) ((k + 1) * 10)))))
+        now.args.output.old.simd_units now.output.old.simd_units now.i;
 }
 
 abbrev pub encoding-verification_key-deserialize {𝓁} : encoding-verification_key-deserialize-given {𝓁, _}

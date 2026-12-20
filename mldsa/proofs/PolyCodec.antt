@@ -14,7 +14,11 @@ from native.Nat use mod-eq_of_lt
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.mldsa.specs use zq, units_bytes
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
-from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units, BitPack-units, lend-step
+from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units, BitPack-units, lend-step, units-decode, sbu-append, bu-append, SimpleBitUnpack-is, BitUnpack-is
+from Rattle.mldsa.crate.proofs.Lemmas use changed_below-new
+from Rattle.fips204.specs.Fips204 use SimpleBitUnpack_i, BitUnpack_i, BytesToBits
+from Rattle.core.specs.Sequences.Slice use between
+from std.List use map
 from Rattle.fips204.specs.Fips204 use sub_q
 from Rattle.mldsa.specs use eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
@@ -29,7 +33,12 @@ from Rattle.mldsa.crate.needs use
     encoding-gamma1-serialize-returns-clause-twin-goal,
     encoding-error-serialize-loop-i-preserved-goal,
     encoding-error-serialize-returns-clause-twin2-goal,
-    encoding-error-serialize-returns-clause-twin4-goal
+    encoding-error-serialize-returns-clause-twin4-goal,
+    encoding-t1-deserialize-returns-clause-twin-goal,
+    encoding-t0-deserialize-returns-clause-twin-goal,
+    encoding-gamma1-deserialize-returns-clause-twin-goal,
+    encoding-error-deserialize-returns-clause-twin2-goal,
+    encoding-error-deserialize-returns-clause-twin4-goal
 
 pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
 encoding-t1-serialize-loop-i-preserved known =
@@ -206,3 +215,76 @@ encoding-error-serialize-returns-clause-twin4 known e =
   let packs = BitPack-units us 4 4 4 known.ranges.re-simd_units-length
     (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
   known.end-serialized ∙ sym whole ∙ inv.2 e ∙ ap (units_bytes (λ x. sub_q 4 (zq x)) 4) all ∙ sym packs
+
+pub encoding-t1-deserialize-returns-clause-twin {𝓁} : encoding-t1-deserialize-returns-clause-twin-goal {𝓁}
+encoding-t1-deserialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.loop-i.output-simd_units in
+  let ser = known.args.serialized.now in
+  let each : (j : ℕ) (u : _) → get_elem? us j ≡ Some u
+      → map zq u.values ≡ SimpleBitUnpack_i 8 10 (BytesToBits (between ser (j * 10) (j * 10 + 10))) =
+    λ j u at. let c = changed_below-new _ _ _ _ inv.1 long j u at in
+      let e : (j + 1) * 10 ≡ j * 10 + 10 = omega in
+      rw (← e) c.2.1 in
+  let dec = units-decode (λ n Z. SimpleBitUnpack_i n 10 Z) 10 (λ Z. refl) (λ m n Z1 Z2 l. sbu-append m n 10 Z1 Z2 l)
+    us ser (grind (known.requires, inv.0)) each in
+  rw known.end-output (grind (dec, inv.0) ∙ sym (SimpleBitUnpack-is ser 1023))
+
+pub encoding-t0-deserialize-returns-clause-twin {𝓁} : encoding-t0-deserialize-returns-clause-twin-goal {𝓁}
+encoding-t0-deserialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.loop-i.output-simd_units in
+  let ser = known.args.serialized.now in
+  let each : (j : ℕ) (u : _) → get_elem? us j ≡ Some u
+      → map zq u.values ≡ BitUnpack_i 8 4096 13 (BytesToBits (between ser (j * 13) (j * 13 + 13))) =
+    λ j u at. let cc = changed_below-new _ _ _ _ inv.1 long j u at in
+      grind (cc.2.1) in
+  let dec = units-decode (λ n Z. BitUnpack_i n 4096 13 Z) 13 (λ Z. refl) (λ m n Z1 Z2 l. bu-append m n 4096 13 Z1 Z2 l)
+    us ser (grind (known.requires, inv.0)) each in
+  rw known.end-output (grind (dec, inv.0) ∙ sym (BitUnpack-is ser 4095 4096))
+
+pub encoding-gamma1-deserialize-returns-clause-twin {𝓁} : encoding-gamma1-deserialize-returns-clause-twin-goal {𝓁}
+encoding-gamma1-deserialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.loop-i.output-simd_units in
+  let ser = known.args.serialized.now in
+  let each : (j : ℕ) (u : _) → get_elem? us j ≡ Some u
+      → map zq u.values ≡ BitUnpack_i 8 524288 20 (BytesToBits (between ser (j * 20) (j * 20 + 20))) =
+    λ j u at. let cc = changed_below-new _ _ _ _ inv.1 long j u at in
+      grind (cc.2.1, known.requires) in
+  let dec = units-decode (λ n Z. BitUnpack_i n 524288 20 Z) 20 (λ Z. refl) (λ m n Z1 Z2 l. bu-append m n 524288 20 Z1 Z2 l)
+    us ser (grind (known.requires, inv.0)) each in
+  rw known.end-output (grind (dec, inv.0) ∙ sym (BitUnpack-is ser 524287 524288))
+
+pub encoding-error-deserialize-returns-clause-twin2 {𝓁} : encoding-error-deserialize-returns-clause-twin2-goal {𝓁}
+encoding-error-deserialize-returns-clause-twin2 known e =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.loop-i.output-simd_units in
+  let ser = known.args.serialized.now in
+  let ch : known.chunk_size-chunk_size.result ≡ 3 = grind (known.chunk_size-chunk_size.ensures.value, e) in
+  let each : (j : ℕ) (u : _) → get_elem? us j ≡ Some u
+      → map zq u.values ≡ BitUnpack_i 8 2 3 (BytesToBits (between ser (j * 3) (j * 3 + 3))) =
+    λ j u at. let cc = changed_below-new _ _ _ _ inv.1 long j u at in
+      grind (cc.2.1 e, ch) in
+  let dec = units-decode (λ n Z. BitUnpack_i n 2 3 Z) 3 (λ Z. refl) (λ m n Z1 Z2 l. bu-append m n 2 3 Z1 Z2 l)
+    us ser (grind (known.requires, inv.0, e)) each in
+  rw known.end-output (grind (dec, inv.0) ∙ sym (BitUnpack-is ser 2 2))
+
+pub encoding-error-deserialize-returns-clause-twin4 {𝓁} : encoding-error-deserialize-returns-clause-twin4-goal {𝓁}
+encoding-error-deserialize-returns-clause-twin4 known e =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let us = known.loop-i.output-simd_units in
+  let ser = known.args.serialized.now in
+  let ch : known.chunk_size-chunk_size.result ≡ 4 = grind (known.chunk_size-chunk_size.ensures.value, e) in
+  let each : (j : ℕ) (u : _) → get_elem? us j ≡ Some u
+      → map zq u.values ≡ BitUnpack_i 8 4 4 (BytesToBits (between ser (j * 4) (j * 4 + 4))) =
+    λ j u at. let cc = changed_below-new _ _ _ _ inv.1 long j u at in
+      grind (cc.2.2 e, ch) in
+  let dec = units-decode (λ n Z. BitUnpack_i n 4 4 Z) 4 (λ Z. refl) (λ m n Z1 Z2 l. bu-append m n 4 4 Z1 Z2 l)
+    us ser (grind (known.requires, inv.0, e)) each in
+  rw known.end-output (grind (dec, inv.0) ∙ sym (BitUnpack-is ser 4 4))

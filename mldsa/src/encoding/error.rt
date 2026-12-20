@@ -47,6 +47,8 @@ fn chunk_size(eta: Eta) -> usize
 fn deserialize(eta: Eta, serialized: &[u8], output: &mut PolynomialRingElement)
     requires { length serialized.now ≡ 32 * specs.eta_chunk eta }
     ensures { specs.units_bounded 11 output.new.simd_units }
+    ensures twin2 { eta ≡ types.constants-Eta.Two → specs.poly output.new ≡ fips.BitUnpack serialized.now 2 2 }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → specs.poly output.new ≡ fips.BitUnpack serialized.now 4 4 }
 {
     let chunk_size = chunk_size(eta);
 

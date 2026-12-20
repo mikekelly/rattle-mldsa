@@ -38,6 +38,7 @@ pub(crate) fn serialize(
 fn deserialize(serialized: &[u8], output: &mut PolynomialRingElement)
     requires { length serialized.now ≡ 416 }
     ensures { specs.units_ranged (neg_ℤ (pos 4095)) (pos 4096) output.new.simd_units }
+    ensures twin { specs.poly output.new ≡ fips.BitUnpack serialized.now 4095 4096 }
 {
     for i in 0..output.simd_units.len() {
         t0::deserialize(
