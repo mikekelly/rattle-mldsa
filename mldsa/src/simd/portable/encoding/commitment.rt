@@ -7,10 +7,13 @@
 
 use crate::simd::portable::vector_type::Coefficients;
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 #[inline(always)]
 fn serialize_4(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 4) × specs.ranged (pos 0) (pos 15) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bits 4 simd_unit.now.values) }
 {
     let coefficient0 = simd_unit.values[0] as u8;
     let coefficient1 = simd_unit.values[1] as u8;
@@ -37,6 +40,7 @@ fn serialize_4(simd_unit: &Coefficients, serialized: &mut [u8])
 pub(crate) fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 4) × specs.ranged (pos 0) (pos 15) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bits 4 simd_unit.now.values) }
 {
     serialize_4(simd_unit, serialized)
 }

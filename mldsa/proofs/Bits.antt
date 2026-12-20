@@ -1,0 +1,97 @@
+-- The twin's bit strings (FIPS 204, §7.1) as numbers: IntegerToBits of a sum is the bits of each
+-- part, and BitsToBytes of IntegerToBits is IntegerToBytes. The encodings' proofs read a SIMD
+-- unit's bit string as one number, whose bytes are what the code computes.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?, set
+from native.Nat use pow-succ', div-div-eq-div-mul
+from Rattle.mldsa.specs use zq, unit_bits, unit_num
+from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, BitsToBytes_i, bits_value, concat_bits
+
+-- IntegerToBits(x, c) ‖ IntegerToBits(y, m) is IntegerToBits(x + 2^c · y, c + m), for x < 2^c.
+pub itb-append : (c x y m : ℕ) → x < 2 ^ c → IntegerToBits x c ++ IntegerToBits y m ≡ IntegerToBits (x + 2 ^ c * y) (c + m)
+itb-append zero x y m small =
+  let z : x + 2 ^ zero * y ≡ y = omega (small) in
+  let w : zero + m ≡ m = omega in
+  rw (z, w) refl
+itb-append (suc c) x y m small =
+  let p : 2 ^ suc c ≡ 2 * 2 ^ c = pow-succ' 2 c in
+  let half : x / 2 < 2 ^ c = omega (small, p) in
+  let ih = itb-append c (x / 2) y m half in
+  let e1 : (x + 2 ^ suc c * y) % 2 ≡ x % 2 = omega (p) in
+  let e2 : (x + 2 ^ suc c * y) / 2 ≡ x / 2 + 2 ^ c * y = omega (p) in
+  grind (ih, e1, e2)
+
+pub length-itb : (x n : ℕ) → length (IntegerToBits x n) ≡ n
+length-itb x zero = refl
+length-itb x (suc n) = grind (length-itb (x / 2) n)
+
+-- The first byte of IntegerToBits(N, 8 + k) is N mod 256.
+pub bv8-itb : (N k : ℕ) → bits_value 8 0 (IntegerToBits N (8 + k)) ≡ N % 256
+bv8-itb N k = grind
+
+pub drop-itb : (c N m : ℕ) → drop c (IntegerToBits N (c + m)) ≡ IntegerToBits (N / 2 ^ c) m
+drop-itb zero N m = grind
+drop-itb (suc c) N m =
+  let ih = drop-itb c (N / 2) m in
+  let e : N / 2 / 2 ^ c ≡ N / 2 ^ suc c = div-div-eq-div-mul N 2 (2 ^ c) ∙ ap (λ d. N / d) (sym (pow-succ' 2 c)) in
+  grind (ih, e)
+
+pub btb-itb : (n N : ℕ) → BitsToBytes_i n (IntegerToBits N (8 * n)) ≡ IntegerToBytes N n
+btb-itb zero N = refl
+btb-itb (suc n) N =
+  let e : 8 * suc n ≡ 8 + 8 * n = omega in
+  let first = bv8-itb N (8 * n) in
+  let rest = drop-itb 8 N (8 * n) in
+  let ih = btb-itb n (N / 256) in
+  grind (e, first, rest, ih)
+
+-- BitsToBytes(IntegerToBits(N, 8n)) is IntegerToBytes(N, n).
+pub BitsToBytes-itb : (n N : ℕ) → BitsToBytes (IntegerToBits N (8 * n)) ≡ IntegerToBytes N n
+unfolding BitsToBytes
+BitsToBytes-itb n N =
+  let l = length-itb N (8 * n) in
+  let e : (length (IntegerToBits N (8 * n)) + 7) / 8 ≡ n = omega (l) in
+  ap (λ k. BitsToBytes_i k (IntegerToBits N (8 * n))) e ∙ btb-itb n N
+
+-- A unit's bits are the bits of its number, if each coefficient's residue fits in c bits.
+pub unit_bits-num : (c : ℕ) (xs : List ℤ) → ((i : ℕ) (x : ℤ) → get_elem? xs i ≡ Some x → zq x < 2 ^ c)
+  → unit_bits c xs ≡ IntegerToBits (unit_num c xs) (c * length xs)
+unit_bits-num c [] small = grind
+unit_bits-num c (x ∷ xs) small =
+  let here : zq x < 2 ^ c = small 0 x refl in
+  let ih = unit_bits-num c xs (λ i y at. small (suc i) y at) in
+  let a = itb-append c (zq x) (unit_num c xs) (c * length xs) here in
+  let e : c + c * length xs ≡ c * length (x ∷ xs) = grind in
+  grind (ih, a, e)
+
+-- A list of length 8, from its entries.
+pub eight : (xs : List ℤ) (a0 a1 a2 a3 a4 a5 a6 a7 : ℤ) → length xs ≡ 8
+  → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1 → get_elem? xs 2 ≡ Some a2 → get_elem? xs 3 ≡ Some a3
+  → get_elem? xs 4 ≡ Some a4 → get_elem? xs 5 ≡ Some a5 → get_elem? xs 6 ≡ Some a6 → get_elem? xs 7 ≡ Some a7
+  → xs ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ []
+eight ([]) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = grind (e0, e1, e2, e3, e4, e5, e6, e7)
+eight (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 l e0 e1 e2 e3 e4 e5 e6 e7 = absurd (grind (l))
+
+-- Four writes, one to each byte of a four-byte buffer.
+pub set4 : (l : List ℕ) (a b c d : ℕ) → length l ≡ 4 → set (set (set (set l 0 a) 1 b) 2 c) 3 d ≡ a ∷ b ∷ c ∷ d ∷ []
+set4 ([]) a b c d l = absurd (grind (l))
+set4 (o0 ∷ []) a b c d l = absurd (grind (l))
+set4 (o0 ∷ o1 ∷ []) a b c d l = absurd (grind (l))
+set4 (o0 ∷ o1 ∷ o2 ∷ []) a b c d l = absurd (grind (l))
+set4 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ []) a b c d l = refl
+set4 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ rest) a b c d l = absurd (grind (l))
