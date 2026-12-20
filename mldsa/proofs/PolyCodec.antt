@@ -51,7 +51,9 @@ from Rattle.mldsa.crate.needs use
     encoding-verification_key-generate_serialized-loop-i-preserved-goal,
     encoding-verification_key-generate_serialized-returns-clause-twin-goal,
     encoding-verification_key-deserialize-returns-clause-twin-goal,
-    encoding-signature-deserialize-returns-clause-twin-goal
+    encoding-signature-deserialize-returns-clause-twin-goal,
+    encoding-error-deserialize_to_vector-returns-clause-twin2-goal,
+    encoding-error-deserialize_to_vector-returns-clause-twin4-goal
 
 pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
 encoding-t1-serialize-loop-i-preserved known =
@@ -471,3 +473,47 @@ encoding-signature-deserialize-returns-clause-twin known p lp chs g1 =
   ( grind (cpart, sig-decode-c p σ, chs)
   , rw (known.end-out_signer_response, sig-decode-z p g1 σ) (grind (m))
   )
+
+take-at : {A : Type 0} (l : List A) (n k : ℕ) (b : A) → get_elem? (take n l) k ≡ Some b → (k < n) × (get_elem? l k ≡ Some b)
+take-at [] n k b at = absurd (grind (at))
+take-at (x ∷ l) zero k b at = absurd (grind (at))
+take-at (x ∷ l) (suc n) zero b at = (omega, grind (at))
+take-at (x ∷ l) (suc n) (suc k) b at = let r = take-at l n k b at in (omega (r.0), r.1)
+
+pub encoding-error-deserialize_to_vector-returns-clause-twin2 {𝓁} : encoding-error-deserialize_to_vector-returns-clause-twin2-goal {𝓁}
+encoding-error-deserialize_to_vector-returns-clause-twin2 known e =
+  let inv = known.loop-i.invariant in
+  let R = known.loop-i.ring_elements in
+  let ser = known.args.serialized.now in
+  let size = known.args.ring_element_size in
+  let n = length ser / size in
+  let done : n ≤ known.loop-i.i = grind (known.loop-i-test.is, known.len.ensures.value) in
+  let ln : length (take n R) ≡ n = grind (lengths, known.loop-i.ring_elements-keeps_length, known.requires) in
+  let each : (k : ℕ) (b : _) → get_elem? (take n R) k ≡ Some b → poly b ≡ BitUnpack (slice ser (size * k) size) 2 2 =
+    λ k b at.
+      let t = take-at R n k b at in
+      let c = inv.1 k b (omega (t.0, done)) t.1 in
+      let sl : between ser (k * size) (k * size + size) ≡ slice ser (size * k) size =
+        grind (drop-take (k * size) (k * size + size) ser) in
+      c.0 e ∙ ap (λ z. BitUnpack z 2 2) sl in
+  let m = map-indices poly (λ k. BitUnpack (slice ser (size * k) size) 2 2) (take n R) 0 n (grind (ln)) each in
+  rw known.end-ring_elements m
+
+pub encoding-error-deserialize_to_vector-returns-clause-twin4 {𝓁} : encoding-error-deserialize_to_vector-returns-clause-twin4-goal {𝓁}
+encoding-error-deserialize_to_vector-returns-clause-twin4 known e =
+  let inv = known.loop-i.invariant in
+  let R = known.loop-i.ring_elements in
+  let ser = known.args.serialized.now in
+  let size = known.args.ring_element_size in
+  let n = length ser / size in
+  let done : n ≤ known.loop-i.i = grind (known.loop-i-test.is, known.len.ensures.value) in
+  let ln : length (take n R) ≡ n = grind (lengths, known.loop-i.ring_elements-keeps_length, known.requires) in
+  let each : (k : ℕ) (b : _) → get_elem? (take n R) k ≡ Some b → poly b ≡ BitUnpack (slice ser (size * k) size) 4 4 =
+    λ k b at.
+      let t = take-at R n k b at in
+      let c = inv.1 k b (omega (t.0, done)) t.1 in
+      let sl : between ser (k * size) (k * size + size) ≡ slice ser (size * k) size =
+        grind (drop-take (k * size) (k * size + size) ser) in
+      c.1 e ∙ ap (λ z. BitUnpack z 4 4) sl in
+  let m = map-indices poly (λ k. BitUnpack (slice ser (size * k) size) 4 4) (take n R) 0 n (grind (ln)) each in
+  rw known.end-ring_elements m

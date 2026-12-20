@@ -7,6 +7,9 @@
 use crate::{constants::Eta, polynomial::PolynomialRingElement, simd::portable::encoding::error};
 
 ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+ghost { from native.List use take };
+ghost { from Rattle.fips202.specs.Fips202 use of_fn };
 
 #[inline(always)]
 pub(crate) fn serialize(
@@ -74,6 +77,18 @@ pub(crate) fn deserialize_to_vector(
     requires { (ring_element_size ≡ 32 * specs.eta_chunk eta) × (length serialized.now / ring_element_size ≤ length ring_elements.old) }
     requires { specs.polys_bounded 11 ring_elements.old }
     ensures { specs.polys_bounded 11 ring_elements.new }
+    ensures twin2 {
+        eta ≡ types.constants-Eta.Two
+            → map specs.poly (take (length serialized.now / ring_element_size) ring_elements.new)
+              ≡ of_fn (length serialized.now / ring_element_size)
+                  (λ i. fips.BitUnpack (fips.slice serialized.now (ring_element_size * i) ring_element_size) 2 2)
+    }
+    ensures twin4 {
+        eta ≡ types.constants-Eta.Four
+            → map specs.poly (take (length serialized.now / ring_element_size) ring_elements.new)
+              ≡ of_fn (length serialized.now / ring_element_size)
+                  (λ i. fips.BitUnpack (fips.slice serialized.now (ring_element_size * i) ring_element_size) 4 4)
+    }
 {
     // Rattle: libcrux's `cloop!` over `chunks_exact(ring_element_size).enumerate()`, in its index
     // form.

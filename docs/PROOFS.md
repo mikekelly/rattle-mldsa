@@ -173,6 +173,12 @@ verification_key::generate_serialized(ρ, t1, pk)
 verification_key::deserialize(k, size, s, t1)
     ensures twin { (p : fips.ParameterSet) (pk : List ℕ) → fips.k p ≡ rows_in_a → serialized.now ≡ drop 32 pk
                    → map specs.poly t1.new ≡ (fips.pkDecode p pk).1 }
+error::deserialize_to_vector(eta, ring_element_size, serialized, ring_elements)
+    ensures twin2 { eta ≡ types.constants-Eta.Two
+                    → map specs.poly (take (length serialized.now / ring_element_size) ring_elements.new)
+                      ≡ of_fn (length serialized.now / ring_element_size)
+                          (λ i. fips.BitUnpack (fips.slice serialized.now (ring_element_size * i) ring_element_size) 2 2) }
+    ensures twin4 { (the same for Eta.Four, with BitUnpack … 4 4) }
 signature::serialize(commitment_hash, signer_response, hint, …, signature)
     ensures twin { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
                    → fips.γ₁ p ≡ 524288
@@ -193,7 +199,8 @@ signature::set_hint(out_hint, i, j)
     ensures exact { out_hint.new ≡ set out_hint.old i (set (get_or out_hint.old i []) j (pos 1)) }
 ```
 
-w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
+s₁'s and s₂'s decoding as skDecode (Algorithm 25) reads them, of_fn over their polynomials of
+BitUnpack(·, η, η); w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
 pkDecode's t₁ (Algorithm 23) from the bytes after ρ, the whole of sigEncode (Algorithm 26),
 hint section (HintBitPack, Algorithm 20) included, and sigDecode's c̃ and z (Algorithm 27), whether
 the hint then decodes or not. The decoder's result is `Ok` exactly when the twin's HintBitUnpack
@@ -245,6 +252,7 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | a polynomial's t1 encoding taking the units in reverse; the commitment's always unit 0 | both refused |
 | t0's polynomial decoder reading the chunks in reverse | the loop's invariant refused |
 | pkEncode always encoding t1[0] | refused |
+| s₁'s and s₂'s decoder writing every polynomial into ring_elements[0] | the loop's invariant refused |
 | sigDecode reading every z[i] from the first 640 bytes | the loop's invariant refused |
 | sigEncode writing `(j / 2) as u8` for a hint's position j | refused |
 | sigDecode accepting equal consecutive hint indices (`<` for `<=`) | refuted at y[j − 1] = y[j] = 0 |

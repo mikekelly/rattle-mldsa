@@ -477,7 +477,10 @@ encoding-error-deserialize = record {
 
 abbrev pub encoding-error-deserialize_to_vector {𝓁} : encoding-error-deserialize_to_vector-given {𝓁, _}
 encoding-error-deserialize_to_vector = record {
-  loop-i = λ now. polys_bounded 11 now.ring_elements.old;
+  loop-i = λ now. polys_bounded 11 now.ring_elements.old
+    × ((k : ℕ) (b : _) → k < now.i → get_elem? now.ring_elements.old k ≡ Some b
+        → (now.eta ≡ Eta.Two → poly b ≡ BitUnpack (between now.serialized.now (k * now.ring_element_size) (k * now.ring_element_size + now.ring_element_size)) 2 2)
+        × (now.eta ≡ Eta.Four → poly b ≡ BitUnpack (between now.serialized.now (k * now.ring_element_size) (k * now.ring_element_size + now.ring_element_size)) 4 4));
 }
 
 abbrev pub encoding-gamma1-deserialize {𝓁} : encoding-gamma1-deserialize-given {𝓁, _}
