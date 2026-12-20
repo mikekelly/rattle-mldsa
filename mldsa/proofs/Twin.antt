@@ -1,0 +1,62 @@
+-- Lemmas that relate the code's integers to the FIPS 204 twin's elements of ℤ_q.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from RattleIntegers.Integer use negsuc, floor_div, neg_ℤ, modulo
+from RattleIntegers.Proofs.Integer use integers
+from RattleLanguage.Operators use bitwise
+from RattleLanguage.Syntax use i32
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.mldsa.crate.proofs.Lemmas use and15, and-sign-ones
+from Rattle.mldsa.specs use zq, within, in_range, decomposed
+from Rattle.fips204.specs.Fips204 use Decompose, UseHint, is_positive, γ₂, ML_DSA_44, ML_DSA_65, ML_DSA_87
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+
+-- ML-DSA-65 and ML-DSA-87 have the same γ₂, (q − 1)/32 = 261,888, the code's; Decompose and
+-- UseHint depend on the parameter set only through it.
+pub decompose-γ : (p : FipsParameterSet) → γ₂ p ≡ 261888 → (n : ℕ) → Decompose p n ≡ Decompose ML_DSA_65 n
+decompose-γ ML_DSA_44 g n = absurd (grind (g))
+decompose-γ ML_DSA_65 g n = refl
+decompose-γ ML_DSA_87 g n = refl
+
+pub usehint-γ : (p : FipsParameterSet) → γ₂ p ≡ 261888 → (h n : ℕ) → UseHint p h n ≡ UseHint ML_DSA_65 h n
+usehint-γ ML_DSA_44 g h n = absurd (grind (g))
+usehint-γ ML_DSA_65 g h n = refl
+usehint-γ ML_DSA_87 g h n = refl
+
+-- Decompose(n) for γ₂ = 261,888, given res = ⌊(n + 261887) / 523776⌋, which is what the code
+-- computes (decompose-approx): below 16, it is r₁, and r₀ is n − res · 2γ₂.
+pub decompose-low : (n : ℕ) (res : ℤ) → n < 8380417 → pos 0 ≤ℤ res → res <ℤ pos 16
+  → res *ℤ pos 523776 ≤ℤ pos n +ℤ pos 261887 → pos n +ℤ pos 261887 <ℤ res *ℤ pos 523776 +ℤ pos 523776
+  → (res ≡ pos (Decompose ML_DSA_65 n).0) × (zq (pos n -ℤ res *ℤ pos 523776) ≡ (Decompose ML_DSA_65 n).1)
+decompose-low n (pos j) small _ below lo hi =
+  let cases : (n % 523776 ≤ 261888) ⊎ (261888 < n % 523776) = omega in
+  elim cases [
+    inl le ↦ grind (le, small, below, lo, hi, integers)
+  | inr gt ↦ grind (gt, small, below, lo, hi, integers)
+  ]
+decompose-low n (negsuc j) _ low _ _ _ = absurd (grind (low))
+
+-- At 16 (n ≥ 15.5 · 2γ₂), Decompose's corner case: r₁ = 0, and r₀ = n − q.
+pub decompose-top : (n : ℕ) → n < 8380417 → 16 * 523776 ≤ n + 261887
+  → (pos 0 ≡ pos (Decompose ML_DSA_65 n).0) × (zq (pos n -ℤ pos 8380417) ≡ (Decompose ML_DSA_65 n).1)
+decompose-top n small high =
+  let cases : (n ≡ 8380416) ⊎ (n < 8380416) = omega in
+  elim cases [
+    inl top ↦ grind (top, integers)
+  | inr below ↦ grind (below, small, high, integers)
+  ]
+
+-- `x & 15` for −1 ≤ x ≤ 16 is x mod 16.
+pub and15-mod : (x : ℤ) → neg_ℤ (pos 1) ≤ℤ x → x ≤ℤ pos 16 → bitwise bit_and i32 x (pos 15) ≡ pos (modulo x 16)
+and15-mod (pos n) low high =
+  elim (and15 (pos n) (grind) high) [
+    inl small ↦ grind (small.0, small.1)
+  | inr top ↦ grind (top.0, top.1)
+  ]
+and15-mod (negsuc zero) low high = and-sign-ones (pos 15) (grind)
+and15-mod (negsuc (suc k)) low high = absurd (grind (low))

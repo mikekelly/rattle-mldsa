@@ -13,6 +13,7 @@ pub mod Matrix
 pub mod Codec
 pub mod Generic
 pub mod Sampling
+pub mod Twin
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed

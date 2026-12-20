@@ -29,7 +29,15 @@ from Rattle.mldsa.crate.needs use
     simd-portable-arithmetic-compute_hint-returns-clause-count-goal,
     simd-portable-arithmetic-power2round-returns-goal,
     simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1-goal,
-    simd-portable-arithmetic-decompose-returns-goal
+    simd-portable-arithmetic-decompose-returns-goal,
+    simd-portable-arithmetic-shift_left_then_reduce-returns-clause-residue-goal,
+    simd-portable-arithmetic-decompose_element-returns-clause-twin-goal,
+    simd-portable-arithmetic-use_one_hint-returns-clause-twin-goal,
+    simd-portable-arithmetic-use_hint-returns-clause-twin-goal
+from Rattle.mldsa.crate.proofs.Twin use decompose-γ, usehint-γ, decompose-low, decompose-top, and15-mod
+from Rattle.mldsa.crate.proofs.Lemmas use same-at
+from Rattle.mldsa.specs use zq
+from Rattle.fips204.specs.Fips204 use ML_DSA_65
 
 pub simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns {𝓁} : simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-goal {𝓁}
 simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns known =
@@ -93,7 +101,7 @@ pub simd-portable-arithmetic-montgomery_multiply-returns {𝓁} : simd-portable-
 simd-portable-arithmetic-montgomery_multiply-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.lhs.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-lhs (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2)
+  rw known.end-lhs (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2.0)
 
 pub simd-portable-arithmetic-barrett_reduce_simd_unit-returns {𝓁} : simd-portable-arithmetic-barrett_reduce_simd_unit-returns-goal {𝓁}
 simd-portable-arithmetic-barrett_reduce_simd_unit-returns known =
@@ -105,7 +113,7 @@ pub simd-portable-arithmetic-use_hint-returns {𝓁} : simd-portable-arithmetic-
 simd-portable-arithmetic-use_hint-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.hint.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-hint (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2)
+  rw known.end-hint (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2.0)
 
 pub simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires {𝓁} : simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires-goal {𝓁}
 simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires known =
@@ -159,3 +167,70 @@ simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1 known t1r k b 
   let e = changed_below-new _ _ _ _ known.barrett_reduce_simd_unit.ensures.each (omega (inv.1.0, inv.0)) k b at_b in
   let s = changed_below-new _ _ _ _ inv.1 long k e.0 e.1 in
   rw (e.2, s.2) (barrett-t1 s.0 (t1r k s.0 s.1))
+
+-- ---- Against the FIPS 204 twin
+
+pub simd-portable-arithmetic-shift_left_then_reduce-returns-clause-residue {𝓁} : simd-portable-arithmetic-shift_left_then_reduce-returns-clause-residue-goal {𝓁}
+simd-portable-arithmetic-shift_left_then_reduce-returns-clause-residue known k a b at_a at_b =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let s = changed_below-old _ _ _ _ inv.1 long k a at_a in
+  let r = known.barrett_reduce_simd_unit.ensures.residue k s.0 b s.1 at_b in
+  grind (r, s.2)
+
+pub simd-portable-arithmetic-decompose_element-returns-clause-twin {𝓁} : simd-portable-arithmetic-decompose_element-returns-clause-twin-goal {𝓁}
+simd-portable-arithmetic-decompose_element-returns-clause-twin known p g =
+  let a : known.alpha.result ≡ pos 523776 = grind (known.alpha.is, known.requires.0) in
+  let rlow : pos 0 ≤ℤ known.r.result = grind (known.r.is, known.requires.1) in
+  let rhigh : known.r.result <ℤ pos 8380417 = grind (known.r.is, known.requires.1) in
+  let n_is : known.r.result ≡ pos (zq known.args.r) = grind (known.r.is, known.requires.1) in
+  let n_lt : zq known.args.r < 8380417 = grind (n_is, rhigh) in
+  let approx = decompose-approx-int known.r.result rlow rhigh in
+  let res_is : known.result.result ≡ floor_div (floor_div (known.r.result +ℤ pos 127) 128 *ℤ pos 1025 +ℤ pos 2097152) 4194304 =
+    grind only (known.result.is, known.ceil_of_r_by_128.is) in
+  let res_lo : pos 0 ≤ℤ known.result.result = grind only (signed, res_is, approx.0, approx.1, rlow, rhigh) in
+  let res_hi : known.result.result ≤ℤ pos 16 = grind only (signed, res_is, approx.0, approx.1, rlow, rhigh) in
+  let lo : known.result.result *ℤ pos 523776 ≤ℤ pos (zq known.args.r) +ℤ pos 261887 = grind (res_is, approx.0, n_is) in
+  let hi : pos (zq known.args.r) +ℤ pos 261887 <ℤ known.result.result *ℤ pos 523776 +ℤ pos 523776 = grind (res_is, approx.1, n_is) in
+  let same = decompose-γ p g (zq known.args.r) in
+  elim (and15 known.result.result res_lo res_hi) [
+    inl low ↦
+      let r1_is : known.result_0.result ≡ known.result.result = known.result_0.is ∙ low.1 in
+      let r0_is : known.r0.result ≡ known.r.result -ℤ known.result.result *ℤ pos 523776 = grind only (known.r0.is, r1_is, a) in
+      let r02 : known.r0-2.result ≡ known.r0.result =
+        grind only (signed, known.r0-2.is, r0_is, res_is, approx.0, approx.1, low.0, res_lo) in
+      let d = decompose-low (zq known.args.r) known.result.result n_lt res_lo low.0 lo hi in
+      (grind (r1_is, d.0, same), grind (r02, r0_is, n_is, d.1, same))
+  | inr top ↦
+      let r1_is : known.result_0.result ≡ pos 0 = known.result_0.is ∙ top.1 in
+      let r0_is : known.r0.result ≡ known.r.result = grind only (signed, known.r0.is, r1_is, a) in
+      let r02 : known.r0-2.result ≡ known.r.result -ℤ pos 8380417 =
+        grind only (signed, known.r0-2.is, r0_is, res_is, approx.0, approx.1, top.0, rhigh) in
+      let d = decompose-top (zq known.args.r) n_lt (grind (lo, top.0)) in
+      (grind (r1_is, d.0, same), grind (r02, n_is, d.1, same))
+  ]
+
+pub simd-portable-arithmetic-use_one_hint-returns-clause-twin {𝓁} : simd-portable-arithmetic-use_one_hint-returns-clause-twin-goal {𝓁}
+simd-portable-arithmetic-use_one_hint-returns-clause-twin known p h g hh =
+  let d = known.decompose_element-r0.ensures.twin p g in
+  let v = known.decompose_element-r0.ensures.value in
+  let u = usehint-γ p g h (zq known.args.r) in
+  let dd = decompose-γ p g (zq known.args.r) in
+  let h1 : h ≡ 1 = grind (hh, known.requires.2, known.if-hint-eq0.is) in
+  elim known.if-r0-gt0.branch [
+    inl way ↦
+      let m = and15-mod (known.decompose_element-r0.result.1 +ℤ known.args.hint) (grind (v, hh, h1)) (grind (v, hh, h1)) in
+      grind (way.value-is, way.if-r0-gt0.is, m, d, v, u, dd, h1, hh)
+  | inr way ↦
+      let m = and15-mod (known.decompose_element-r0.result.1 -ℤ known.args.hint) (grind (v, hh, h1)) (grind (v, hh, h1)) in
+      grind (way.value-is, way.if-r0-gt0.is, m, d, v, u, dd, h1, hh)
+  ]
+
+pub simd-portable-arithmetic-use_hint-returns-clause-twin {𝓁} : simd-portable-arithmetic-use_hint-returns-clause-twin-goal {𝓁}
+simd-portable-arithmetic-use_hint-returns-clause-twin known p g i r h w at_r at_h at_w =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.hint.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c = changed_below-old _ _ _ _ inv.1 long i (pos h) at_h in
+  let w_is : w ≡ c.0 = grind (known.end-hint, at_w, c.1) in
+  let e = c.2.1 p h r g refl at_r in
+  w_is ∙ e

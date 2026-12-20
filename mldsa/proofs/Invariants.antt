@@ -50,6 +50,9 @@ from Rattle.mldsa.specs use
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
     add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value
 from Rattle.core.specs.Sequences.Slice use between
+from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
 -- ---- simd/portable/arithmetic.rt: each loop changes the entries before i
 
@@ -70,28 +73,32 @@ simd-portable-arithmetic-subtract = record {
 abbrev pub simd-portable-arithmetic-montgomery_multiply_by_constant {𝓁} : simd-portable-arithmetic-montgomery_multiply_by_constant-given {𝓁, _}
 simd-portable-arithmetic-montgomery_multiply_by_constant = record {
   loop-i = λ now. (length now.simd_unit.old.values ≡ 8)
-    × changed_below (λ k a b. mont_of (a *ℤ now.c) b × within 8380416 b)
+    × changed_below (λ k a b. mont_of (a *ℤ now.c) b × within 8380416 b × (zq b ≡ mont_mul_q a now.c))
         now.args.simd_unit.old.values now.simd_unit.old.values now.i;
 }
 
 abbrev pub simd-portable-arithmetic-montgomery_multiply {𝓁} : simd-portable-arithmetic-montgomery_multiply-given {𝓁, _}
 simd-portable-arithmetic-montgomery_multiply = record {
   loop-i = λ now. (length now.lhs.old.values ≡ 8)
-    × changed_below (λ k a b. within 8380416 b) now.args.lhs.old.values now.lhs.old.values now.i;
+    × changed_below (λ k a c. within 8380416 c × ((b : ℤ) → get_elem? now.rhs.now.values k ≡ Some b → zq c ≡ mont_mul_q a b))
+        now.args.lhs.old.values now.lhs.old.values now.i;
 }
 
 abbrev pub simd-portable-arithmetic-power2round {𝓁} : simd-portable-arithmetic-power2round-given {𝓁, _}
 simd-portable-arithmetic-power2round = record {
   loop-i = λ now. (length now.t0.old.values ≡ 8) × (length now.t1.old.values ≡ 8)
     × changed_below (λ k a b. in_range (neg_ℤ (pos 4095)) (pos 4096) b) now.args.t0.old.values now.t0.old.values now.i
-    × changed_below (λ k a b. in_range (pos 0) (pos 1023) b) now.args.t1.old.values now.t1.old.values now.i;
+    × changed_below (λ k a b. in_range (pos 0) (pos 1023) b) now.args.t1.old.values now.t1.old.values now.i
+    × ((k : ℕ) (t a b : ℤ) → k < now.i → get_elem? now.args.t0.old.values k ≡ Some t → get_elem? now.t0.old.values k ≡ Some a
+        → get_elem? now.t1.old.values k ≡ Some b → power2rounded t a b);
 }
 
 abbrev pub simd-portable-arithmetic-infinity_norm_exceeds {𝓁} : simd-portable-arithmetic-infinity_norm_exceeds-given {𝓁, _}
 simd-portable-arithmetic-infinity_norm_exceeds = record {
   loop-i = λ now. (now.result ≤ 1)
     × (now.result ≡ 0 → (k : ℕ) (v : ℤ) → k < now.i → get_elem? now.simd_unit.now.values k ≡ Some v
-        → in_range (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) v);
+        → in_range (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) v)
+    × (ranged_upto (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) now.simd_unit.now.values now.i → now.result ≡ 0);
 }
 
 abbrev pub simd-portable-arithmetic-barrett_reduce_simd_unit {𝓁} : simd-portable-arithmetic-barrett_reduce_simd_unit-given {𝓁, _}
@@ -117,13 +124,18 @@ abbrev pub simd-portable-arithmetic-decompose {𝓁} : simd-portable-arithmetic-
 simd-portable-arithmetic-decompose = record {
   loop-i = λ now. (length now.low.old.values ≡ 8) × (length now.high.old.values ≡ 8)
     × changed_below (λ k a b. within 261888 b) now.args.low.old.values now.low.old.values now.i
-    × changed_below (λ k a b. in_range (pos 0) (pos 15) b) now.args.high.old.values now.high.old.values now.i;
+    × changed_below (λ k a b. in_range (pos 0) (pos 15) b) now.args.high.old.values now.high.old.values now.i
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888 → (k : ℕ) (r a b : ℤ) → k < now.i → get_elem? now.simd_unit.now.values k ≡ Some r
+        → get_elem? now.low.old.values k ≡ Some a → get_elem? now.high.old.values k ≡ Some b → decomposed p r a b);
 }
 
 abbrev pub simd-portable-arithmetic-use_hint {𝓁} : simd-portable-arithmetic-use_hint-given {𝓁, _}
 simd-portable-arithmetic-use_hint = record {
   loop-i = λ now. (length now.hint.old.values ≡ 8)
-    × changed_below (λ k a b. in_range (pos 0) (pos 15) b) now.args.hint.old.values now.hint.old.values now.i;
+    × changed_below (λ k a b. in_range (pos 0) (pos 15) b
+        × ((p : FipsParameterSet) (h : ℕ) (r : ℤ) → γ₂ p ≡ 261888 → a ≡ pos h → get_elem? now.simd_unit.now.values k ≡ Some r
+            → b ≡ pos (UseHint p h (zq r))))
+        now.args.hint.old.values now.hint.old.values now.i;
 }
 
 -- ---- simd/portable/ntt.rt

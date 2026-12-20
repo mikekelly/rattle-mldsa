@@ -9,6 +9,9 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from RattleIntegers.Integer use neg_ℤ, negsuc, floor_div
 from native.List use get_elem?
+from RattleIntegers.Integer use modulo
+from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
     polynomial-PolynomialRingElement as PolynomialRingElement, ml_dsa_generic-ParameterSet as ParameterSet
@@ -26,6 +29,32 @@ in_range lo hi v = lo ≤ℤ v × v ≤ℤ hi
 -- v fits an i32.
 abbrev pub fits32 : ℤ → Type 0
 fits32 v = negsuc 2147483647 ≤ℤ v × v ≤ℤ pos 2147483647
+
+-- ---- The twin's view of a coefficient (fips204/specs/Fips204.antt)
+
+-- The element of ℤ_q that an integer coefficient stands for, as the twin holds it: its residue
+-- mod q, in [0, q). The twin holds an integer that FIPS 204 casts into ℤ_q, such as r₀, as this
+-- residue too (its Conventions), so -1 is q - 1.
+abbrev pub zq : ℤ → ℕ
+zq v = modulo v 8380417
+
+-- 2^-32 in ℤ_q: 2^32 · 8265825 = 4236238847 · q + 1. Montgomery reduction divides by 2^32,
+-- which in ℤ_q is multiplication by MONT_R_INV.
+abbrev pub MONT_R_INV : ℕ
+MONT_R_INV = 8265825
+
+-- a · b · 2^-32 in ℤ_q: what a Montgomery product of a and b stands for.
+abbrev pub mont_mul_q : ℤ → ℤ → ℕ
+mont_mul_q a b = mul_q (zq (a *ℤ b)) MONT_R_INV
+
+-- t0 and t1 are Power2Round(t) = (r₁, r₀) (FIPS 204, Algorithm 35): t1 is r₁, and t0 is the
+-- integer r₀, which the twin holds as its residue.
+abbrev pub power2rounded : ℤ → ℤ → ℤ → Type 0
+power2rounded t t0 t1 = (t1 ≡ pos (Power2Round (zq t)).0) × (zq t0 ≡ (Power2Round (zq t)).1)
+
+-- r0 and r1 are Decompose(r) = (r₁, r₀) (Algorithm 36) for the parameter set p.
+abbrev pub decomposed : FipsParameterSet → ℤ → ℤ → ℤ → Type 0
+decomposed p r r0 r1 = (r1 ≡ pos (Decompose p (zq r)).0) × (zq r0 ≡ (Decompose p (zq r)).1)
 
 -- ---- Lists of coefficients: a unit's values
 

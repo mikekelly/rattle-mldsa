@@ -14,6 +14,7 @@ use crate::{
 
 ghost { from native.List use get_elem? };
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 pub(crate) const MONTGOMERY_SHIFT: u8 = 32;
 
@@ -21,6 +22,10 @@ pub(crate) const MONTGOMERY_SHIFT: u8 = 32;
 pub fn add(lhs: &mut Coefficients, rhs: &Coefficients)
     requires { specs.add_pre lhs.old.values rhs.now.values }
     ensures { specs.add_post lhs.old.values rhs.now.values lhs.new.values }
+    ensures residue {
+        (i : ℕ) (a b c : ℤ) → get_elem? lhs.old.values i ≡ Some a → get_elem? rhs.now.values i ≡ Some b
+            → get_elem? lhs.new.values i ≡ Some c → specs.zq c ≡ fips.add_q (specs.zq a) (specs.zq b)
+    }
 {
     for i in 0..lhs.values.len() {
         lhs.values[i] += rhs.values[i];
@@ -31,6 +36,10 @@ pub fn add(lhs: &mut Coefficients, rhs: &Coefficients)
 pub fn subtract(lhs: &mut Coefficients, rhs: &Coefficients)
     requires { specs.sub_pre lhs.old.values rhs.now.values }
     ensures { specs.sub_post lhs.old.values rhs.now.values lhs.new.values }
+    ensures residue {
+        (i : ℕ) (a b c : ℤ) → get_elem? lhs.old.values i ≡ Some a → get_elem? rhs.now.values i ≡ Some b
+            → get_elem? lhs.new.values i ≡ Some c → specs.zq c ≡ fips.sub_q (specs.zq a) (specs.zq b)
+    }
 {
     for i in 0..lhs.values.len() {
         lhs.values[i] -= rhs.values[i];
@@ -51,6 +60,7 @@ pub(crate) fn get_n_least_significant_bits(n: u8, value: u64) -> u64
 pub(crate) fn montgomery_reduce_element(value: i64) -> FieldElementTimesMontgomeryR
     requires { specs.within (8380416 * 2 ^ 32) value }
     ensures { specs.mont_of value result }
+    ensures residue { specs.zq result ≡ fips.mul_q (specs.zq value) specs.MONT_R_INV }
 {
     // Rattle: `value as u64` is `value.cast_unsigned()`, and `… as i32` of the low 32 bits is
     // `(… as u32).cast_signed()`; see docs/PORTING.md.
@@ -77,6 +87,7 @@ pub(crate) fn montgomery_multiply_fe_by_fer(
 ) -> FieldElement
     requires { specs.within 4190208 fer }
     ensures { specs.within 8380416 result }
+    ensures residue { specs.zq result ≡ fips.mul_q (specs.zq (fe *ℤ fer)) specs.MONT_R_INV }
 {
     montgomery_reduce_element((fe as i64) * (fer as i64))
 }
@@ -87,6 +98,10 @@ pub(crate) fn montgomery_multiply_by_constant(simd_unit: &mut Coefficients, c: i
     ensures { specs.bounded 8380416 simd_unit.new.values }
     ensures each { (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b → specs.mont_of (a *ℤ c) b }
     ensures len { length simd_unit.new.values ≡ length simd_unit.old.values }
+    ensures residue {
+        (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b
+            → specs.zq b ≡ fips.mul_q (specs.zq (a *ℤ c)) specs.MONT_R_INV
+    }
 {
     for i in 0..simd_unit.values.len() {
         simd_unit.values[i] = montgomery_reduce_element((simd_unit.values[i] as i64) * (c as i64))
@@ -97,6 +112,10 @@ pub(crate) fn montgomery_multiply_by_constant(simd_unit: &mut Coefficients, c: i
 pub(crate) fn montgomery_multiply(lhs: &mut Coefficients, rhs: &Coefficients)
     requires { specs.products_within (8380416 * 2 ^ 31) lhs.old.values rhs.now.values }
     ensures { specs.bounded 8380416 lhs.new.values }
+    ensures residue {
+        (i : ℕ) (a b c : ℤ) → get_elem? lhs.old.values i ≡ Some a → get_elem? rhs.now.values i ≡ Some b
+            → get_elem? lhs.new.values i ≡ Some c → specs.zq c ≡ fips.mul_q (specs.zq (a *ℤ b)) specs.MONT_R_INV
+    }
 {
     for i in 0..lhs.values.len() {
         lhs.values[i] = montgomery_reduce_element((lhs.values[i] as i64) * (rhs.values[i] as i64))
@@ -115,6 +134,7 @@ pub(crate) fn montgomery_multiply(lhs: &mut Coefficients, rhs: &Coefficients)
 fn power2round_element(t: i32) -> (i32, i32)
     requires { specs.within 8380416 t }
     ensures { specs.in_range (neg_ℤ (pos 4095)) (pos 4096) result.0 × specs.in_range (pos 0) (pos 1023) result.1 }
+    ensures twin { specs.power2rounded t result.0 result.1 }
 {
     // Convert the signed representative to the standard unsigned one.
     let t = t + ((t >> 31) & FIELD_MODULUS);
@@ -135,6 +155,10 @@ fn power2round_element(t: i32) -> (i32, i32)
 pub(crate) fn power2round(t0: &mut Coefficients, t1: &mut Coefficients)
     requires { specs.bounded 8380416 t0.old.values }
     ensures { specs.ranged (neg_ℤ (pos 4095)) (pos 4096) t0.new.values × specs.ranged (pos 0) (pos 1023) t1.new.values }
+    ensures twin {
+        (i : ℕ) (t a b : ℤ) → get_elem? t0.old.values i ≡ Some t → get_elem? t0.new.values i ≡ Some a
+            → get_elem? t1.new.values i ≡ Some b → specs.power2rounded t a b
+    }
 {
     for i in 0..t0.values.len() {
         // Rattle: libcrux assigns the pair to both places at once.
@@ -150,6 +174,7 @@ pub(crate) fn power2round(t0: &mut Coefficients, t1: &mut Coefficients)
 pub(crate) fn infinity_norm_exceeds(simd_unit: &Coefficients, bound: i32) -> bool
     requires { (pos 0 <ℤ bound) × specs.bounded 8380416 simd_unit.now.values }
     ensures { result ≡ false → specs.ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) simd_unit.now.values }
+    ensures exact { specs.ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) simd_unit.now.values → result ≡ false }
 {
     // The result is accumulated in an integer rather than a `bool`,
     // since C extraction turns a `bool` `|` into a short-circuiting
@@ -200,6 +225,7 @@ fn barrett_reduce_element(fe: FieldElement) -> FieldElement
     requires { specs.within 2143289343 fe }
     ensures { specs.within 8380416 result }
     ensures exact { result ≡ specs.barrett fe }
+    ensures residue { specs.zq result ≡ specs.zq fe }
 {
     let quotient = (fe + (1 << 22)) >> 23;
     let result = fe - (quotient * FIELD_MODULUS);
@@ -212,6 +238,10 @@ pub(crate) fn barrett_reduce_simd_unit(simd_unit: &mut Coefficients)
     requires { specs.bounded 2143289343 simd_unit.old.values }
     ensures { specs.bounded 8380416 simd_unit.new.values }
     ensures each { specs.changed_below (λ k a b. b ≡ specs.barrett a) simd_unit.old.values simd_unit.new.values 8 }
+    ensures residue {
+        (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b
+            → specs.zq b ≡ specs.zq a
+    }
 {
     for i in 0..simd_unit.values.len() {
         simd_unit.values[i] = barrett_reduce_element(simd_unit.values[i]);
@@ -225,6 +255,10 @@ pub(crate) fn shift_left_then_reduce(simd_unit: &mut Coefficients)
     requires { specs.ranged (pos 0) (pos 261631) simd_unit.old.values }
     ensures { specs.bounded 8380416 simd_unit.new.values }
     ensures t1 { specs.ranged (pos 0) (pos 1023) simd_unit.old.values → specs.bounded 4190208 simd_unit.new.values }
+    ensures residue {
+        (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b
+            → specs.zq b ≡ fips.mul_q (specs.zq a) (2 ^ fips.d)
+    }
 {
     for i in 0..simd_unit.values.len() {
         simd_unit.values[i] = simd_unit.values[i] << BITS_IN_LOWER_PART_OF_T;
@@ -288,6 +322,7 @@ pub(crate) fn compute_hint(
 fn decompose_element(gamma2: Gamma2, r: i32) -> (i32, i32)
     requires { (gamma2 ≡ pos 261888) × specs.within 8380416 r }
     ensures { specs.within 261888 result.0 × specs.in_range (pos 0) (pos 15) result.1 }
+    ensures twin { (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → specs.decomposed p r result.0 result.1 }
 {
     // Convert the signed representative to the standard unsigned one.
     let r = r + ((r >> 31) & FIELD_MODULUS);
@@ -322,6 +357,7 @@ fn decompose_element(gamma2: Gamma2, r: i32) -> (i32, i32)
 pub(crate) fn use_one_hint(gamma2: Gamma2, r: i32, hint: i32) -> i32
     requires { (gamma2 ≡ pos 261888) × specs.within 8380416 r × specs.in_range (pos 0) (pos 1) hint }
     ensures { specs.in_range (pos 0) (pos 15) result }
+    ensures twin { (p : fips.ParameterSet) (h : ℕ) → fips.γ₂ p ≡ 261888 → hint ≡ pos h → result ≡ pos (fips.UseHint p h (specs.zq r)) }
 {
     let (r0, r1) = decompose_element(gamma2, r);
     if hint == 0 {
@@ -345,6 +381,10 @@ pub fn decompose(
 )
     requires { (gamma2 ≡ pos 261888) × specs.bounded 8380416 simd_unit.now.values }
     ensures { specs.bounded 261888 low.new.values × specs.ranged (pos 0) (pos 15) high.new.values }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → (i : ℕ) (r a b : ℤ) → get_elem? simd_unit.now.values i ≡ Some r
+            → get_elem? low.new.values i ≡ Some a → get_elem? high.new.values i ≡ Some b → specs.decomposed p r a b
+    }
 {
     for i in 0..low.values.len() {
         // Rattle: libcrux assigns the pair to both places at once.
@@ -359,6 +399,10 @@ pub fn use_hint(gamma2: Gamma2, simd_unit: &Coefficients, hint: &mut Coefficient
     requires { (gamma2 ≡ pos 261888) × specs.bounded 8380416 simd_unit.now.values }
     requires { specs.ranged (pos 0) (pos 1) hint.old.values }
     ensures { specs.ranged (pos 0) (pos 15) hint.new.values }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → (i : ℕ) (r : ℤ) (h : ℕ) (w : ℤ) → get_elem? simd_unit.now.values i ≡ Some r
+            → get_elem? hint.old.values i ≡ Some (pos h) → get_elem? hint.new.values i ≡ Some w → w ≡ pos (fips.UseHint p h (specs.zq r))
+    }
 {
     for i in 0..hint.values.len() {
         hint.values[i] = use_one_hint(gamma2, simd_unit.values[i], hint.values[i]);
