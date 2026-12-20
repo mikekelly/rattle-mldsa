@@ -1,0 +1,227 @@
+# Functional proofs: the kernels against the FIPS 204 twin
+
+`mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
+and every function except the three rejection samplers and their callers is proved total. On top
+of that, the arithmetic, rounding and hint, norm-check and encoding kernels have functional
+contracts that cite the FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
+as `fips`), as rattle-mlkem's kernels cite the FIPS 203 twin. Each is proved for every input that
+its `requires` admits, and the build checks every proof; nothing here is `proved = False`,
+`unproved` or an axiom, and no step limit is raised. The proofs are in `mldsa/proofs/`, and the
+`specs.X` names in `mldsa/specs/Lib.antt`.
+
+## How the code's values are read as the twin's
+
+The code holds a coefficient as an `i32`, which a contract sees as an integer (ℤ), sometimes
+negative (r₀, t₀, z, s₁, s₂ are centred). The twin holds an element of ℤ_q as a natural number
+read mod q, and an integer that FIPS 204 casts into ℤ_q as its residue (−1 is q − 1; the twin's
+Conventions and [SPEC-REVIEW.md](SPEC-REVIEW.md), departure 2). The contracts join the two with:
+
+| Definition (`specs.`) | Meaning |
+|---|---|
+| `zq v` | The residue of the integer v mod q, in [0, q): `modulo v 8380417`. |
+| `MONT_R_INV` | 8,265,825 = 2⁻³² in ℤ_q: 2³² · 8265825 = 4236238847 · q + 1. Montgomery reduction divides by R = 2³², which in ℤ_q is multiplication by it. |
+| `power2rounded t t0 t1` | t1 is r₁ of the twin's Power2Round(`zq t`), and `zq t0` is its r₀ (t0's range, already ensured, then fixes t0). |
+| `decomposed p r r0 r1` | The same for Decompose(`zq r`) with parameter set p. |
+| `norm_below b xs` | Every coefficient's residue w has \|w mod± q\| < b, by the twin's `abs_q`: ‖·‖∞ < b. |
+| `unit_bits c xs`, `unit_bitpack c b xs` | A SIMD unit's eight coefficients as SimpleBitPack (Algorithm 16) or BitPack (Algorithm 17) lay them out: IntegerToBits(w_i, c) one after another, with w_i the residue, or b − w_i in ℤ_q (the twin's `sub_q b`). Both are `unit_bits_of f c xs` for the value f written. |
+| `poly p` | A polynomial as the twin holds it: `map zq` of its 256 coefficients, in order (`flatten` of its 32 units). |
+
+A SIMD unit is 8 coefficients, a polynomial 32 units. Contracts on a unit cite the twin's
+algorithms restricted to those 8 coefficients (its bit string, or the first 8 values that the
+twin's `BitUnpack_i` reads); contracts on a polynomial cite the twin's functions themselves.
+
+## What is proved
+
+### Modular arithmetic (`src/simd/portable/arithmetic.rt`)
+
+| Function | Contract (added to the bounds it already ensured) | In FIPS 204 terms |
+|---|---|---|
+| `montgomery_reduce_element(value)` | `ensures residue { specs.zq result ≡ fips.mul_q (specs.zq value) specs.MONT_R_INV }` | value · 2⁻³² in ℤ_q |
+| `montgomery_multiply_fe_by_fer(fe, fer)` | `ensures residue { specs.zq result ≡ fips.mul_q (specs.zq (fe *ℤ fer)) specs.MONT_R_INV }` | fe · fer · 2⁻³² |
+| `montgomery_multiply_by_constant(u, c)`, `montgomery_multiply(lhs, rhs)` | for each coefficient a (and b) and its new value: `specs.zq b ≡ fips.mul_q (specs.zq (a *ℤ c)) specs.MONT_R_INV` | coefficientwise a · c · 2⁻³² |
+| `barrett_reduce_element(fe)`, `barrett_reduce_simd_unit` | `ensures residue { specs.zq result ≡ specs.zq fe }` (and per coefficient) | the same element of ℤ_q (its exact value was already stated) |
+| `add`, `subtract` | per coefficient: `specs.zq c ≡ fips.add_q (specs.zq a) (specs.zq b)` (`sub_q`) | a + b, a − b in ℤ_q (the integer sums were already exact) |
+| `shift_left_then_reduce` | per coefficient: `specs.zq b ≡ fips.mul_q (specs.zq a) (2 ^ fips.d)` | t₁ · 2^d in ℤ_q |
+
+The Montgomery contracts state the residue of the integer product, `zq (a *ℤ b)`, rather than the
+product of residues; the two are equal mod q, but that general lemma (with signs) is not proved
+here. The results keep the bounds that the contracts already gave, so they need not be reduced:
+a residue clause says which element of ℤ_q a result stands for.
+
+How: the default tactic proves `montgomery_reduce_element`'s residue from its body (that
+value − k · q is divisible by 2³², with k ≡ value · q⁻¹ mod 2³², is linear arithmetic with
+division by constants), and Barrett's, add's and subtract's; the loops carry the relation in their
+invariants (`proofs/Invariants.antt`).
+
+### Rounding and hints (`src/simd/portable/arithmetic.rt`)
+
+```
+fn power2round_element(t) -> (t0, t1)
+    ensures twin { specs.power2rounded t result.0 result.1 }
+fn decompose_element(gamma2, r) -> (r0, r1)
+    ensures twin { (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → specs.decomposed p r result.0 result.1 }
+fn use_one_hint(gamma2, r, hint) -> i32
+    ensures twin { (p : fips.ParameterSet) (h : ℕ) → fips.γ₂ p ≡ 261888 → hint ≡ pos h
+                   → result ≡ pos (fips.UseHint p h (specs.zq r)) }
+```
+
+and the same per coefficient for the SIMD-unit functions `power2round`, `decompose` and
+`use_hint`. Power2Round (Algorithm 35): t1 is r₁ and t0 is r₀ of the input's residue, for every
+input within q − 1. Decompose (Algorithm 36) and UseHint (Algorithm 40): for every parameter set
+whose γ₂ is (q − 1)/32, which are ML-DSA-65 and ML-DSA-87, the code's (r0, r1) is the twin's
+(r₀, r₁), including the corner case r⁺ − r₀ = q − 1, and its hint result is UseHint's.
+
+How (`proofs/Twin.antt`, `Arithmetic.antt`): the tactic proves Power2Round from the body.
+Decompose's quotient ⌊(⌈r/128⌉ · 1025 + 2²¹)/2²²⌋ is ⌊(r + 261887)/523776⌋ for r < q (the existing
+`decompose-approx`); `decompose-low` and `decompose-top` show that this quotient, with `& 15` and
+the conditional subtraction of q, gives the twin's Decompose below 16 and at its corner case 16.
+`decompose-γ` and `usehint-γ` reduce any p with γ₂ p = 261,888 to ML-DSA-65, and `and15-mod` reads
+`(r1 ± 1) & 15` as the twin's mod 16.
+
+### Norm checks
+
+```
+fn infinity_norm_exceeds(simd_unit, bound) -> bool            // src/simd/portable/arithmetic.rt
+    ensures exact { specs.ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) simd_unit.now.values → result ≡ false }
+    ensures twin { (b : ℕ) → bound ≡ pos b → specs.bounded 4190208 simd_unit.now.values
+                   → ((result ≡ false) ↔ specs.norm_below b simd_unit.now.values) }
+```
+
+With the existing `result ≡ false → ranged …`, the unit's check returns false exactly when every
+coefficient is in (−bound, bound), and, for coefficients within (q − 1)/2, exactly when FIPS 204's
+‖w‖∞ < bound by the twin's `abs_q`. `PolynomialRingElement::infinity_norm_exceeds` and
+`vector_infinity_norm_exceeds` gain the same `exact` clause, so the polynomial's and the vector's
+checks are exact too (signing's ‖z‖∞, ‖r₀‖∞ and ‖ct₀‖∞ checks and verification's ‖z‖∞ check).
+
+### Encodings of a SIMD unit (`src/simd/portable/encoding/`)
+
+| Function | Contract | FIPS 204 |
+|---|---|---|
+| `commitment::serialize` (4 bytes) | `serialized.new ≡ fips.BitsToBytes (specs.unit_bits 4 simd_unit.now.values)` | SimpleBitPack, b = 15 (w1Encode) |
+| `t1::serialize` (10 bytes) | `specs.ranged (pos 0) (pos 1023) values → serialized.new ≡ fips.BitsToBytes (specs.unit_bits 10 values)` | SimpleBitPack, b = 2¹⁰ − 1 |
+| `t1::deserialize` | `map specs.zq simd_unit.new.values ≡ fips.SimpleBitUnpack_i 8 10 (fips.BytesToBits serialized.now)` | SimpleBitUnpack |
+| `t0::serialize` (13 bytes) | `serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 13 4096 values)` | BitPack(·, 2¹² − 1, 2¹²) |
+| `t0::deserialize` | `map specs.zq simd_unit.new.values ≡ fips.BitUnpack_i 8 4096 13 (fips.BytesToBits serialized.now)` | BitUnpack |
+| `error::serialize_when_eta_is_2`, `_4` and `serialize` for each η | `serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 3 2 values)` (η = 2), `(… 4 4 …)` (η = 4) | BitPack(·, η, η) |
+| `error::deserialize_when_eta_is_2`, `_4` and `deserialize` for each η | `map specs.zq …new.values ≡ fips.BitUnpack_i 8 2 3 (fips.BytesToBits serialized.now)` (η = 2), `(… 8 4 4 …)` (η = 4) | BitUnpack(·, η, η) |
+| `gamma1::serialize` (20 bytes) | `serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 20 524288 values)` | BitPack(·, γ₁ − 1, γ₁), γ₁ = 2¹⁹ |
+| `gamma1::deserialize` | `map specs.zq …new.values ≡ fips.BitUnpack_i 8 524288 20 (fips.BytesToBits serialized.now)` | BitUnpack(·, γ₁ − 1, γ₁) |
+
+In the table, `values` is `simd_unit.now.values`, and `…new.values` the decoded unit's. The
+decoders' contracts hold for every input; the encoders' under the ranges that their `requires`
+(or, for t1, the clause's premise) give.
+
+How (`proofs/Bits.antt`, `UnitCodec.antt`): the twin's bit strings are read as numbers.
+`itb-append` shows IntegerToBits(x, c) ‖ IntegerToBits(y, m) = IntegerToBits(x + 2^c · y, c + m)
+for x < 2^c, so a unit's bits are IntegerToBits of one number N (`unit_bits-num`), and
+`BitsToBytes-itb` shows BitsToBytes(IntegerToBits(N, 8n)) = IntegerToBytes(N, n). The code's
+bytes (shifts, masks and ORs of disjoint bit fields, `or-disjoint`) are then N's bytes, by linear
+arithmetic with division by constants; each encoder has a lemma (`t0-bytes`, `t1-bytes`,
+`eta2-bytes`, `eta4-bytes`, `g1-bytes`) stated with the code's own byte expressions. For the
+decoders, BytesToBits of the input is IntegerToBits of its number (`BytesToBits-num`), BitUnpack_i
+of that reads N's c-bit fields (`BitUnpack-itb`, `take-itb`, `drop-itb`), and BitsToInteger of
+IntegerToBits(x, c) is x mod 2^c (`bti3` … `bti20`, from `bit-at`). The loops (t1, γ₁, η = 4)
+carry, in their invariants, which bytes or coefficients each finished step wrote.
+
+### Encodings of a polynomial (`src/encoding/`)
+
+```
+encoding::commitment::serialize(re, serialized)
+    ensures twin { serialized.new ≡ fips.SimpleBitPack (specs.poly re.now) 15 }
+encoding::t1::serialize(re, serialized)
+    ensures twin { specs.units_ranged (pos 0) (pos 1023) re.now.simd_units → serialized.new ≡ fips.SimpleBitPack (specs.poly re.now) 1023 }
+encoding::t1::deserialize(serialized, output)
+    ensures twin { specs.poly output.new ≡ fips.SimpleBitUnpack serialized.now 1023 }
+encoding::t0::serialize(re, serialized)
+    ensures twin { serialized.new ≡ fips.BitPack (specs.poly re.now) 4095 4096 }
+encoding::t0::deserialize(serialized, output)
+    ensures twin { specs.poly output.new ≡ fips.BitUnpack serialized.now 4095 4096 }
+encoding::gamma1::serialize(re, serialized, gamma1_exponent)       // gamma1_exponent = 19
+    ensures twin { serialized.new ≡ fips.BitPack (specs.poly re.now) 524287 524288 }
+encoding::gamma1::deserialize(gamma1_exponent, serialized, output)
+    ensures twin { specs.poly output.new ≡ fips.BitUnpack serialized.now 524287 524288 }
+encoding::error::serialize(eta, re, serialized)
+    ensures twin2 { eta ≡ types.constants-Eta.Two → serialized.new ≡ fips.BitPack (specs.poly re.now) 2 2 }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → serialized.new ≡ fips.BitPack (specs.poly re.now) 4 4 }
+encoding::error::deserialize(eta, serialized, output)
+    ensures twin2 { eta ≡ types.constants-Eta.Two → specs.poly output.new ≡ fips.BitUnpack serialized.now 2 2 }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → specs.poly output.new ≡ fips.BitUnpack serialized.now 4 4 }
+```
+
+These are FIPS 204's SimpleBitPack, BitPack and their unpackings of whole polynomials: t1's
+packing for pkEncode, t0's and s₁'s and s₂'s for skEncode, z's for sigEncode, and w₁'s for w1Encode.
+
+How (`proofs/Compose.antt`, `PolyCodec.antt`): SimpleBitPack and BitPack of 256 coefficients are
+the encodings of the 32 units one after another (`SimpleBitPack-units`, `BitPack-units`), since
+each unit's bit string is a whole number of bytes (`BitsToBytes-append`); of_fn over the
+coefficients is a map over them (`of_fn-entries`). Each loop's invariant says that the bytes before
+unit i are the units' encodings so far (`units_bytes`), and `lend-step` follows one write through
+`&mut S[i·C..(i + 1)·C]` (Rattle's `LendsBetween`). Decoding is the same in reverse:
+`units-decode` shows that the unpacking of a polynomial is its units' unpackings
+(`sbu-append`, `bu-append`, `BytesToBits-append`), and each loop's invariant says which bytes each
+unit decoded so far came from.
+
+### Vectors and keys (`src/encoding/`)
+
+```
+commitment::serialize_vector(128, w1, s)
+    ensures twin { (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → fips.k p ≡ length vector.now
+                   → take (128 * length vector.now) serialized.new ≡ fips.w1Encode p (map specs.poly vector.now) }
+verification_key::generate_serialized(ρ, t1, pk)
+    ensures twin { specs.polys_ranged (pos 0) (pos 1023) t1.now → (p : fips.ParameterSet) → fips.k p ≡ length t1.now
+                   → verification_key_serialized.new ≡ fips.pkEncode p seed.now (map specs.poly t1.now) }
+verification_key::deserialize(k, size, s, t1)
+    ensures twin { (p : fips.ParameterSet) (pk : List ℕ) → fips.k p ≡ rows_in_a → serialized.now ≡ drop 32 pk
+                   → map specs.poly t1.new ≡ (fips.pkDecode p pk).1 }
+```
+
+w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key, and
+pkDecode's t₁ (Algorithm 23) from the bytes after ρ. How: `lend-step-g` and `lend-step-a` (the
+same as `lend-step`, one polynomial a step, after ρ for pkEncode), `map-indices` and `of_fn-map`
+(of_fn over a vector's indices is a map over it), and, for pkDecode, that the twin's
+`slice pk (32 + 320 i) 320` is the code's `serialized[320 i..320 (i + 1)]` when
+`serialized = pk[32..]`.
+
+## Bugs planted to show that the contracts can fail
+
+Each change below was made by hand, checked with `bazel run //mldsa:mldsa.dev -- --only …`, refused,
+and reverted; none is in the repository. "Refuted" means that the checker printed values that
+break the claim; "refused" means that a proof no longer checks (several of the encoding lemmas
+state the code's own byte expressions, so a changed expression no longer fits them).
+
+| Planted change | Result |
+|---|---|
+| `montgomery_reduce_element` multiplies by q⁻¹ + 2 mod 2³² | `residue` refuted (its bounds still hold) |
+| `residue` restated with `MONT_R_INV + 1` | refuted, with a counterexample |
+| `use_one_hint` takes `r0 >= 0` for `r0 > 0` | `twin` refuted at h = 1, r₀ = 0 (its range still holds) |
+| `power2round_element` adds q − 1 to a negative input | `twin` refused (its ranges still hold) |
+| `decompose_element`'s corner case subtracts q − 1 | `twin` refused (its ranges still hold) |
+| `infinity_norm_exceeds` compares with `bound - 1` | the `exact` direction's invariant refused |
+| `PolynomialRingElement::infinity_norm_exceeds` keeps only the last unit's result | refused |
+| commitment's byte 2 with its two nibbles swapped | refused |
+| t0's byte 6 from `coefficient3 >> 8` (for `>> 9`), with its byte lemma restated to match | refuted: the fields overlap at n₃ = 4096 |
+| t0's decoder with `byte3 << 10` (for `<< 11`) | refused |
+| η = 2's byte 1 with coefficients 3 and 4 swapped; η = 2's decoder with `byte2 >> 3` | both refused |
+| η = 4's encoder with `(coefficient0 << 4) \| coefficient1` | refuted |
+| t1's encoder looping `len() / 8` times (one step, not two) | refuted: bytes 5 to 9 unwritten |
+| t1's decoder with `byte3 << 5` (for `<< 4`); γ₁'s decoder with `bytes[4] << 11` | both refused |
+| a polynomial's t1 encoding taking the units in reverse; the commitment's always unit 0 | both refused |
+| t0's polynomial decoder reading the chunks in reverse | the loop's invariant refused |
+| pkEncode always encoding t1[0] | refused |
+
+## What is not proved
+
+- **MakeHint.** `compute_one_hint(low, high)` takes w₀ − cs₂ + ct₀ and w₁, the alternative form of
+  the hint of the Dilithium specification, not FIPS 204's MakeHint(z, r) = [[HighBits(r) ≠
+  HighBits(r + z)]]. They agree only under the bounds that signing ensures (‖cs₂‖∞ ≤ β,
+  ‖ct₀‖∞ < γ₂, ‖r₀‖∞ < γ₂ − β); that argument is not formalized here.
+- **The NTT, the inverse NTT and multiplication in T_q**, and so the matrix–vector products: their
+  bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
+  units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
+  with the factor 2³² explicit.
+- **The signature's encoding and decoding**, whose hint section is HintBitPack and HintBitUnpack
+  with its refusals (Algorithms 20, 21); **skEncode and skDecode**, which also hash pk; and the
+  samplers, hashing, key generation, signing and verification end to end: tested only.
+- Vector-level Power2Round, Decompose and UseHint (`arithmetic::power2round_vector` and the like)
+  have their per-coefficient contracts through the unit functions, but no contract in terms of the
+  twin's `vec_Power2Round` and the like.

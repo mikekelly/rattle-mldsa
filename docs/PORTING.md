@@ -151,8 +151,10 @@ contracts, which are bounds rather than functional equations:
   multiplication's input, and that a found signature's z is within (−γ1, γ1] and its hint has
   at most ω ones, which keeps the encoder's writes in the hint section.
 - hax's functional postconditions (the `Spec.MLDSA` equations for decompose, the hints, the
-  NTT and the encodings) are not ported. What the functions compute is checked by the tests,
-  not proved.
+  NTT and the encodings) are not ported as such. Instead, the arithmetic, rounding, hint,
+  norm-check and encoding kernels have functional contracts against this repository's FIPS 204
+  twin, listed in [PROOFS.md](PROOFS.md); the NTT, MakeHint and the rest are checked by the
+  tests, not proved.
 - `ml_dsa_generic.rt` states the bounds that its later steps rely on with `prove!` (for
   example `prove! { specs.polys_bounded 4211178 (take p.columns_in_a challenge_times_s1) }`),
   which are proof annotations and compile to nothing.
