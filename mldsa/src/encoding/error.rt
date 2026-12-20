@@ -6,6 +6,8 @@
 
 use crate::{constants::Eta, polynomial::PolynomialRingElement, simd::portable::encoding::error};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 #[inline(always)]
 pub(crate) fn serialize(
     eta: Eta,
@@ -14,6 +16,8 @@ pub(crate) fn serialize(
 )
     requires { (length serialized.old ≡ 32 * specs.eta_chunk eta) × specs.units_bounded (specs.eta_value eta) re.now.simd_units }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin2 { eta ≡ types.constants-Eta.Two → serialized.new ≡ fips.BitPack (specs.poly re.now) 2 2 }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → serialized.new ≡ fips.BitPack (specs.poly re.now) 4 4 }
 {
     let output_bytes_per_simd_unit = chunk_size(eta);
 

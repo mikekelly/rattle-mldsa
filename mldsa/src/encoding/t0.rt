@@ -11,6 +11,8 @@ use crate::{
     simd::portable::encoding::t0,
 };
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 ghost { from RattleIntegers.Integer use neg_ℤ };
 
 const OUTPUT_BYTES_PER_SIMD_UNIT: usize = 13;
@@ -22,6 +24,7 @@ pub(crate) fn serialize(
 )
     requires { (length serialized.old ≡ 416) × specs.units_ranged (neg_ℤ (pos 4095)) (pos 4096) re.now.simd_units }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitPack (specs.poly re.now) 4095 4096 }
 {
     // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
     for i in 0..re.simd_units.len() {

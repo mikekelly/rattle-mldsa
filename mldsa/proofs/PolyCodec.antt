@@ -14,10 +14,22 @@ from native.Nat use mod-eq_of_lt
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.mldsa.specs use zq, units_bytes
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
-from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units
+from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units, BitPack-units, lend-step
+from Rattle.fips204.specs.Fips204 use sub_q
+from Rattle.mldsa.specs use eta_chunk
+from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.mldsa.crate.needs use
     encoding-t1-serialize-loop-i-preserved-goal,
-    encoding-t1-serialize-returns-clause-twin-goal
+    encoding-t1-serialize-returns-clause-twin-goal,
+    encoding-commitment-serialize-loop-i-preserved-goal,
+    encoding-commitment-serialize-returns-clause-twin-goal,
+    encoding-t0-serialize-loop-i-preserved-goal,
+    encoding-t0-serialize-returns-clause-twin-goal,
+    encoding-gamma1-serialize-loop-i-preserved-goal,
+    encoding-gamma1-serialize-returns-clause-twin-goal,
+    encoding-error-serialize-loop-i-preserved-goal,
+    encoding-error-serialize-returns-clause-twin2-goal,
+    encoding-error-serialize-returns-clause-twin4-goal
 
 pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
 encoding-t1-serialize-loop-i-preserved known =
@@ -54,3 +66,143 @@ encoding-t1-serialize-returns-clause-twin known rng =
   let packs = SimpleBitPack-units us 1023 10 known.ranges.re-simd_units-length
     (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
   known.end-serialized ∙ sym whole ∙ inv.1 rng ∙ ap (units_bytes zq 10) all ∙ sym packs
+
+pub encoding-commitment-serialize-loop-i-preserved {𝓁} : encoding-commitment-serialize-loop-i-preserved-goal {𝓁}
+encoding-commitment-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let below : i < 32 = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let lends = known.index.ensures.value in
+  let lp : length known.borrow.new ≡ 4 = grind (known.borrow.length, lends.0, lengths, inv.0, below, known.output_bytes_per_simd_unit.is, known.len.ensures.value, known.requires.0) in
+  let ns : known.borrow-index.new ≡ (take (i * 4) (take ((i + 1) * 4) S) ++ known.borrow.new) ++ drop ((i + 1) * 4) S =
+    grind (lends.1, known.end-value, known.output_bytes_per_simd_unit.is, known.len.ensures.value, known.requires.0) in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-index.length, inv.0)
+    , lend-step S known.borrow.new known.borrow-index.new i 4 (zq) 4 us known.element-re-simd_units.value lp
+        (omega (inv.0, below)) ns inv.1 known.element-re-simd_units.is known.serialize.ensures.twin
+    )
+
+pub encoding-commitment-serialize-returns-clause-twin {𝓁} : encoding-commitment-serialize-returns-clause-twin-goal {𝓁}
+encoding-commitment-serialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (4 * known.loop-i.i) S ≡ S = take_of_length-le S (omega (done, inv.0)) in
+  let packs = SimpleBitPack-units us 15 4 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.1 ∙ ap (units_bytes (zq) 4) all ∙ sym packs
+
+pub encoding-t0-serialize-loop-i-preserved {𝓁} : encoding-t0-serialize-loop-i-preserved-goal {𝓁}
+encoding-t0-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let below : i < 32 = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let lends = known.index.ensures.value in
+  let lp : length known.borrow.new ≡ 13 = grind (known.borrow.length, lends.0, lengths, inv.0, below) in
+  let ns : known.borrow-index.new ≡ (take (i * 13) (take ((i + 1) * 13) S) ++ known.borrow.new) ++ drop ((i + 1) * 13) S =
+    grind (lends.1, known.end-value) in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-index.length, inv.0)
+    , lend-step S known.borrow.new known.borrow-index.new i 13 (λ x. sub_q 4096 (zq x)) 13 us known.element-re-simd_units.value lp
+        (omega (inv.0, below)) ns inv.1 known.element-re-simd_units.is known.serialize.ensures.twin
+    )
+
+pub encoding-t0-serialize-returns-clause-twin {𝓁} : encoding-t0-serialize-returns-clause-twin-goal {𝓁}
+encoding-t0-serialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (13 * known.loop-i.i) S ≡ S = take_of_length-le S (omega (done, inv.0)) in
+  let packs = BitPack-units us 4095 4096 13 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.1 ∙ ap (units_bytes (λ x. sub_q 4096 (zq x)) 13) all ∙ sym packs
+
+pub encoding-gamma1-serialize-loop-i-preserved {𝓁} : encoding-gamma1-serialize-loop-i-preserved-goal {𝓁}
+encoding-gamma1-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let below : i < 32 = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let lends = known.index.ensures.value in
+  let lp : length known.borrow.new ≡ 20 = grind (known.borrow.length, lends.0, lengths, inv.0, below, known.requires) in
+  let ns : known.borrow-index.new ≡ (take (i * 20) (take ((i + 1) * 20) S) ++ known.borrow.new) ++ drop ((i + 1) * 20) S =
+    grind (lends.1, known.end-value, known.requires) in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-index.length, inv.0)
+    , lend-step S known.borrow.new known.borrow-index.new i 20 (λ x. sub_q 524288 (zq x)) 20 us known.element-re-simd_units.value lp
+        (omega (inv.0, below)) ns inv.1 known.element-re-simd_units.is known.serialize.ensures.twin
+    )
+
+pub encoding-gamma1-serialize-returns-clause-twin {𝓁} : encoding-gamma1-serialize-returns-clause-twin-goal {𝓁}
+encoding-gamma1-serialize-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (20 * known.loop-i.i) S ≡ S = take_of_length-le S (omega (done, inv.0)) in
+  let packs = BitPack-units us 524287 524288 20 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.1 ∙ ap (units_bytes (λ x. sub_q 524288 (zq x)) 20) all ∙ sym packs
+
+pub encoding-error-serialize-loop-i-preserved {𝓁} : encoding-error-serialize-loop-i-preserved-goal {𝓁}
+encoding-error-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let below : i < 32 = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let lends = known.index.ensures.value in
+  let ch = known.chunk_size-output_bytes_per_simd_unit.ensures.value in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-index.length, inv.0)
+    , λ e2.
+        let lp : length known.borrow.new ≡ 3 = grind (known.borrow.length, lends.0, lengths, inv.0, below, ch, e2) in
+        let ns : known.borrow-index.new ≡ (take (i * 3) (take ((i + 1) * 3) S) ++ known.borrow.new) ++ drop ((i + 1) * 3) S =
+          grind (lends.1, known.end-value, ch, e2) in
+        lend-step S known.borrow.new known.borrow-index.new i 3 (λ x. sub_q 2 (zq x)) 3 us known.element-re-simd_units.value lp
+          (grind (inv.0, below, ch, e2)) ns (inv.1 e2) known.element-re-simd_units.is (known.serialize.ensures.twin2 e2)
+    , λ e4.
+        let lp : length known.borrow.new ≡ 4 = grind (known.borrow.length, lends.0, lengths, inv.0, below, ch, e4) in
+        let ns : known.borrow-index.new ≡ (take (i * 4) (take ((i + 1) * 4) S) ++ known.borrow.new) ++ drop ((i + 1) * 4) S =
+          grind (lends.1, known.end-value, ch, e4) in
+        lend-step S known.borrow.new known.borrow-index.new i 4 (λ x. sub_q 4 (zq x)) 4 us known.element-re-simd_units.value lp
+          (grind (inv.0, below, ch, e4)) ns (inv.2 e4) known.element-re-simd_units.is (known.serialize.ensures.twin4 e4)
+    )
+
+pub encoding-error-serialize-returns-clause-twin2 {𝓁} : encoding-error-serialize-returns-clause-twin2-goal {𝓁}
+encoding-error-serialize-returns-clause-twin2 known e =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (3 * known.loop-i.i) S ≡ S = take_of_length-le S (grind (done, inv.0, e)) in
+  let packs = BitPack-units us 2 2 3 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.1 e ∙ ap (units_bytes (λ x. sub_q 2 (zq x)) 3) all ∙ sym packs
+
+pub encoding-error-serialize-returns-clause-twin4 {𝓁} : encoding-error-serialize-returns-clause-twin4-goal {𝓁}
+encoding-error-serialize-returns-clause-twin4 known e =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (4 * known.loop-i.i) S ≡ S = take_of_length-le S (grind (done, inv.0, e)) in
+  let packs = BitPack-units us 4 4 4 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.2 e ∙ ap (units_bytes (λ x. sub_q 4 (zq x)) 4) all ∙ sym packs

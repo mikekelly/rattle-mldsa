@@ -18,7 +18,8 @@ from Rattle.mldsa.crate.given use
     simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
     simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
     simd-portable-encoding-t1-serialize-given, simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-given,
-    encoding-t1-serialize-given,
+    encoding-t1-serialize-given, encoding-commitment-serialize-given, encoding-t0-serialize-given,
+    encoding-gamma1-serialize-given, encoding-error-serialize-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -50,7 +51,9 @@ from RattleIntegers.Integer use neg_ℤ, positive_part
 from Rattle.mldsa.specs use
     within, in_range, bounded, ranged, changed_below, mont_of, sum, products_within, outer_progress, ntt_bound,
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
-    add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value
+    add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value,
+    eta_chunk
+from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes
 from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q
@@ -147,6 +150,31 @@ encoding-t1-serialize = record {
   loop-i = λ now. (length now.serialized.old ≡ 320)
     × (units_ranged (pos 0) (pos 1023) now.re.now.simd_units
         → take (10 * now.i) now.serialized.old ≡ units_bytes zq 10 (take now.i now.re.now.simd_units));
+}
+
+abbrev pub encoding-commitment-serialize {𝓁} : encoding-commitment-serialize-given {𝓁, _}
+encoding-commitment-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 128)
+    × (take (4 * now.i) now.serialized.old ≡ units_bytes zq 4 (take now.i now.re.now.simd_units));
+}
+
+abbrev pub encoding-t0-serialize {𝓁} : encoding-t0-serialize-given {𝓁, _}
+encoding-t0-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 416)
+    × (take (13 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 4096 (zq x)) 13 (take now.i now.re.now.simd_units));
+}
+
+abbrev pub encoding-gamma1-serialize {𝓁} : encoding-gamma1-serialize-given {𝓁, _}
+encoding-gamma1-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 640)
+    × (take (20 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 524288 (zq x)) 20 (take now.i now.re.now.simd_units));
+}
+
+abbrev pub encoding-error-serialize {𝓁} : encoding-error-serialize-given {𝓁, _}
+encoding-error-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 32 * eta_chunk now.eta)
+    × (now.eta ≡ Eta.Two → take (3 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 2 (zq x)) 3 (take now.i now.re.now.simd_units))
+    × (now.eta ≡ Eta.Four → take (4 * now.i) now.serialized.old ≡ units_bytes (λ x. sub_q 4 (zq x)) 4 (take now.i now.re.now.simd_units));
 }
 
 -- ---- simd/portable/encoding/t1.rt

@@ -10,6 +10,7 @@ from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map, map-map, append_assoc, append-nil
 from native.List use get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
 from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen
@@ -118,3 +119,33 @@ pub units_bytes-next : (f : ℤ → ℕ) (c : ℕ) (us : List Coefficients) (i :
 units_bytes-next f c us i u at =
   let split : take (i + 1) us ≡ take i us ++ (u ∷ []) = take_next us i at in
   rw (split, units_bytes-append f c (take i us) (u ∷ [])) (grind (append-nil))
+
+-- BitPack (Algorithm 17) of a polynomial is the encodings of its units, one after another.
+pub BitPack-units : (us : List Coefficients) (a b c : ℕ) → length us ≡ 32
+  → ((k : ℕ) (u : Coefficients) → get_elem? us k ≡ Some u → length u.values ≡ 8)
+  → bitlen (a + b) ≡ c → BitPack (map zq (flatten us)) a b ≡ units_bytes (λ x. sub_q b (zq x)) c us
+unfolding BitPack
+BitPack-units us a b c l32 each bl =
+  let lf : length (map zq (flatten us)) ≡ 256 = grind (lengths, length-flatten us each, l32) in
+  let o = of_fn-entries (λ x. IntegerToBits (sub_q b x) c) (map zq (flatten us)) 0 256 (omega (lf)) in
+  let mm = map-map (λ x. IntegerToBits (sub_q b x) c) zq (flatten us) in
+  let ub = units_bytes-bits (λ x. sub_q b (zq x)) c us each in
+  grind (bl, o, mm, ub)
+
+-- A loop that writes the unit at i through `&mut S[i·C..(i + 1)·C]`: the bytes before (i + 1)·C
+-- are then the units' encodings up to i.
+pub lend-step : (S part newS : List ℕ) (i C : ℕ) (f : ℤ → ℕ) (c : ℕ) (us : List Coefficients) (u : Coefficients)
+  → length part ≡ C → (i + 1) * C ≤ length S
+  → newS ≡ (take (i * C) (take ((i + 1) * C) S) ++ part) ++ drop ((i + 1) * C) S
+  → take (C * i) S ≡ units_bytes f c (take i us)
+  → get_elem? us i ≡ Some u
+  → part ≡ BitsToBytes (unit_bits_of f c u.values)
+  → take (C * (i + 1)) newS ≡ units_bytes f c (take (i + 1) us)
+lend-step S part newS i C f c us u lp fits ns old at unit =
+  let e1 : (i + 1) * C ≡ i * C + length part = grind (lp) in
+  let e2 : C * (i + 1) ≡ i * C + length part = grind (lp) in
+  let e3 : C * i ≡ i * C = grind in
+  let pre = lend-prefix S part (i * C) (omega (lp, fits, e1)) in
+  let more = units_bytes-next f c us i u at in
+  let ns' : newS ≡ (take (i * C) (take (i * C + length part) S) ++ part) ++ drop (i * C + length part) S = rw (← e1) ns in
+  rw (e2, ns', pre, ← e3, old, unit, more) refl

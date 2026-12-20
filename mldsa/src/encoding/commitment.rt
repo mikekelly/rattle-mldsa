@@ -4,10 +4,13 @@
 
 use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::commitment};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 #[inline(always)]
 fn serialize(re: &PolynomialRingElement, serialized: &mut [u8])
     requires { (length serialized.old ≡ 128) × specs.units_ranged (pos 0) (pos 15) re.now.simd_units }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.SimpleBitPack (specs.poly re.now) 15 }
 {
     let output_bytes_per_simd_unit = serialized.len() / (8 * 4);
 

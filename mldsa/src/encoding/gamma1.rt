@@ -4,6 +4,8 @@
 
 use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::gamma1};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 ghost { from RattleIntegers.Integer use neg_ℤ };
 
 #[inline(always)]
@@ -15,6 +17,7 @@ pub(crate) fn serialize(
     requires { (gamma1_exponent ≡ 19) × (length serialized.old ≡ 640) }
     requires { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) re.now.simd_units }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitPack (specs.poly re.now) 524287 524288 }
 {
     // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
     for i in 0..re.simd_units.len() {
