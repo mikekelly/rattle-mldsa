@@ -16,7 +16,7 @@ from Rattle.mldsa.crate.given use
     simd-portable-sample-rejection_sample_less_than_eta_equals_4-given,
     simd-portable-encoding-error-deserialize_when_eta_is_4-given,
     simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
-    simd-portable-encoding-t1-deserialize-given,
+    simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -44,7 +44,7 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from native.List use get_elem?, take
-from RattleIntegers.Integer use neg_ℤ
+from RattleIntegers.Integer use neg_ℤ, positive_part
 from Rattle.mldsa.specs use
     within, in_range, bounded, ranged, changed_below, mont_of, sum, products_within, outer_progress, ntt_bound,
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
@@ -138,6 +138,17 @@ simd-portable-arithmetic-use_hint = record {
         now.args.hint.old.values now.hint.old.values now.i;
 }
 
+-- ---- simd/portable/encoding/error.rt
+
+-- The bytes before i hold two 4-bit values each: 4 − the unit's entries 2k and 2k + 1.
+abbrev pub simd-portable-encoding-error-serialize_when_eta_is_4 {𝓁} : simd-portable-encoding-error-serialize_when_eta_is_4-given {𝓁, _}
+simd-portable-encoding-error-serialize_when_eta_is_4 = record {
+  loop-i = λ now. (length now.serialized.old ≡ 4)
+    × ((k : ℕ) (a b : ℤ) → k < now.i → get_elem? now.simd_unit.now.values (2 * k) ≡ Some a
+        → get_elem? now.simd_unit.now.values (2 * k + 1) ≡ Some b
+        → get_elem? now.serialized.old k ≡ Some (positive_part (pos 4 -ℤ a) + 16 * positive_part (pos 4 -ℤ b)));
+}
+
 -- ---- simd/portable/ntt.rt
 
 abbrev pub simd-portable-ntt-outer_3_plus {𝓁} : simd-portable-ntt-outer_3_plus-given {𝓁, _}
@@ -183,7 +194,10 @@ simd-portable-sample-rejection_sample_less_than_eta_equals_4 = record {
 
 abbrev pub simd-portable-encoding-error-deserialize_when_eta_is_4 {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_4-given {𝓁, _}
 simd-portable-encoding-error-deserialize_when_eta_is_4 = record {
-  loop-i = λ now. (length now.simd_units.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 11)) (pos 4) now.simd_units.old.values (2 * now.i);
+  loop-i = λ now. (length now.simd_units.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 11)) (pos 4) now.simd_units.old.values (2 * now.i)
+    × ((k b : ℕ) → k < now.i → get_elem? now.serialized.now k ≡ Some b
+        → (get_elem? now.simd_units.old.values (2 * k) ≡ Some (pos 4 -ℤ pos (b % 16)))
+        × (get_elem? now.simd_units.old.values (2 * k + 1) ≡ Some (pos 4 -ℤ pos (b / 16))));
 }
 
 abbrev pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given {𝓁, _}

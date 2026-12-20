@@ -37,6 +37,7 @@ fn serialize_when_eta_is_2(simd_unit: &Coefficients, serialized: &mut [u8])
 fn serialize_when_eta_is_4(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 4) × specs.bounded 4 simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 4 4 simd_unit.now.values) }
 {
     const ETA: i32 = 4;
 
@@ -55,6 +56,7 @@ pub(crate) fn serialize(eta: Eta, simd_unit: &Coefficients, serialized: &mut [u8
     requires { length serialized.old ≡ specs.eta_chunk eta × specs.bounded (specs.eta_value eta) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
     ensures twin2 { eta ≡ types.constants-Eta.Two → serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 3 2 simd_unit.now.values) }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 4 4 simd_unit.now.values) }
 {
     // [eurydice] injects an unused variable here in the C code for some reason.
     match eta {
@@ -91,6 +93,7 @@ fn deserialize_when_eta_is_2(serialized: &[u8], simd_unit: &mut Coefficients)
 fn deserialize_when_eta_is_4(serialized: &[u8], simd_units: &mut Coefficients)
     requires { length serialized.now ≡ 4 }
     ensures { specs.ranged (neg_ℤ (pos 11)) (pos 4) simd_units.new.values }
+    ensures twin { map specs.zq simd_units.new.values ≡ fips.BitUnpack_i 8 4 4 (fips.BytesToBits serialized.now) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 4)` is a `requires`.
 
@@ -109,6 +112,7 @@ pub(crate) fn deserialize(eta: Eta, serialized: &[u8], out: &mut Coefficients)
     requires { length serialized.now ≡ specs.eta_chunk eta }
     ensures { specs.bounded 11 out.new.values }
     ensures twin2 { eta ≡ types.constants-Eta.Two → map specs.zq out.new.values ≡ fips.BitUnpack_i 8 2 3 (fips.BytesToBits serialized.now) }
+    ensures twin4 { eta ≡ types.constants-Eta.Four → map specs.zq out.new.values ≡ fips.BitUnpack_i 8 4 4 (fips.BytesToBits serialized.now) }
 {
     // [eurydice] injects an unused variable here in the C code for some reason.
     //            That's why we don't match here.

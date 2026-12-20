@@ -47,6 +47,17 @@ simd-portable-encoding-error-deserialize_when_eta_is_4-loop-i-preserved known =
   rw (known.wide_words.address_space, next, two)
     ( grind (lengths, inv.0)
     , ranged_upto-set lo hi _ (2 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (2 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits))
+    , λ k b lt at_b.
+        let cases : (k < i) ⊎ (k ≡ i) = omega (lt) in
+        elim cases [
+          inl before ↦
+            let o = inv.2 k b before at_b in
+            (grind (bits, o.0, before, lengths, inv.0), grind (bits, o.1, before, lengths, inv.0))
+        | inr here ↦
+            let same : b ≡ known.element-serialized.value = grind (at_b, here, known.element-serialized.is) in
+            (grind (bits, same, here, lengths, inv.0, known.loop-i-test.is, known.len.ensures.value, known.requires),
+             grind (bits, same, here, lengths, inv.0, known.loop-i-test.is, known.len.ensures.value, known.requires))
+        ]
     )
 
 pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved-goal {𝓁}

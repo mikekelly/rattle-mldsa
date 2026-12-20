@@ -16,7 +16,12 @@ from Rattle.mldsa.specs use zq, unit_bits, unit_bitpack, unit_bits_of, unit_num_
 from Rattle.mldsa.crate.proofs.Twin use sub_q-int, zq-sub
 from Rattle.mldsa.crate.proofs.Bits use unit_bits-num, BitsToBytes-itb, eight, set4, set13, t0-bytes,
     or-disjoint, wrap-pos, bytes_num, BytesToBits-num, BitUnpack-itb, bti13, thirteen, set8, cons8, t0-unpack,
-    eta2-bytes, eta2-decode, eta2-unpack, three, set3
+    eta2-bytes, eta2-decode, eta2-unpack, three, set3, eta4-unpack, eta4-decode, four, eta4-bytes
+from Rattle.mldsa.crate.proofs.Lemmas use at-between, same-at
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_bound
+from native.List use lengths
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from Rattle.mldsa.crate.proofs.Lemmas use and-pos, or-pos
 from native.Bits use bit_and-two-pow-sub-one
 from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, sub_q
@@ -25,7 +30,10 @@ from Rattle.mldsa.crate.needs use
     simd-portable-encoding-t0-serialize-returns-clause-twin-goal,
     simd-portable-encoding-t0-deserialize-returns-clause-twin-goal,
     simd-portable-encoding-error-serialize_when_eta_is_2-returns-clause-twin-goal,
-    simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin-goal
+    simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin-goal,
+    simd-portable-encoding-error-deserialize_when_eta_is_4-returns-clause-twin-goal,
+    simd-portable-encoding-error-serialize_when_eta_is_4-loop-i-preserved-goal,
+    simd-portable-encoding-error-serialize_when_eta_is_4-returns-clause-twin-goal
 
 -- Two 4-bit coefficients in one byte: (c1 << 4) | c0 as a u8.
 nibbles : (c0 c1 : ℕ) → c0 < 16 → c1 < 16 → bit_or ((c1 * 2 ^ 4) % 2 ^ 8) c0 ≡ c0 + 16 * c1
@@ -241,3 +249,110 @@ simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin known
   let num : bytes_num known.args.serialized.now ≡ known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * 0)) = grind (bs) in
   rw (out, bits, len, un, num, eta2-unpack (known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * 0))), known.byte0.is, known.byte1.is, known.byte2.is)
     (eta2-decode known.element-serialized.value known.element-serialized-2.value known.element-serialized-3.value known.ranges-serialized.value known.ranges-serialized-2.value known.ranges-serialized-3.value)
+
+pub simd-portable-encoding-error-deserialize_when_eta_is_4-returns-clause-twin {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_4-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-error-deserialize_when_eta_is_4-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let done : 4 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.requires) in
+  let ser = known.args.serialized.now in
+  let g0 = has_some ser 0 (omega (known.requires)) in
+  let g1 = has_some ser 1 (omega (known.requires)) in
+  let g2 = has_some ser 2 (omega (known.requires)) in
+  let g3 = has_some ser 3 (omega (known.requires)) in
+  let o0 = inv.2 0 g0.0 (omega (done)) g0.1 in
+  let o1 = inv.2 1 g1.0 (omega (done)) g1.1 in
+  let o2 = inv.2 2 g2.0 (omega (done)) g2.1 in
+  let o3 = inv.2 3 g3.0 (omega (done)) g3.1 in
+  let vals = eight known.loop-i.simd_units-values _ _ _ _ _ _ _ _ inv.0 o0.0 o0.1 o1.0 o1.1 o2.0 o2.1 o3.0 o3.1 in
+  let bs = four ser _ _ _ _ known.requires g0.1 g1.1 g2.1 g3.1 in
+  let small : (i x : ℕ) → get_elem? ser i ≡ Some x → x < 256 = λ i x at. grind (known.ranges.serialized-items, at) in
+  let bits = BytesToBits-num ser small in
+  let len : 8 * length ser ≡ 4 * 8 = grind (known.requires) in
+  let un = BitUnpack-itb 8 4 4 (bytes_num ser) in
+  let num : bytes_num ser ≡ g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * 0))) = grind (bs) in
+  let out = ap (λ u. u.values) known.end-simd_units ∙ vals in
+  rw (out, bits, len, un, num, eta4-unpack (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * 0)))))
+    (eta4-decode g0.0 g1.0 g2.0 g3.0 (small 0 g0.0 g0.1) (small 1 g1.0 g1.1) (small 2 g2.0 g2.1) (small 3 g3.0 g3.1))
+
+pub simd-portable-encoding-error-serialize_when_eta_is_4-loop-i-preserved {𝓁} : simd-portable-encoding-error-serialize_when_eta_is_4-loop-i-preserved-goal {𝓁}
+simd-portable-encoding-error-serialize_when_eta_is_4-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let values = known.args.simd_unit.now.values in
+  let len8 : length values ≡ 8 = known.ranges.simd_unit-values-length in
+  let below : i < 4 = omega (known.loop-i-test.is, known.len.ensures.value, len8) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let ci = known.index-coefficients.ensures.value in
+  let e0 : get_elem? values (2 * i) ≡ Some known.element-coefficients.value =
+    let a = at-between values (i * 2) (i * 2 + 2) 0 (omega) in grind (ci, known.element-coefficients.is, a) in
+  let e1 : get_elem? values (2 * i + 1) ≡ Some known.element-coefficients-2.value =
+    let a = at-between values (i * 2) (i * 2 + 2) 1 (omega) in grind (ci, known.element-coefficients-2.is, a) in
+  let r = known.requires.1 in
+  let s0 : known.coefficient0.result < 16 = grind (known.coefficient0.is, r (2 * i) _ e0) in
+  let s1 : known.coefficient1.result < 16 = grind (known.coefficient1.is, r (2 * i + 1) _ e1) in
+  let byte = nibbles known.coefficient0.result known.coefficient1.result s0 s1 in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , λ k a b lt at_a at_b.
+        let cases : (k < i) ⊎ (k ≡ i) = omega (lt) in
+        elim cases [
+          inl before ↦
+            let o = inv.1 k a b before at_a at_b in
+            grind (o, before, at_set_other, lengths, inv.0)
+        | inr here ↦
+            let aa : a ≡ known.element-coefficients.value = same-at values (2 * i) a _ (grind (at_a, here)) e0 in
+            let bb : b ≡ known.element-coefficients-2.value = same-at values (2 * i + 1) b _ (grind (at_b, here)) e1 in
+            grind (byte, here, aa, bb, known.coefficient0.is, known.coefficient1.is, at_set_same, lengths, inv.0, below)
+        ]
+    )
+
+pub simd-portable-encoding-error-serialize_when_eta_is_4-returns-clause-twin {𝓁} : simd-portable-encoding-error-serialize_when_eta_is_4-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-error-serialize_when_eta_is_4-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let values = known.args.simd_unit.now.values in
+  let len8 : length values ≡ 8 = known.ranges.simd_unit-values-length in
+  let done : 4 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, len8) in
+  let r = known.requires.1 in
+  let v0 = has_some values 0 (omega (len8)) in
+  let v1 = has_some values 1 (omega (len8)) in
+  let v2 = has_some values 2 (omega (len8)) in
+  let v3 = has_some values 3 (omega (len8)) in
+  let v4 = has_some values 4 (omega (len8)) in
+  let v5 = has_some values 5 (omega (len8)) in
+  let v6 = has_some values 6 (omega (len8)) in
+  let v7 = has_some values 7 (omega (len8)) in
+  let xs = eight values _ _ _ _ _ _ _ _ len8 v0.1 v1.1 v2.1 v3.1 v4.1 v5.1 v6.1 v7.1 in
+  let ser = known.loop-i.serialized in
+  let lser : length ser ≡ 4 = inv.0 in
+  let b0 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 in
+  let b1 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 in
+  let b2 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 in
+  let b3 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 in
+  let out = four ser _ _ _ _ lser b0 b1 b2 b3 in
+  let f-is : (j : ℕ) (x : ℤ) → get_elem? values j ≡ Some x → sub_q 4 (zq x) ≡ positive_part (pos 4 -ℤ x) =
+    λ j x at. let rr = r j x at in ap positive_part (sub_q-int 4 x (omega) (grind (rr)) (grind (rr))) in
+  let small : (i : ℕ) (x : ℤ) → get_elem? values i ≡ Some x → sub_q 4 (zq x) < 2 ^ 4 = λ i x at. grind (r i x at) in
+  let bits = unit_bits-num (λ x. sub_q 4 (zq x)) 4 values small in
+  let len : 4 * length values ≡ 8 * 4 = grind (len8) in
+  let bytes = BitsToBytes-itb 4 (unit_num_of (λ x. sub_q 4 (zq x)) 4 values) in
+  let rhs : BitsToBytes (unit_bitpack 4 4 values) ≡ IntegerToBytes (unit_num_of (λ x. sub_q 4 (zq x)) 4 values) 4 =
+    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num_of (λ x. sub_q 4 (zq x)) 4 values) n) len) ∙ bytes in
+  let f0 = f-is 0 v0.0 v0.1 in
+  let f1 = f-is 1 v1.0 v1.1 in
+  let f2 = f-is 2 v2.0 v2.1 in
+  let f3 = f-is 3 v3.0 v3.1 in
+  let f4 = f-is 4 v4.0 v4.1 in
+  let f5 = f-is 5 v5.0 v5.1 in
+  let f6 = f-is 6 v6.0 v6.1 in
+  let f7 = f-is 7 v7.0 v7.1 in
+  let num : unit_num_of (λ x. sub_q 4 (zq x)) 4 values ≡ sub_q 4 (zq v0.0) + 16 * (sub_q 4 (zq v1.0) + 16 * (sub_q 4 (zq v2.0)
+      + 16 * (sub_q 4 (zq v3.0) + 16 * (sub_q 4 (zq v4.0) + 16 * (sub_q 4 (zq v5.0) + 16 * (sub_q 4 (zq v6.0)
+      + 16 * (sub_q 4 (zq v7.0) + 16 * 0))))))) = grind (xs) in
+  let mid = eta4-bytes (sub_q 4 (zq v0.0)) (sub_q 4 (zq v1.0)) (sub_q 4 (zq v2.0)) (sub_q 4 (zq v3.0))
+    (sub_q 4 (zq v4.0)) (sub_q 4 (zq v5.0)) (sub_q 4 (zq v6.0)) (sub_q 4 (zq v7.0))
+    (small 0 v0.0 v0.1) (small 1 v1.0 v1.1) (small 2 v2.0 v2.1) (small 3 v3.0 v3.1)
+    (small 4 v4.0 v4.1) (small 5 v5.0 v5.1) (small 6 v6.0 v6.1) (small 7 v7.0 v7.1) in
+  let mid2 : (positive_part (pos 4 -ℤ v0.0) + 16 * positive_part (pos 4 -ℤ v1.0)) ∷ (positive_part (pos 4 -ℤ v2.0) + 16 * positive_part (pos 4 -ℤ v3.0)) ∷ (positive_part (pos 4 -ℤ v4.0) + 16 * positive_part (pos 4 -ℤ v5.0)) ∷ (positive_part (pos 4 -ℤ v6.0) + 16 * positive_part (pos 4 -ℤ v7.0)) ∷ []
+      ≡ IntegerToBytes (unit_num_of (λ x. sub_q 4 (zq x)) 4 values) 4 =
+    rw (← f0, ← f1, ← f2, ← f3, ← f4, ← f5, ← f6, ← f7) (mid ∙ ap (λ n. IntegerToBytes n 4) (sym num)) in
+  known.end-serialized ∙ out ∙ mid2 ∙ sym rhs

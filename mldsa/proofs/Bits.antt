@@ -347,3 +347,60 @@ eta2-decode B0 B1 B2 s0 s1 s2 =
     (let a : ((B1 / 2 ^ 7) + B2 * 2 ^ 1) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, wrap-pos (B2 * 2 ^ 1) (omega (s0, s1, s2)), or-pos (B1 / 2 ^ 7) (B2 * 2 ^ 1) (omega (s0, s1, s2)) (omega (s0, s1, s2)), or-disjoint 1 (B1 / 2 ^ 7) (B2 * 2 ^ 1) (omega (s0, s1, s2)) (omega), and-pos ((B1 / 2 ^ 7) + B2 * 2 ^ 1) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 ((B1 / 2 ^ 7) + B2 * 2 ^ 1), zq-sub 2 (((B1 / 2 ^ 7) + B2 * 2 ^ 1) % 8) (omega) (omega)))
     (let a : (B2 / 2 ^ 2) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B2 / 2 ^ 2) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B2 / 2 ^ 2), zq-sub 2 ((B2 / 2 ^ 2) % 8) (omega) (omega)))
     (let a : (B2 / 2 ^ 5) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B2 / 2 ^ 5) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B2 / 2 ^ 5), zq-sub 2 ((B2 / 2 ^ 5) % 8) (omega) (omega)))
+
+pub bti4 : (x : ℕ) → BitsToInteger (IntegerToBits x 4) 4 ≡ x % 16
+bti4 x =
+  let d0 : x / 2 ^ 0 ≡ 2 * (x / 2 ^ 1) + (x / 2 ^ 0) % 2 = omega in
+  let d1 : x / 2 ^ 1 ≡ 2 * (x / 2 ^ 2) + (x / 2 ^ 1) % 2 = omega in
+  let d2 : x / 2 ^ 2 ≡ 2 * (x / 2 ^ 3) + (x / 2 ^ 2) % 2 = omega in
+  let d3 : x / 2 ^ 3 ≡ 2 * (x / 2 ^ 4) + (x / 2 ^ 3) % 2 = omega in
+  let whole : x ≡ 16 * (x / 2 ^ 4) + x % 16 = omega in
+  grind (bit-at x 4 0 (omega), bit-at x 4 1 (omega), bit-at x 4 2 (omega), bit-at x 4 3 (omega), d0, d1, d2, d3, whole)
+
+-- η = 4's decoding of 4 bytes, whose number is M: eight 4-bit values, 4 − each in ℤ_q.
+pub eta4-unpack : (M : ℕ) → unpack_list 8 4 4 M ≡ sub_q 4 (M % 16) ∷ sub_q 4 (M / 16 % 16) ∷ sub_q 4 (M / 16 / 16 % 16) ∷ sub_q 4 (M / 16 / 16 / 16 % 16) ∷ sub_q 4 (M / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 (M / 16 / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 (M / 16 / 16 / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 (M / 16 / 16 / 16 / 16 / 16 / 16 / 16 % 16) ∷ []
+eta4-unpack M =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (ap (sub_q 4) (bti4 (M)))
+    (ap (sub_q 4) (bti4 (M / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16 / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16 / 16 / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16 / 16 / 16 / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16 / 16 / 16 / 16 / 16)))
+    (ap (sub_q 4) (bti4 (M / 16 / 16 / 16 / 16 / 16 / 16 / 16)))
+
+pub four : (xs : List ℕ) (a0 a1 a2 a3 : ℕ) → length xs ≡ 4 → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1
+  → get_elem? xs 2 ≡ Some a2 → get_elem? xs 3 ≡ Some a3 → xs ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ []
+four [] a0 a1 a2 a3 l e0 e1 e2 e3 = absurd (grind (l))
+four (b0 ∷ []) a0 a1 a2 a3 l e0 e1 e2 e3 = absurd (grind (l))
+four (b0 ∷ b1 ∷ []) a0 a1 a2 a3 l e0 e1 e2 e3 = absurd (grind (l))
+four (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 a3 l e0 e1 e2 e3 = absurd (grind (l))
+four (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) a0 a1 a2 a3 l e0 e1 e2 e3 = grind (e0, e1, e2, e3)
+four (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ rest) a0 a1 a2 a3 l e0 e1 e2 e3 = absurd (grind (l))
+
+-- η = 4's decoding, coefficient by coefficient as the code computes it from bytes B0 to B3.
+pub eta4-decode : (B0 B1 B2 B3 : ℕ) → B0 < 256 → B1 < 256 → B2 < 256 → B3 < 256
+  → map zq ((pos 4 -ℤ pos (B0 % 16)) ∷ (pos 4 -ℤ pos (B0 / 16)) ∷ (pos 4 -ℤ pos (B1 % 16)) ∷ (pos 4 -ℤ pos (B1 / 16)) ∷ (pos 4 -ℤ pos (B2 % 16)) ∷ (pos 4 -ℤ pos (B2 / 16)) ∷ (pos 4 -ℤ pos (B3 % 16)) ∷ (pos 4 -ℤ pos (B3 / 16)) ∷ []) ≡ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 / 16 % 16) ∷ sub_q 4 ((B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 / 16 / 16 % 16) ∷ []
+eta4-decode B0 B1 B2 B3 s0 s1 s2 s3 =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (let a : B0 % 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B0 % 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B0 / 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B0 / 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B1 % 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B1 % 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B1 / 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B1 / 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B2 % 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B2 % 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B2 / 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B2 / 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B3 % 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B3 % 16) (omega) (omega (s0, s1, s2, s3))))
+    (let a : B3 / 16 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * (B3 + 256 * 0)))) / 16 / 16 / 16 / 16 / 16 / 16 / 16 % 16 = omega (s0, s1, s2, s3) in grind (a, zq-sub 4 (B3 / 16) (omega) (omega (s0, s1, s2, s3))))
+
+pub cons4 : {A : Type 0} (a0 a1 a2 a3 b0 b1 b2 b3 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3
+  → a0 ∷ a1 ∷ a2 ∷ a3 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ []
+cons4 a0 a1 a2 a3 b0 b1 b2 b3 e0 e1 e2 e3 = grind (e0, e1, e2, e3)
+
+-- η = 4's encoding of eight 4-bit values c_i: byte k is c_2k + 16 · c_2k+1.
+pub eta4-bytes : (c0 c1 c2 c3 c4 c5 c6 c7 : ℕ) → c0 < 16 → c1 < 16 → c2 < 16 → c3 < 16 → c4 < 16 → c5 < 16 → c6 < 16 → c7 < 16
+  → (c0 + 16 * c1) ∷ (c2 + 16 * c3) ∷ (c4 + 16 * c5) ∷ (c6 + 16 * c7) ∷ []
+    ≡ IntegerToBytes (c0 + 16 * (c1 + 16 * (c2 + 16 * (c3 + 16 * (c4 + 16 * (c5 + 16 * (c6 + 16 * (c7 + 16 * 0)))))))) 4
+eta4-bytes c0 c1 c2 c3 c4 c5 c6 c7 s0 s1 s2 s3 s4 s5 s6 s7 =
+  cons4 _ _ _ _ _ _ _ _ (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7))
