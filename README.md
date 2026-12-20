@@ -226,7 +226,9 @@ echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
 
 The first build also checks the proofs of Rattle's standard library and of rattle-sha3: about
 3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
-`bazel build //...` builds everything, the known answers among them. Settings for one machine,
+`bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
+minutes on 8 cores for us. The driver built here has SHA-256
+`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf`. Settings for one machine,
 such as `--jobs`, go in an untracked `user.bazelrc`. While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
 known-answer tests, run `python3 -I tools/antt_kats_204.py`.
