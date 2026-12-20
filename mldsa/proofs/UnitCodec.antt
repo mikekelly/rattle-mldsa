@@ -12,11 +12,13 @@ from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set
 from native.Bits use mul-two-pow-bit_or
 from RattleIntegers.Integer use positive_part
-from Rattle.mldsa.specs use zq, unit_bits, unit_num, ranged
-from Rattle.mldsa.crate.proofs.Bits use unit_bits-num, BitsToBytes-itb, eight, set4
-from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes
+from Rattle.mldsa.specs use zq, unit_bits, unit_bitpack, unit_bits_of, unit_num_of, ranged
+from Rattle.mldsa.crate.proofs.Twin use sub_q-int
+from Rattle.mldsa.crate.proofs.Bits use unit_bits-num, BitsToBytes-itb, eight, set4, set13, t0-bytes
+from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, sub_q
 from Rattle.mldsa.crate.needs use
-    simd-portable-encoding-commitment-serialize_4-returns-clause-twin-goal
+    simd-portable-encoding-commitment-serialize_4-returns-clause-twin-goal,
+    simd-portable-encoding-t0-serialize-returns-clause-twin-goal
 
 -- Two 4-bit coefficients in one byte: (c1 << 4) | c0 as a u8.
 nibbles : (c0 c1 : ℕ) → c0 < 16 → c1 < 16 → bit_or ((c1 * 2 ^ 4) % 2 ^ 8) c0 ≡ c0 + 16 * c1
@@ -34,9 +36,9 @@ simd-portable-encoding-commitment-serialize_4-returns-clause-twin known =
   let values = known.args.simd_unit.now.values in
   let r = known.requires.1 in
   let small : (i : ℕ) (x : ℤ) → get_elem? values i ≡ Some x → zq x < 2 ^ 4 = λ i x at. grind (r i x at) in
-  let bits = unit_bits-num 4 values small in
+  let bits = unit_bits-num zq 4 values small in
   let len : 4 * length values ≡ 8 * 4 = grind (known.ranges.simd_unit-values-length) in
-  let bytes = BitsToBytes-itb 4 (unit_num 4 values) in
+  let bytes = BitsToBytes-itb 4 (unit_num_of zq 4 values) in
   let xs = eight values _ _ _ _ _ _ _ _ known.ranges.simd_unit-values-length
     known.element-simd_unit-values.is known.element-simd_unit-values-2.is known.element-simd_unit-values-3.is
     known.element-simd_unit-values-4.is known.element-simd_unit-values-5.is known.element-simd_unit-values-6.is
@@ -54,16 +56,64 @@ simd-portable-encoding-commitment-serialize_4-returns-clause-twin known =
   let b1 = nibbles known.coefficient2.result known.coefficient3.result (grind (k2, known.coefficient2.is)) (grind (k3, known.coefficient3.is)) in
   let b2 = nibbles known.coefficient4.result known.coefficient5.result (grind (k4, known.coefficient4.is)) (grind (k5, known.coefficient5.is)) in
   let b3 = nibbles known.coefficient6.result known.coefficient7.result (grind (k6, known.coefficient6.is)) (grind (k7, known.coefficient7.is)) in
-  let num : unit_num 4 values ≡ zq known.element-simd_unit-values.value + 16 * (zq known.element-simd_unit-values-2.value
+  let num : unit_num_of zq 4 values ≡ zq known.element-simd_unit-values.value + 16 * (zq known.element-simd_unit-values-2.value
       + 16 * (zq known.element-simd_unit-values-3.value + 16 * (zq known.element-simd_unit-values-4.value
       + 16 * (zq known.element-simd_unit-values-5.value + 16 * (zq known.element-simd_unit-values-6.value
       + 16 * (zq known.element-simd_unit-values-7.value + 16 * (zq known.element-simd_unit-values-8.value + 16 * 0))))))) =
     grind (xs) in
   let lhs : known.args.serialized.new ≡ known.byte0.result ∷ known.byte1.result ∷ known.byte2.result ∷ known.byte3.result ∷ [] =
     known.end-serialized ∙ out in
-  let rhs : BitsToBytes (unit_bits 4 values) ≡ IntegerToBytes (unit_num 4 values) 4 =
-    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num 4 values) n) len) ∙ bytes in
+  let rhs : BitsToBytes (unit_bits 4 values) ≡ IntegerToBytes (unit_num_of zq 4 values) 4 =
+    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num_of zq 4 values) n) len) ∙ bytes in
   lhs ∙ sym (rhs ∙ grind (num, b0, b1, b2, b3, known.byte0.is, known.byte1.is, known.byte2.is, known.byte3.is,
     known.coefficient0.is, known.coefficient1.is, known.coefficient2.is, known.coefficient3.is,
     known.coefficient4.is, known.coefficient5.is, known.coefficient6.is, known.coefficient7.is,
     k0, k1, k2, k3, k4, k5, k6, k7))
+
+pub simd-portable-encoding-t0-serialize-returns-clause-twin {𝓁} : simd-portable-encoding-t0-serialize-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-t0-serialize-returns-clause-twin known =
+  let values = known.args.simd_unit.now.values in
+  let r = known.requires.1 in
+  let small : (i : ℕ) (x : ℤ) → get_elem? values i ≡ Some x → sub_q 4096 (zq x) < 2 ^ 13 = λ i x at. grind (r i x at) in
+  let bits = unit_bits-num (λ x. sub_q 4096 (zq x)) 13 values small in
+  let len : 13 * length values ≡ 8 * 13 = grind (known.ranges.simd_unit-values-length) in
+  let bytes = BitsToBytes-itb 13 (unit_num_of (λ x. sub_q 4096 (zq x)) 13 values) in
+  let xs = eight values _ _ _ _ _ _ _ _ known.ranges.simd_unit-values-length
+    known.element-simd_unit-values.is
+    known.element-simd_unit-values-2.is
+    known.element-simd_unit-values-3.is
+    known.element-simd_unit-values-4.is
+    known.element-simd_unit-values-5.is
+    known.element-simd_unit-values-6.is
+    known.element-simd_unit-values-7.is
+    known.element-simd_unit-values-8.is in
+  let c0 : known.change_t0_interval-coefficient0.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values.value)) =
+    let rr = r 0 known.element-simd_unit-values.value known.element-simd_unit-values.is in known.change_t0_interval-coefficient0.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values.value (omega) (grind (rr)) (grind (rr))) in
+  let s0 : sub_q 4096 (zq known.element-simd_unit-values.value) < 8192 = grind (r 0 known.element-simd_unit-values.value known.element-simd_unit-values.is) in
+  let c1 : known.change_t0_interval-coefficient1.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-2.value)) =
+    let rr = r 1 known.element-simd_unit-values-2.value known.element-simd_unit-values-2.is in known.change_t0_interval-coefficient1.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-2.value (omega) (grind (rr)) (grind (rr))) in
+  let s1 : sub_q 4096 (zq known.element-simd_unit-values-2.value) < 8192 = grind (r 1 known.element-simd_unit-values-2.value known.element-simd_unit-values-2.is) in
+  let c2 : known.change_t0_interval-coefficient2.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-3.value)) =
+    let rr = r 2 known.element-simd_unit-values-3.value known.element-simd_unit-values-3.is in known.change_t0_interval-coefficient2.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-3.value (omega) (grind (rr)) (grind (rr))) in
+  let s2 : sub_q 4096 (zq known.element-simd_unit-values-3.value) < 8192 = grind (r 2 known.element-simd_unit-values-3.value known.element-simd_unit-values-3.is) in
+  let c3 : known.change_t0_interval-coefficient3.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-4.value)) =
+    let rr = r 3 known.element-simd_unit-values-4.value known.element-simd_unit-values-4.is in known.change_t0_interval-coefficient3.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-4.value (omega) (grind (rr)) (grind (rr))) in
+  let s3 : sub_q 4096 (zq known.element-simd_unit-values-4.value) < 8192 = grind (r 3 known.element-simd_unit-values-4.value known.element-simd_unit-values-4.is) in
+  let c4 : known.change_t0_interval-coefficient4.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-5.value)) =
+    let rr = r 4 known.element-simd_unit-values-5.value known.element-simd_unit-values-5.is in known.change_t0_interval-coefficient4.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-5.value (omega) (grind (rr)) (grind (rr))) in
+  let s4 : sub_q 4096 (zq known.element-simd_unit-values-5.value) < 8192 = grind (r 4 known.element-simd_unit-values-5.value known.element-simd_unit-values-5.is) in
+  let c5 : known.change_t0_interval-coefficient5.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-6.value)) =
+    let rr = r 5 known.element-simd_unit-values-6.value known.element-simd_unit-values-6.is in known.change_t0_interval-coefficient5.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-6.value (omega) (grind (rr)) (grind (rr))) in
+  let s5 : sub_q 4096 (zq known.element-simd_unit-values-6.value) < 8192 = grind (r 5 known.element-simd_unit-values-6.value known.element-simd_unit-values-6.is) in
+  let c6 : known.change_t0_interval-coefficient6.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-7.value)) =
+    let rr = r 6 known.element-simd_unit-values-7.value known.element-simd_unit-values-7.is in known.change_t0_interval-coefficient6.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-7.value (omega) (grind (rr)) (grind (rr))) in
+  let s6 : sub_q 4096 (zq known.element-simd_unit-values-7.value) < 8192 = grind (r 6 known.element-simd_unit-values-7.value known.element-simd_unit-values-7.is) in
+  let c7 : known.change_t0_interval-coefficient7.result ≡ pos (sub_q 4096 (zq known.element-simd_unit-values-8.value)) =
+    let rr = r 7 known.element-simd_unit-values-8.value known.element-simd_unit-values-8.is in known.change_t0_interval-coefficient7.ensures.value ∙ sym (sub_q-int 4096 known.element-simd_unit-values-8.value (omega) (grind (rr)) (grind (rr))) in
+  let s7 : sub_q 4096 (zq known.element-simd_unit-values-8.value) < 8192 = grind (r 7 known.element-simd_unit-values-8.value known.element-simd_unit-values-8.is) in
+  let out = set13 known.args.serialized.old _ _ _ _ _ _ _ _ _ _ _ _ _ known.requires.0 in
+  let num : unit_num_of (λ x. sub_q 4096 (zq x)) 13 values ≡ sub_q 4096 (zq known.element-simd_unit-values.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-2.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-3.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-4.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-5.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-6.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-7.value) + 8192 * (sub_q 4096 (zq known.element-simd_unit-values-8.value) + 8192 * 0))))))) = grind (xs) in
+  let mid = t0-bytes (sub_q 4096 (zq known.element-simd_unit-values.value)) (sub_q 4096 (zq known.element-simd_unit-values-2.value)) (sub_q 4096 (zq known.element-simd_unit-values-3.value)) (sub_q 4096 (zq known.element-simd_unit-values-4.value)) (sub_q 4096 (zq known.element-simd_unit-values-5.value)) (sub_q 4096 (zq known.element-simd_unit-values-6.value)) (sub_q 4096 (zq known.element-simd_unit-values-7.value)) (sub_q 4096 (zq known.element-simd_unit-values-8.value)) s0 s1 s2 s3 s4 s5 s6 s7 in
+  let rhs : BitsToBytes (unit_bitpack 13 4096 values) ≡ IntegerToBytes (unit_num_of (λ x. sub_q 4096 (zq x)) 13 values) 13 =
+    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num_of (λ x. sub_q 4096 (zq x)) 13 values) n) len) ∙ bytes in
+  known.end-serialized ∙ out ∙ rw (c0, c1, c2, c3, c4, c5, c6, c7) mid ∙ ap (λ n. IntegerToBytes n 13) (sym num) ∙ sym rhs

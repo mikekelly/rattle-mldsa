@@ -11,8 +11,14 @@ from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map
 from native.List use get_elem?, set
 from native.Nat use pow-succ', div-div-eq-div-mul
-from Rattle.mldsa.specs use zq, unit_bits, unit_num
+from Rattle.mldsa.specs use zq, unit_bits_of, unit_num_of
 from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, BitsToBytes_i, bits_value, concat_bits
+from native.Bits use bit_or_comm, bit_or-eq-add, bit_and-eq-zero, bit_and-two-pow-sub-one
+from RattleIntegers.Integer use positive_part, floor_div
+from RattleLanguage.Operators use bitwise, wrap
+from RattleLanguage.Syntax use i32
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.mldsa.crate.proofs.Lemmas use and-pos
 
 -- IntegerToBits(x, c) ‖ IntegerToBits(y, m) is IntegerToBits(x + 2^c · y, c + m), for x < 2^c.
 pub itb-append : (c x y m : ℕ) → x < 2 ^ c → IntegerToBits x c ++ IntegerToBits y m ≡ IntegerToBits (x + 2 ^ c * y) (c + m)
@@ -60,14 +66,14 @@ BitsToBytes-itb n N =
   let e : (length (IntegerToBits N (8 * n)) + 7) / 8 ≡ n = omega (l) in
   ap (λ k. BitsToBytes_i k (IntegerToBits N (8 * n))) e ∙ btb-itb n N
 
--- A unit's bits are the bits of its number, if each coefficient's residue fits in c bits.
-pub unit_bits-num : (c : ℕ) (xs : List ℤ) → ((i : ℕ) (x : ℤ) → get_elem? xs i ≡ Some x → zq x < 2 ^ c)
-  → unit_bits c xs ≡ IntegerToBits (unit_num c xs) (c * length xs)
-unit_bits-num c [] small = grind
-unit_bits-num c (x ∷ xs) small =
-  let here : zq x < 2 ^ c = small 0 x refl in
-  let ih = unit_bits-num c xs (λ i y at. small (suc i) y at) in
-  let a = itb-append c (zq x) (unit_num c xs) (c * length xs) here in
+-- A unit's bits are the bits of its number, if f of each coefficient fits in c bits.
+pub unit_bits-num : (f : ℤ → ℕ) (c : ℕ) (xs : List ℤ) → ((i : ℕ) (x : ℤ) → get_elem? xs i ≡ Some x → f x < 2 ^ c)
+  → unit_bits_of f c xs ≡ IntegerToBits (unit_num_of f c xs) (c * length xs)
+unit_bits-num f c [] small = grind
+unit_bits-num f c (x ∷ xs) small =
+  let here : f x < 2 ^ c = small 0 x refl in
+  let ih = unit_bits-num f c xs (λ i y at. small (suc i) y at) in
+  let a = itb-append c (f x) (unit_num_of f c xs) (c * length xs) here in
   let e : c + c * length xs ≡ c * length (x ∷ xs) = grind in
   grind (ih, a, e)
 
@@ -95,3 +101,62 @@ set4 (o0 ∷ o1 ∷ []) a b c d l = absurd (grind (l))
 set4 (o0 ∷ o1 ∷ o2 ∷ []) a b c d l = absurd (grind (l))
 set4 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ []) a b c d l = refl
 set4 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ rest) a b c d l = absurd (grind (l))
+
+-- ---- Bytes as the encoders compute them
+
+-- Two bit fields in one byte: lo below 2^k, hi a multiple of 2^k.
+pub or-disjoint : (k lo hi : ℕ) → lo < 2 ^ k → hi % 2 ^ k ≡ 0 → bit_or lo hi ≡ lo + hi
+or-disjoint k lo hi small mult = bit_or_comm lo hi ∙ bit_or-eq-add hi lo (bit_and-eq-zero k hi lo mult small) ∙ omega
+
+-- `x & 0xFF` of a non-negative i32 is x mod 256.
+pub and255 : (a : ℕ) → a < 2147483648 → positive_part (bitwise bit_and i32 (pos a) (pos 255)) ≡ a % 256
+and255 a small =
+  let e = and-pos a 255 small (omega) in
+  let m = bit_and-two-pow-sub-one 8 a in
+  grind (e, m)
+
+-- A product that fits an i32 does not wrap.
+pub wrap-pos : (a : ℕ) → a < 2147483648 → wrap i32 (pos a) ≡ pos a
+wrap-pos a small = grind (small)
+
+-- Lists of 13, entry by entry.
+pub cons13 : {A : Type 0} (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 → a8 ≡ b8 → a9 ≡ b9 → a10 ≡ b10 → a11 ≡ b11 → a12 ≡ b12 → a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ a10 ∷ a11 ∷ a12 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ []
+cons13 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12)
+
+-- 13 writes, one to each byte of a 13-byte buffer.
+pub set13 : (l : List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 : ℕ) → length l ≡ 13 → set (set (set (set (set (set (set (set (set (set (set (set (set l 0 a0) 1 a1) 2 a2) 3 a3) 4 a4) 5 a5) 6 a6) 7 a7) 8 a8) 9 a9) 10 a10) 11 a11) 12 a12 ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ a10 ∷ a11 ∷ a12 ∷ []
+set13 ([]) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ o9 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ o9 ∷ o10 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ o9 ∷ o10 ∷ o11 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ o9 ∷ o10 ∷ o11 ∷ o12 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = refl
+set13 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ o4 ∷ o5 ∷ o6 ∷ o7 ∷ o8 ∷ o9 ∷ o10 ∷ o11 ∷ o12 ∷ o13 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 l = absurd (grind (l))
+
+-- t0's encoding of eight 13-bit values n_i (Algorithm 17's bits for one unit), byte by byte as
+-- the code computes it: IntegerToBytes(n₀ + 2^13 · n₁ + … + 2^91 · n₇, 13).
+pub t0-bytes : (n0 n1 n2 n3 n4 n5 n6 n7 : ℕ) → n0 < 8192 → n1 < 8192 → n2 < 8192 → n3 < 8192 → n4 < 8192 → n5 < 8192 → n6 < 8192 → n7 < 8192
+  → (positive_part (bitwise bit_and i32 (pos n0) (pos 255))) ∷ (bit_or (positive_part (floor_div (pos n0) (2 ^ 8))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n1) *ℤ (pos (2 ^ 5)))) (pos 255)))) ∷ (positive_part (bitwise bit_and i32 (floor_div (pos n1) (2 ^ 3)) (pos 255))) ∷ (bit_or (positive_part (floor_div (pos n1) (2 ^ 11))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n2) *ℤ (pos (2 ^ 2)))) (pos 255)))) ∷ (bit_or (positive_part (bitwise bit_and i32 (floor_div (pos n2) (2 ^ 6)) (pos 255))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n3) *ℤ (pos (2 ^ 7)))) (pos 255)))) ∷ (positive_part (bitwise bit_and i32 (floor_div (pos n3) (2 ^ 1)) (pos 255))) ∷ (bit_or (positive_part (floor_div (pos n3) (2 ^ 9))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n4) *ℤ (pos (2 ^ 4)))) (pos 255)))) ∷ (positive_part (bitwise bit_and i32 (floor_div (pos n4) (2 ^ 4)) (pos 255))) ∷ (bit_or (positive_part (floor_div (pos n4) (2 ^ 12))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n5) *ℤ (pos (2 ^ 1)))) (pos 255)))) ∷ (bit_or (positive_part (bitwise bit_and i32 (floor_div (pos n5) (2 ^ 7)) (pos 255))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n6) *ℤ (pos (2 ^ 6)))) (pos 255)))) ∷ (positive_part (bitwise bit_and i32 (floor_div (pos n6) (2 ^ 2)) (pos 255))) ∷ (bit_or (positive_part (floor_div (pos n6) (2 ^ 10))) (positive_part (bitwise bit_and i32 (wrap i32 ((pos n7) *ℤ (pos (2 ^ 3)))) (pos 255)))) ∷ (positive_part (floor_div (pos n7) (2 ^ 5))) ∷ [] ≡ IntegerToBytes (n0 + 8192 * (n1 + 8192 * (n2 + 8192 * (n3 + 8192 * (n4 + 8192 * (n5 + 8192 * (n6 + 8192 * (n7 + 8192 * (0))))))))) 13
+t0-bytes n0 n1 n2 n3 n4 n5 n6 n7 s0 s1 s2 s3 s4 s5 s6 s7 =
+  cons13 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (grind (and255 n0 (omega (s0)), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (wrap-pos (n1 * 2 ^ 5) (omega (s1)), and255 (n1 * 2 ^ 5) (omega (s1)), or-disjoint 5 (n0 / 2 ^ 8) ((n1 * 2 ^ 5) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n1 / 2 ^ 3) (omega (s1)), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (wrap-pos (n2 * 2 ^ 2) (omega (s2)), and255 (n2 * 2 ^ 2) (omega (s2)), or-disjoint 2 (n1 / 2 ^ 11) ((n2 * 2 ^ 2) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n2 / 2 ^ 6) (omega (s2)), wrap-pos (n3 * 2 ^ 7) (omega (s3)), and255 (n3 * 2 ^ 7) (omega (s3)), or-disjoint 7 ((n2 / 2 ^ 6) % 256) ((n3 * 2 ^ 7) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n3 / 2 ^ 1) (omega (s3)), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (wrap-pos (n4 * 2 ^ 4) (omega (s4)), and255 (n4 * 2 ^ 4) (omega (s4)), or-disjoint 4 (n3 / 2 ^ 9) ((n4 * 2 ^ 4) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n4 / 2 ^ 4) (omega (s4)), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (wrap-pos (n5 * 2 ^ 1) (omega (s5)), and255 (n5 * 2 ^ 1) (omega (s5)), or-disjoint 1 (n4 / 2 ^ 12) ((n5 * 2 ^ 1) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n5 / 2 ^ 7) (omega (s5)), wrap-pos (n6 * 2 ^ 6) (omega (s6)), and255 (n6 * 2 ^ 6) (omega (s6)), or-disjoint 6 ((n5 / 2 ^ 7) % 256) ((n6 * 2 ^ 6) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (and255 (n6 / 2 ^ 2) (omega (s6)), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (wrap-pos (n7 * 2 ^ 3) (omega (s7)), and255 (n7 * 2 ^ 3) (omega (s7)), or-disjoint 3 (n6 / 2 ^ 10) ((n7 * 2 ^ 3) % 256) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega), s0, s1, s2, s3, s4, s5, s6, s7))
+    (grind (s0, s1, s2, s3, s4, s5, s6, s7))

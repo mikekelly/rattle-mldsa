@@ -13,7 +13,7 @@ from RattleLanguage.Syntax use i32
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
 from Rattle.mldsa.crate.proofs.Lemmas use and15, and-sign-ones
 from Rattle.mldsa.specs use zq, within, in_range, decomposed
-from Rattle.fips204.specs.Fips204 use Decompose, UseHint, is_positive, γ₂, ML_DSA_44, ML_DSA_65, ML_DSA_87
+from Rattle.fips204.specs.Fips204 use Decompose, UseHint, is_positive, γ₂, ML_DSA_44, ML_DSA_65, ML_DSA_87, sub_q
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
 -- ML-DSA-65 and ML-DSA-87 have the same γ₂, (q − 1)/32 = 261,888, the code's; Decompose and
@@ -60,3 +60,9 @@ and15-mod (pos n) low high =
   ]
 and15-mod (negsuc zero) low high = and-sign-ones (pos 15) (grind)
 and15-mod (negsuc (suc k)) low high = absurd (grind (low))
+
+-- BitPack's b − w in ℤ_q (the twin's sub_q) is the integer b − w when that lies in [0, q).
+pub sub_q-int : (b : ℕ) (v : ℤ) → b < 8380417 → v ≤ℤ pos b → pos b -ℤ v <ℤ pos 8380417
+  → pos (sub_q b (zq v)) ≡ pos b -ℤ v
+sub_q-int b (pos n) small le lt = grind (small, le, lt, integers)
+sub_q-int b (negsuc m) small le lt = grind (small, le, lt, integers)

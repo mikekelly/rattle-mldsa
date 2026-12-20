@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use
 from RattleIntegers.Integer use neg_ℤ, negsuc, floor_div
 from native.List use get_elem?
 from RattleIntegers.Integer use modulo
-from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, IntegerToBits, concat_bits
+from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.types use
@@ -57,15 +57,25 @@ power2rounded t t0 t1 = (t1 ≡ pos (Power2Round (zq t)).0) × (zq t0 ≡ (Power
 abbrev pub decomposed : FipsParameterSet → ℤ → ℤ → ℤ → Type 0
 decomposed p r r0 r1 = (r1 ≡ pos (Decompose p (zq r)).0) × (zq r0 ≡ (Decompose p (zq r)).1)
 
--- A SIMD unit's coefficients as FIPS 204's SimpleBitPack (Algorithm 16) writes them, c bits each:
+-- The bit string IntegerToBits(f(x₀), c) ‖ … ‖ IntegerToBits(f(x₇), c) of a SIMD unit's coefficients.
+abbrev pub unit_bits_of : (ℤ → ℕ) → ℕ → List ℤ → List Bool
+unit_bits_of f c xs = concat_bits (map (λ x. IntegerToBits (f x) c) xs)
+
+-- A unit's coefficients as FIPS 204's SimpleBitPack (Algorithm 16) writes them, c bits each:
 -- IntegerToBits(w₀, c) ‖ … ‖ IntegerToBits(w₇, c), for the residues w_i of the coefficients.
 abbrev pub unit_bits : ℕ → List ℤ → List Bool
-unit_bits c xs = concat_bits (map (λ x. IntegerToBits (zq x) c) xs)
+unit_bits c xs = unit_bits_of zq c xs
 
--- The number whose c-bit digits, from the least significant, are the residues of xs.
-abbrev pub unit_num : ℕ → List ℤ → ℕ
-unit_num c [] = 0
-unit_num c (x ∷ xs) = zq x + 2 ^ c * unit_num c xs
+-- A unit's coefficients as BitPack(w, a, b) (Algorithm 17) writes them, c = bitlen(a + b) bits
+-- each: IntegerToBits(b − w₀, c) ‖ … ‖ IntegerToBits(b − w₇, c), with b − w_i in ℤ_q (the twin's
+-- sub_q), as the twin's BitPack has it.
+abbrev pub unit_bitpack : ℕ → ℕ → List ℤ → List Bool
+unit_bitpack c b xs = unit_bits_of (λ x. sub_q b (zq x)) c xs
+
+-- The number whose c-bit digits, from the least significant, are f of xs.
+abbrev pub unit_num_of : (ℤ → ℕ) → ℕ → List ℤ → ℕ
+unit_num_of f c [] = 0
+unit_num_of f c (x ∷ xs) = f x + 2 ^ c * unit_num_of f c xs
 
 -- ---- Lists of coefficients: a unit's values
 

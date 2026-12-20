@@ -8,6 +8,7 @@
 use crate::{constants::BITS_IN_LOWER_PART_OF_T, simd::portable::vector_type::Coefficients};
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 // If t0 is a signed representative, change it to an unsigned one and
 // vice versa.
@@ -23,6 +24,7 @@ fn change_t0_interval(t0: i32) -> i32
 pub fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 13) × specs.ranged (neg_ℤ (pos 4095)) (pos 4096) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 13 4096 simd_unit.now.values) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 13)` is a `requires`.
 
