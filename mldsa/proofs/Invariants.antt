@@ -55,8 +55,8 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits
+from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -451,7 +451,8 @@ matrix-compute_w_approx = record {
 
 abbrev pub encoding-commitment-serialize_vector {𝓁} : encoding-commitment-serialize_vector-given {𝓁, _}
 encoding-commitment-serialize_vector = record {
-  loop-i = λ now. now.offset ≡ now.i * 128;
+  loop-i = λ now. (now.offset ≡ now.i * 128) × (length now.serialized.old ≡ length now.args.serialized.old)
+    × (take (128 * now.i) now.serialized.old ≡ concat (map (λ v. SimpleBitPack (poly v) 15) (take now.i now.vector.now)));
 }
 
 abbrev pub encoding-error-deserialize {𝓁} : encoding-error-deserialize-given {𝓁, _}

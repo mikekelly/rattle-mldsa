@@ -15,7 +15,7 @@ from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
 from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen,
-    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack
+    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack, concat
 from Rattle.fips202.specs.Fips202 use of_fn, indices
 
 -- The first byte of X ‖ Y is X's, if X has 8 bits or more.
@@ -227,3 +227,45 @@ SimpleBitUnpack-is v b = refl
 pub BitUnpack-is : (v : List ℕ) (a b : ℕ) → BitUnpack v a b ≡ BitUnpack_i 256 b (bitlen (a + b)) (BytesToBits v)
 unfolding BitUnpack
 BitUnpack-is v a b = refl
+
+-- ---- Vectors: one polynomial's encoding after another
+
+drop-cons-g : {A : Type 0} (l : List A) (d : A) (k : ℕ) → k < length l → drop k l ≡ get_or l k d ∷ drop (suc k) l
+drop-cons-g [] d k lt = absurd (grind (lt))
+drop-cons-g (x ∷ xs) d zero lt = refl
+drop-cons-g (x ∷ xs) d (suc k) lt = drop-cons-g xs d k (grind (lt))
+
+pub of_fn-map : {A B : Type 0} (h : A → B) (l : List A) (d : A) (k n : ℕ) → k + n ≡ length l
+  → map (λ i. h (get_or l i d)) (indices k n) ≡ map h (drop k l)
+of_fn-map h l d k zero e = grind (lengths, elements, e)
+of_fn-map h l d k (suc n) e =
+  let ih = of_fn-map h l d (suc k) n (omega (e)) in
+  let dd = drop-cons-g l d k (omega (e)) in
+  grind (ih, dd)
+
+pub concat-map-next : {A : Type 0} (g : A → List ℕ) (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x
+  → concat (map g (take (i + 1) xs)) ≡ concat (map g (take i xs)) ++ g x
+concat-map-next g xs i x at =
+  let split : take (i + 1) xs ≡ take i xs ++ (x ∷ []) = take_next xs i at in
+  rw split (cm (take i xs) (x ∷ []) ∙ grind (append-nil))
+  where
+    cm : (ys zs : List _) → concat (map g (ys ++ zs)) ≡ concat (map g ys) ++ concat (map g zs)
+    cm [] zs = refl
+    cm (y ∷ ys) zs = grind (cm ys zs, append_assoc)
+
+-- A loop that writes g of the item at i through `&mut S[i·C..(i + 1)·C]`.
+pub lend-step-g : {A : Type 0} (S part newS : List ℕ) (i C : ℕ) (g : A → List ℕ) (xs : List A) (x : A)
+  → length part ≡ C → (i + 1) * C ≤ length S
+  → newS ≡ (take (i * C) (take ((i + 1) * C) S) ++ part) ++ drop ((i + 1) * C) S
+  → take (C * i) S ≡ concat (map g (take i xs))
+  → get_elem? xs i ≡ Some x
+  → part ≡ g x
+  → take (C * (i + 1)) newS ≡ concat (map g (take (i + 1) xs))
+lend-step-g S part newS i C g xs x lp fits ns old at unit =
+  let e1 : (i + 1) * C ≡ i * C + length part = grind (lp) in
+  let e2 : C * (i + 1) ≡ i * C + length part = grind (lp) in
+  let e3 : C * i ≡ i * C = grind in
+  let pre = lend-prefix S part (i * C) (omega (lp, fits, e1)) in
+  let more = concat-map-next g xs i x at in
+  let ns' : newS ≡ (take (i * C) (take (i * C + length part) S) ++ part) ++ drop (i * C + length part) S = rw (← e1) ns in
+  rw (e2, ns', pre, ← e3, old, unit, more) refl

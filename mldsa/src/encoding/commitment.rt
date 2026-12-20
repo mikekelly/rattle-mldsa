@@ -5,6 +5,7 @@
 use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::commitment};
 
 ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 #[inline(always)]
 fn serialize(re: &PolynomialRingElement, serialized: &mut [u8])
@@ -29,6 +30,10 @@ pub(crate) fn serialize_vector(ring_element_size: usize, vector: &[PolynomialRin
     requires { (ring_element_size ≡ 128) × (length vector.now * 128 ≤ length serialized.old) }
     requires { specs.polys_ranged (pos 0) (pos 15) vector.now }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → fips.k p ≡ length vector.now
+            → take (128 * length vector.now) serialized.new ≡ fips.w1Encode p (map specs.poly vector.now)
+    }
 {
     let mut offset: usize = 0;
 

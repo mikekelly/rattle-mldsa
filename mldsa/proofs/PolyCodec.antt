@@ -14,9 +14,12 @@ from native.Nat use mod-eq_of_lt
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.mldsa.specs use zq, units_bytes
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
-from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units, BitPack-units, lend-step, units-decode, sbu-append, bu-append, SimpleBitUnpack-is, BitUnpack-is
+from Rattle.mldsa.crate.proofs.Compose use lend-step-g, of_fn-map, units_bytes-next, SimpleBitPack-units, BitPack-units, lend-step, units-decode, sbu-append, bu-append, SimpleBitUnpack-is, BitUnpack-is
 from Rattle.mldsa.crate.proofs.Lemmas use changed_below-new
-from Rattle.fips204.specs.Fips204 use SimpleBitUnpack_i, BitUnpack_i, BytesToBits
+from Rattle.fips204.specs.Fips204 use SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, w1Encode, γ₂, k, vec_at, ML_DSA_44, ML_DSA_65, ML_DSA_87
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+from Rattle.mldsa.specs use poly
 from Rattle.core.specs.Sequences.Slice use between
 from std.List use map
 from Rattle.fips204.specs.Fips204 use sub_q
@@ -38,7 +41,9 @@ from Rattle.mldsa.crate.needs use
     encoding-t0-deserialize-returns-clause-twin-goal,
     encoding-gamma1-deserialize-returns-clause-twin-goal,
     encoding-error-deserialize-returns-clause-twin2-goal,
-    encoding-error-deserialize-returns-clause-twin4-goal
+    encoding-error-deserialize-returns-clause-twin4-goal,
+    encoding-commitment-serialize_vector-loop-i-preserved-goal,
+    encoding-commitment-serialize_vector-returns-clause-twin-goal
 
 pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
 encoding-t1-serialize-loop-i-preserved known =
@@ -288,3 +293,46 @@ encoding-error-deserialize-returns-clause-twin4 known e =
   let dec = units-decode (λ n Z. BitUnpack_i n 4 4 Z) 4 (λ Z. refl) (λ m n Z1 Z2 l. bu-append m n 4 4 Z1 Z2 l)
     us ser (grind (known.requires, inv.0, e)) each in
   rw known.end-output (grind (dec, inv.0) ∙ sym (BitUnpack-is ser 4 4))
+
+pub encoding-commitment-serialize_vector-loop-i-preserved {𝓁} : encoding-commitment-serialize_vector-loop-i-preserved-goal {𝓁}
+encoding-commitment-serialize_vector-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let S = known.loop-i.serialized in
+  let vs = known.args.vector.now in
+  let r = known.requires.unnamed-1 in
+  let below : i < length vs = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below, r, known.ranges.serialized-length, known.wide_words.address_space)) in
+  let lends = known.index.ensures.value in
+  let lp : length known.borrow.new ≡ 128 = grind (known.borrow.length, lends.0, lengths, inv.0, inv.1, below, r) in
+  let ns : known.borrow-index.new ≡ (take (i * 128) (take ((i + 1) * 128) S) ++ known.borrow.new) ++ drop ((i + 1) * 128) S =
+    grind (lends.1, known.end-value, inv.0, r) in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.offset.is, inv.0, r)
+    , grind (known.borrow-index.length, inv.1)
+    , lend-step-g S known.borrow.new known.borrow-index.new i 128 (λ v. SimpleBitPack (poly v) 15) vs known.element-vector.value lp
+        (grind (inv.1, below, r)) ns inv.2 known.element-vector.is known.serialize.ensures.twin
+    )
+
+w1-unfold : (p : FipsParameterSet) → γ₂ p ≡ 261888 → (w : List (List ℕ))
+  → w1Encode p w ≡ concat (of_fn (k p) (λ i. SimpleBitPack (vec_at w i) 15))
+unfolding w1Encode
+w1-unfold ML_DSA_44 g w = absurd (grind (g))
+w1-unfold ML_DSA_65 g w = refl
+w1-unfold ML_DSA_87 g w = refl
+
+pub encoding-commitment-serialize_vector-returns-clause-twin {𝓁} : encoding-commitment-serialize_vector-returns-clause-twin-goal {𝓁}
+encoding-commitment-serialize_vector-returns-clause-twin known p g kp =
+  let inv = known.loop-i.invariant in
+  let vs = known.args.vector.now in
+  let done : length vs ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let same : known.loop-i.i ≡ length vs = omega (done, known.loop-i.is-between, known.len.ensures.value) in
+  let all : take (length vs) vs ≡ vs = take_of_length-le vs (omega) in
+  let o = of_fn-map (λ v. SimpleBitPack v 15) (map poly vs) [] 0 (length vs) (grind (lengths)) in
+  let mm = map-map' vs in
+  rw (known.end-serialized, w1-unfold p g (map poly vs), kp)
+    (grind (inv.2, same, all, o, mm, kp, g))
+  where
+    map-map' : (l : List _) → map (λ v. SimpleBitPack v 15) (map poly l) ≡ map (λ v. SimpleBitPack (poly v) 15) l
+    map-map' [] = refl
+    map-map' (x ∷ xs) = grind (map-map' xs)
