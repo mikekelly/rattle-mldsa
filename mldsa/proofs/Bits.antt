@@ -404,3 +404,33 @@ pub eta4-bytes : (c0 c1 c2 c3 c4 c5 c6 c7 : ℕ) → c0 < 16 → c1 < 16 → c2 
 eta4-bytes c0 c1 c2 c3 c4 c5 c6 c7 s0 s1 s2 s3 s4 s5 s6 s7 =
   cons4 _ _ _ _ _ _ _ _ (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7))
     (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+
+-- t1's encoding of four 10-bit values n_i, byte by byte as the code computes it: the five
+-- bytes of n₀ + 2^10 · n₁ + 2^20 · n₂ + 2^30 · n₃.
+pub t1-bytes : (n0 n1 n2 n3 : ℕ) → n0 < 1024 → n1 < 1024 → n2 < 1024 → n3 < 1024
+  → ((positive_part (bitwise bit_and i32 (pos n0) (pos 255))) ≡ (n0 + 1024 * n1 + 1048576 * n2 + 1073741824 * n3) / 256 ^ 0 % 256) × ((bit_or (((positive_part (bitwise bit_and i32 (pos n1) (pos 63))) * (2 ^ 2)) % (2 ^ 8)) (positive_part (bitwise bit_and i32 (floor_div (pos n0) (2 ^ 8)) (pos 3)))) ≡ (n0 + 1024 * n1 + 1048576 * n2 + 1073741824 * n3) / 256 ^ 1 % 256) × ((bit_or (((positive_part (bitwise bit_and i32 (pos n2) (pos 15))) * (2 ^ 4)) % (2 ^ 8)) (positive_part (bitwise bit_and i32 (floor_div (pos n1) (2 ^ 6)) (pos 15)))) ≡ (n0 + 1024 * n1 + 1048576 * n2 + 1073741824 * n3) / 256 ^ 2 % 256) × ((bit_or (((positive_part (bitwise bit_and i32 (pos n3) (pos 3))) * (2 ^ 6)) % (2 ^ 8)) (positive_part (bitwise bit_and i32 (floor_div (pos n2) (2 ^ 4)) (pos 63)))) ≡ (n0 + 1024 * n1 + 1048576 * n2 + 1073741824 * n3) / 256 ^ 3 % 256) × ((positive_part (bitwise bit_and i32 (floor_div (pos n3) (2 ^ 2)) (pos 255))) ≡ (n0 + 1024 * n1 + 1048576 * n2 + 1073741824 * n3) / 256 ^ 4 % 256)
+t1-bytes n0 n1 n2 n3 s0 s1 s2 s3 =
+  ( grind (and-pos n0 255 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 8 n0, s0, s1, s2, s3)
+  , grind (and-pos n1 63 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 6 n1, and-pos (n0 / 2 ^ 8) 3 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 2 (n0 / 2 ^ 8), or-hl 2 ((n1 % 64 * 2 ^ 2) % 2 ^ 8) ((n0 / 2 ^ 8) % 4) (omega) (omega), s0, s1, s2, s3)
+  , grind (and-pos n2 15 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 4 n2, and-pos (n1 / 2 ^ 6) 15 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 4 (n1 / 2 ^ 6), or-hl 4 ((n2 % 16 * 2 ^ 4) % 2 ^ 8) ((n1 / 2 ^ 6) % 16) (omega) (omega), s0, s1, s2, s3)
+  , grind (and-pos n3 3 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 2 n3, and-pos (n2 / 2 ^ 4) 63 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 6 (n2 / 2 ^ 4), or-hl 6 ((n3 % 4 * 2 ^ 6) % 2 ^ 8) ((n2 / 2 ^ 4) % 64) (omega) (omega), s0, s1, s2, s3)
+  , grind (and-pos (n3 / 2 ^ 2) 255 (omega (s0, s1, s2, s3)) (omega), bit_and-two-pow-sub-one 8 (n3 / 2 ^ 2), s0, s1, s2, s3) )
+
+pub ten : (xs : List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 : ℕ) → length xs ≡ 10
+  → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1 → get_elem? xs 2 ≡ Some a2 → get_elem? xs 3 ≡ Some a3 → get_elem? xs 4 ≡ Some a4 → get_elem? xs 5 ≡ Some a5 → get_elem? xs 6 ≡ Some a6 → get_elem? xs 7 ≡ Some a7 → get_elem? xs 8 ≡ Some a8 → get_elem? xs 9 ≡ Some a9
+  → xs ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ []
+ten ([]) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9)
+ten (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = absurd (grind (l))
+
+pub cons10 : {A : Type 0} (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 → a8 ≡ b8 → a9 ≡ b9 → a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ []
+cons10 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9)

@@ -17,6 +17,7 @@ from Rattle.mldsa.crate.given use
     simd-portable-encoding-error-deserialize_when_eta_is_4-given,
     simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
     simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
+    simd-portable-encoding-t1-serialize-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -136,6 +137,21 @@ simd-portable-arithmetic-use_hint = record {
         × ((p : FipsParameterSet) (h : ℕ) (r : ℤ) → γ₂ p ≡ 261888 → a ≡ pos h → get_elem? now.simd_unit.now.values k ≡ Some r
             → b ≡ pos (UseHint p h (zq r))))
         now.args.hint.old.values now.hint.old.values now.i;
+}
+
+-- ---- simd/portable/encoding/t1.rt
+
+-- The five bytes from 5k on, for each k before i, are those of the four 10-bit coefficients
+-- from 4k on.
+abbrev pub simd-portable-encoding-t1-serialize {𝓁} : simd-portable-encoding-t1-serialize-given {𝓁, _}
+simd-portable-encoding-t1-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 10)
+    × (ranged (pos 0) (pos 1023) now.simd_unit.now.values
+        → (k : ℕ) (a0 a1 a2 a3 : ℤ) → k < now.i
+        → get_elem? now.simd_unit.now.values (4 * k) ≡ Some a0 → get_elem? now.simd_unit.now.values (4 * k + 1) ≡ Some a1
+        → get_elem? now.simd_unit.now.values (4 * k + 2) ≡ Some a2 → get_elem? now.simd_unit.now.values (4 * k + 3) ≡ Some a3
+        → (t : ℕ) → t < 5
+        → get_elem? now.serialized.old (5 * k + t) ≡ Some ((zq a0 + 1024 * zq a1 + 1048576 * zq a2 + 1073741824 * zq a3) / 256 ^ t % 256));
 }
 
 -- ---- simd/portable/encoding/error.rt

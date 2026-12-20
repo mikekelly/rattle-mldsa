@@ -4,10 +4,17 @@
 
 use crate::{constants::BITS_IN_UPPER_PART_OF_T, simd::portable::vector_type::Coefficients};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+
 #[inline(always)]
 pub fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { length serialized.old ≡ 10 }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin {
+        specs.ranged (pos 0) (pos 1023) simd_unit.now.values
+            → serialized.new ≡ fips.BitsToBytes (specs.unit_bits 10 simd_unit.now.values)
+    }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 10)` is a `requires`.
 
