@@ -175,6 +175,10 @@ pub(crate) fn infinity_norm_exceeds(simd_unit: &Coefficients, bound: i32) -> boo
     requires { (pos 0 <ℤ bound) × specs.bounded 8380416 simd_unit.now.values }
     ensures { result ≡ false → specs.ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) simd_unit.now.values }
     ensures exact { specs.ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) simd_unit.now.values → result ≡ false }
+    ensures twin {
+        (b : ℕ) → bound ≡ pos b → specs.bounded 4190208 simd_unit.now.values
+            → ((result ≡ false) ↔ specs.norm_below b simd_unit.now.values)
+    }
 {
     // The result is accumulated in an integer rather than a `bool`,
     // since C extraction turns a `bool` `|` into a short-circuiting

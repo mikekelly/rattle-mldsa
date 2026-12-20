@@ -88,6 +88,7 @@ impl PolynomialRingElement {
     pub(crate) fn infinity_norm_exceeds(&self, bound: i32) -> bool
         requires { (pos 0 <ℤ bound) × specs.units_bounded 8380416 self.now.simd_units }
         ensures { result ≡ false → specs.units_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) self.now.simd_units }
+        ensures exact { specs.units_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) self.now.simd_units → result ≡ false }
     {
         let mut result = false;
         for i in 0..self.simd_units.len() {

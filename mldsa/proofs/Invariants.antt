@@ -276,8 +276,10 @@ polynomial-impl-PolynomialRingElement-from_i32_array = record {
 
 abbrev pub polynomial-impl-PolynomialRingElement-infinity_norm_exceeds {𝓁} : polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-given {𝓁, _}
 polynomial-impl-PolynomialRingElement-infinity_norm_exceeds = record {
-  loop-i = λ now. now.result ≡ false → (k : ℕ) (u : _) → k < now.i → get_elem? now.self.now.simd_units k ≡ Some u
-    → ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) u.values;
+  loop-i = λ now. (now.result ≡ false → (k : ℕ) (u : _) → k < now.i → get_elem? now.self.now.simd_units k ≡ Some u
+    → ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) u.values)
+    × (((k : ℕ) (u : _) → k < now.i → get_elem? now.self.now.simd_units k ≡ Some u
+        → ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) u.values) → now.result ≡ false);
 }
 
 abbrev pub polynomial-impl-PolynomialRingElement-add {𝓁} : polynomial-impl-PolynomialRingElement-add-given {𝓁, _}
@@ -305,8 +307,10 @@ ntt-ntt_multiply_montgomery = record {
 
 abbrev pub arithmetic-vector_infinity_norm_exceeds {𝓁} : arithmetic-vector_infinity_norm_exceeds-given {𝓁, _}
 arithmetic-vector_infinity_norm_exceeds = record {
-  loop-i = λ now. now.result ≡ false → (k : ℕ) (p : _) → k < now.i → get_elem? now.vector.now k ≡ Some p
-    → units_ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) p.simd_units;
+  loop-i = λ now. (now.result ≡ false → (k : ℕ) (p : _) → k < now.i → get_elem? now.vector.now k ≡ Some p
+    → units_ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) p.simd_units)
+    × (((k : ℕ) (p : _) → k < now.i → get_elem? now.vector.now k ≡ Some p
+        → units_ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) p.simd_units) → now.result ≡ false);
 }
 
 abbrev pub arithmetic-shift_left_then_reduce {𝓁} : arithmetic-shift_left_then_reduce-given {𝓁, _}

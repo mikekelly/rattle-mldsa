@@ -44,7 +44,7 @@ ntt-ntt_multiply_montgomery-returns known =
 
 pub arithmetic-vector_infinity_norm_exceeds-returns {𝓁} : arithmetic-vector_infinity_norm_exceeds-returns-goal {𝓁}
 arithmetic-vector_infinity_norm_exceeds-returns known f k p at_p =
-  known.loop-i.invariant f k p (omega (at_bound known.args.vector.now k at_p, known.loop-i-test.is, known.len.ensures.value)) at_p
+  known.loop-i.invariant.0 f k p (omega (at_bound known.args.vector.now k at_p, known.loop-i-test.is, known.len.ensures.value)) at_p
 
 pub arithmetic-shift_left_then_reduce-returns {𝓁} : arithmetic-shift_left_then_reduce-returns-goal {𝓁}
 arithmetic-shift_left_then_reduce-returns known =

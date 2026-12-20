@@ -33,10 +33,11 @@ from Rattle.mldsa.crate.needs use
     simd-portable-arithmetic-shift_left_then_reduce-returns-clause-residue-goal,
     simd-portable-arithmetic-decompose_element-returns-clause-twin-goal,
     simd-portable-arithmetic-use_one_hint-returns-clause-twin-goal,
-    simd-portable-arithmetic-use_hint-returns-clause-twin-goal
-from Rattle.mldsa.crate.proofs.Twin use decompose-γ, usehint-γ, decompose-low, decompose-top, and15-mod
+    simd-portable-arithmetic-use_hint-returns-clause-twin-goal,
+    simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin-goal
+from Rattle.mldsa.crate.proofs.Twin use decompose-γ, usehint-γ, decompose-low, decompose-top, and15-mod, abs_q-range
 from Rattle.mldsa.crate.proofs.Lemmas use same-at
-from Rattle.mldsa.specs use zq
+from Rattle.mldsa.specs use zq, in_range
 from Rattle.fips204.specs.Fips204 use ML_DSA_65
 
 pub simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns {𝓁} : simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-goal {𝓁}
@@ -234,3 +235,20 @@ simd-portable-arithmetic-use_hint-returns-clause-twin known p g i r h w at_r at_
   let w_is : w ≡ c.0 = grind (known.end-hint, at_w, c.1) in
   let e = c.2.1 p h r g refl at_r in
   w_is ∙ e
+
+pub simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin {𝓁} : simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin-goal {𝓁}
+simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin known b be bd =
+  let inv = known.loop-i.invariant in
+  let r = known.loop-i.result in
+  let all : length known.args.simd_unit.now.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  ( λ f i v at.
+      let zero : r ≡ 0 = grind (f, inv.0) in
+      let rng = inv.1 zero i v (omega (at_bound known.args.simd_unit.now.values i at, all)) at in
+      (abs_q-range v b (bd i v at)).0 (grind (rng, be))
+  , λ n.
+      let up : (k : ℕ) (v : ℤ) → k < known.loop-i.i → get_elem? known.args.simd_unit.now.values k ≡ Some v
+          → in_range (pos 1 -ℤ known.args.bound) (known.args.bound -ℤ pos 1) v =
+        λ k v lt at. grind ((abs_q-range v b (bd k v at)).1 (n k v at), be) in
+      let zero : r ≡ 0 = inv.2 up in
+      grind (zero)
+  )

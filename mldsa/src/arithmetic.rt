@@ -19,6 +19,7 @@ ghost { from RattleIntegers.Integer use neg_ℤ };
 pub(crate) fn vector_infinity_norm_exceeds(vector: &[PolynomialRingElement], bound: i32) -> bool
     requires { (pos 0 <ℤ bound) × specs.polys_bounded 8380416 vector.now }
     ensures { result ≡ false → specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now }
+    ensures exact { specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now → result ≡ false }
 {
     let mut result = false;
     for i in 0..vector.len() {

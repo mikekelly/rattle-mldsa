@@ -72,7 +72,7 @@ polynomial-impl-PolynomialRingElement-from_i32_array-returns known =
 
 pub polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns {𝓁} : polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns-goal {𝓁}
 polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns known f j u at_u =
-  known.loop-i.invariant f j u (omega (at_bound known.args.self.now.simd_units j at_u, known.loop-i-test.is, known.len.ensures.value)) at_u
+  known.loop-i.invariant.0 f j u (omega (at_bound known.args.self.now.simd_units j at_u, known.loop-i-test.is, known.len.ensures.value)) at_u
 
 pub polynomial-impl-PolynomialRingElement-add-returns {𝓁} : polynomial-impl-PolynomialRingElement-add-returns-goal {𝓁}
 polynomial-impl-PolynomialRingElement-add-returns known =

@@ -77,6 +77,11 @@ abbrev pub unit_num_of : (ℤ → ℕ) → ℕ → List ℤ → ℕ
 unit_num_of f c [] = 0
 unit_num_of f c (x ∷ xs) = f x + 2 ^ c * unit_num_of f c xs
 
+-- Every coefficient's residue w has |w mod± q| < b: FIPS 204's ‖w‖∞ < b, as the twin's abs_q
+-- measures it (its poly_norm is the largest abs_q).
+abbrev pub norm_below : ℕ → List ℤ → Type 0
+norm_below b xs = (i : ℕ) (v : ℤ) → get_elem? xs i ≡ Some v → abs_q (zq v) < b
+
 -- ---- Lists of coefficients: a unit's values
 
 -- Every coefficient is within b: hax's `is_i32b_array b xs`.

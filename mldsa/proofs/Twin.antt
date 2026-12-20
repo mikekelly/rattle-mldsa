@@ -13,7 +13,7 @@ from RattleLanguage.Syntax use i32
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
 from Rattle.mldsa.crate.proofs.Lemmas use and15, and-sign-ones
 from Rattle.mldsa.specs use zq, within, in_range, decomposed
-from Rattle.fips204.specs.Fips204 use Decompose, UseHint, is_positive, γ₂, ML_DSA_44, ML_DSA_65, ML_DSA_87, sub_q
+from Rattle.fips204.specs.Fips204 use Decompose, UseHint, is_positive, γ₂, ML_DSA_44, ML_DSA_65, ML_DSA_87, sub_q, abs_q
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
 -- ML-DSA-65 and ML-DSA-87 have the same γ₂, (q − 1)/32 = 261,888, the code's; Decompose and
@@ -75,3 +75,10 @@ zq-sub b x sb sx = grind (sb, sx, integers)
 pub zq-nat : (v : ℤ) → pos 0 ≤ℤ v → v <ℤ pos 8380417 → v ≡ pos (zq v)
 zq-nat (pos n) lo hi = grind (hi, integers)
 zq-nat (negsuc m) lo hi = absurd (grind (lo))
+
+-- For |v| ≤ (q − 1)/2, the twin's |v mod± q| is |v|: below b exactly when v is in (−b, b).
+pub abs_q-range : (v : ℤ) (b : ℕ) → within 4190208 v
+  → (in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) v → abs_q (zq v) < b)
+  × (abs_q (zq v) < b → in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) v)
+abs_q-range (pos n) b w = (λ r. grind (r, w, integers), λ a. grind (a, w, integers))
+abs_q-range (negsuc m) b w = (λ r. grind (r, w, integers), λ a. grind (a, w, integers))
