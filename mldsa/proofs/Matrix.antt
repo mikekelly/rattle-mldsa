@@ -11,8 +11,13 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
 from Rattle.mldsa.crate.proofs.Lemmas use
     at-written, polys_progress-set, polys_progress-done, polys_progress-all, polys_bounded-set, row_progress-set,
-    row_progress-at, row_progress-finish, units_bounded-add, units_bounded-sub, units_bounded-mono
-from Rattle.mldsa.specs use units_bounded, polys_bounded
+    row_progress-at, row_progress-finish, units_bounded-add, units_bounded-sub, units_bounded-mono, same-at
+from Rattle.mldsa.specs use units_bounded, polys_bounded, poly
+from Rattle.mldsa.crate.proofs.Compose use changed_below-step, take-at-g, vec_at-map, map-indices
+from Rattle.fips204.specs.Fips204 use zip_with, add_q, sub_q, vec_at
+from std.List use map
+from native.List use take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, set-set
 from native.Nat use mod-eq_of_lt
@@ -26,6 +31,8 @@ from Rattle.mldsa.crate.needs use
     matrix-vector_times_ring_element-returns-goal,
     matrix-add_vectors-loop-i-preserved-goal,
     matrix-subtract_vectors-loop-i-preserved-goal,
+    matrix-add_vectors-returns-clause-twin-goal,
+    matrix-subtract_vectors-returns-clause-twin-goal,
     matrix-compute_w_approx-loop-j-preserved-goal,
     matrix-compute_w_approx-barrett_reduce-requires-goal,
     matrix-compute_w_approx-loop-i-preserved-goal
@@ -124,6 +131,13 @@ matrix-add_vectors-loop-i-preserved ghosts known =
   rw (known.wide_words.address_space, next)
     ( grind (lengths, inv.0)
     , polys_progress-set _ _ known.loop-i.lhs i _ inv.1 sum
+    , changed_below-step _ known.args.lhs.old known.loop-i.lhs i known.borrow-add.new inv.2
+        (grind (lengths, inv.0, known.loop-i-test.is, known.requires.unnamed-1))
+        (λ a at_a c at_c.
+          let same-a : a ≡ known.element-lhs.value =
+            same-at known.args.lhs.old i a known.element-lhs.value at_a (sym (inv.2.2 i (omega)) ∙ known.element-lhs.is) in
+          let same-c : c ≡ known.element-rhs.value = same-at known.args.rhs.now i c known.element-rhs.value at_c known.element-rhs.is in
+          rw (same-a, same-c) known.add.ensures.twin)
     )
 
 pub matrix-subtract_vectors-loop-i-preserved {𝓁} : matrix-subtract_vectors-loop-i-preserved-goal {𝓁}
@@ -137,6 +151,13 @@ matrix-subtract_vectors-loop-i-preserved ghosts known =
   rw (known.wide_words.address_space, next)
     ( grind (lengths, inv.0)
     , polys_progress-set _ _ known.loop-i.lhs i _ inv.1 diff
+    , changed_below-step _ known.args.lhs.old known.loop-i.lhs i known.borrow-subtract.new inv.2
+        (grind (lengths, inv.0, known.loop-i-test.is, known.requires.unnamed-1))
+        (λ a at_a c at_c.
+          let same-a : a ≡ known.element-lhs.value =
+            same-at known.args.lhs.old i a known.element-lhs.value at_a (sym (inv.2.2 i (omega)) ∙ known.element-lhs.is) in
+          let same-c : c ≡ known.element-rhs.value = same-at known.args.rhs.now i c known.element-rhs.value at_c known.element-rhs.is in
+          rw (same-a, same-c) known.subtract.ensures.twin)
     )
 
 pub matrix-compute_w_approx-loop-j-preserved {𝓁} : matrix-compute_w_approx-loop-j-preserved-goal {𝓁}
@@ -177,3 +198,43 @@ matrix-compute_w_approx-loop-i-preserved known =
       | inr other ↦ let old = inv.1 k p other.1 in (λ below. old.0 (omega (below, other.0)), λ later. old.1 (omega later))
       ]
     )
+
+pub matrix-add_vectors-returns-clause-twin {𝓁} : matrix-add_vectors-returns-clause-twin-goal {𝓁}
+matrix-add_vectors-returns-clause-twin ghosts known =
+  let inv = known.loop-i.invariant in
+  let L = known.loop-i.lhs in
+  let old = known.args.lhs.old in
+  let rhs = known.args.rhs.now in
+  let dim = known.args.dimension in
+  let done : dim ≤ known.loop-i.i = omega (known.loop-i-test.is) in
+  let each : (k : ℕ) (b : _) → get_elem? (take dim L) k ≡ Some b
+      → poly b ≡ zip_with add_q (vec_at (map poly old) k) (vec_at (map poly rhs) k) =
+    λ k b at.
+      let t = take-at-g L dim k b at in
+      let a = has_some old k (omega (t.0, known.requires.unnamed-1)) in
+      let c = has_some rhs k (omega (t.0, known.requires.unnamed-1)) in
+      let r = inv.2.1 k a.0 b (omega (t.0, done)) a.1 t.1 c.0 c.1 in
+      r ∙ grind (vec_at-map poly old k a.0 a.1, vec_at-map poly rhs k c.0 c.1) in
+  let m = map-indices poly (λ k. zip_with add_q (vec_at (map poly old) k) (vec_at (map poly rhs) k)) (take dim L) 0 dim
+    (grind (lengths, inv.0, known.requires.unnamed-1)) each in
+  rw known.end-lhs m
+
+pub matrix-subtract_vectors-returns-clause-twin {𝓁} : matrix-subtract_vectors-returns-clause-twin-goal {𝓁}
+matrix-subtract_vectors-returns-clause-twin ghosts known =
+  let inv = known.loop-i.invariant in
+  let L = known.loop-i.lhs in
+  let old = known.args.lhs.old in
+  let rhs = known.args.rhs.now in
+  let dim = known.args.dimension in
+  let done : dim ≤ known.loop-i.i = omega (known.loop-i-test.is) in
+  let each : (k : ℕ) (b : _) → get_elem? (take dim L) k ≡ Some b
+      → poly b ≡ zip_with sub_q (vec_at (map poly old) k) (vec_at (map poly rhs) k) =
+    λ k b at.
+      let t = take-at-g L dim k b at in
+      let a = has_some old k (omega (t.0, known.requires.unnamed-1)) in
+      let c = has_some rhs k (omega (t.0, known.requires.unnamed-1)) in
+      let r = inv.2.1 k a.0 b (omega (t.0, done)) a.1 t.1 c.0 c.1 in
+      r ∙ grind (vec_at-map poly old k a.0 a.1, vec_at-map poly rhs k c.0 c.1) in
+  let m = map-indices poly (λ k. zip_with sub_q (vec_at (map poly old) k) (vec_at (map poly rhs) k)) (take dim L) 0 dim
+    (grind (lengths, inv.0, known.requires.unnamed-1)) each in
+  rw known.end-lhs m

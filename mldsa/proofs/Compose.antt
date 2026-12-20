@@ -10,13 +10,13 @@ from std.Path use ap, subst, sym, ◌∙◌
 from std.List use map, map-map, append_assoc, append-nil
 from native.List use drop_of_length-le, drop-append as drop-append-n, set, get_elem?-eq-get_or, get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements, take-append_of_le, drop-take, drop-drop, take-append-drop
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, has_some
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, has_some, at_set_same, at_set_other
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
-from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly, add_post, sub_post
+from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly, add_post, sub_post, changed_below
 from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen,
-    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack, concat, zip_with, add_q
+    BytesToBits, SimpleBitUnpack_i, BitUnpack_i, SimpleBitUnpack, BitUnpack, concat, zip_with, add_q, vec_at
 from Rattle.fips202.specs.Fips202 use of_fn, indices
 
 -- The first byte of X ‖ Y is X's, if X has 8 bits or more.
@@ -405,3 +405,31 @@ pub map-zip : (g : ℕ → ℕ) (f : ℕ → ℕ → ℕ) (a b : List ℕ) → m
 map-zip g f [] b = refl
 map-zip g f (x ∷ a) [] = refl
 map-zip g f (x ∷ a) (y ∷ b) = grind (map-zip g f a b)
+
+-- One more entry changed, as a loop over a list's entries changes them.
+pub changed_below-step : {A : Type 0} (R : ℕ → A → A → Type 0) (old cur : List A) (n : ℕ) (b : A)
+  → changed_below R old cur n → n < length old → ((a : A) → get_elem? old n ≡ Some a → R n a b)
+  → changed_below R old (set cur n b) (n + 1)
+changed_below-step R old cur n b c lt here =
+  ( grind (lengths, c.0)
+  , λ k a b' klt at_a at_b.
+      let cases : (k < n) ⊎ (k ≡ n) = omega (klt) in
+      elim cases [
+        inl before ↦ c.1 k a b' before at_a (grind (at_b, at_set_other, before, lengths))
+      | inr same ↦
+          let e : b' ≡ b = grind (at_b, same, at_set_same, lengths, c.0, lt) in
+          rw (same, e) (here a (rw (← same) at_a))
+      ]
+  , λ k ge. grind (c.2 k (omega (ge)), at_set_other, ge, lengths)
+  )
+
+pub take-at-g : {A : Type 0} (l : List A) (n k : ℕ) (b : A) → get_elem? (take n l) k ≡ Some b → (k < n) × (get_elem? l k ≡ Some b)
+take-at-g [] n k b at = absurd (grind (at))
+take-at-g (x ∷ l) zero k b at = absurd (grind (at))
+take-at-g (x ∷ l) (suc n) zero b at = (omega, grind (at))
+take-at-g (x ∷ l) (suc n) (suc k) b at = let r = take-at-g l n k b at in (omega (r.0), r.1)
+
+pub vec_at-map : {A : Type 0} (f : A → List ℕ) (l : List A) (k : ℕ) (a : A) → get_elem? l k ≡ Some a → vec_at (map f l) k ≡ f a
+vec_at-map f [] k a at = absurd (grind (at))
+vec_at-map f (x ∷ l) zero a at = grind (at)
+vec_at-map f (x ∷ l) (suc k) a at = vec_at-map f l k a at

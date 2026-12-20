@@ -17,6 +17,10 @@ use crate::{
     polynomial::PolynomialRingElement,
 };
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+ghost { from native.List use take };
+
 // Not inlining this makes key generation 3x slower for avx2. Only `inline` this
 // function costs 30% performance too.
 /// Compute InvertNTT(Â ◦ ŝ₁) + s₂
@@ -105,6 +109,7 @@ pub(crate) fn add_vectors(dimension: usize, lhs: &mut [PolynomialRingElement], r
     requires { (dimension ≤ length lhs.old) × (dimension ≤ length rhs.now) × (a + b ≤ 2147483647) }
     requires { specs.polys_bounded a lhs.old × specs.polys_bounded b rhs.now }
     ensures { specs.polys_bounded (a + b) lhs.new }
+    ensures twin { map specs.poly (take dimension lhs.new) ≡ fips.vec_add dimension (map specs.poly lhs.old) (map specs.poly rhs.now) }
 {
     for i in 0..dimension {
         PolynomialRingElement::add(&mut lhs[i], &rhs[i]);
@@ -119,6 +124,7 @@ pub(crate) fn subtract_vectors(dimension: usize, lhs: &mut [PolynomialRingElemen
     requires { (dimension ≤ length lhs.old) × (dimension ≤ length rhs.now) × (a + b ≤ 2147483647) }
     requires { specs.polys_bounded a lhs.old × specs.polys_bounded b rhs.now }
     ensures { specs.polys_bounded (a + b) lhs.new }
+    ensures twin { map specs.poly (take dimension lhs.new) ≡ fips.vec_sub dimension (map specs.poly lhs.old) (map specs.poly rhs.now) }
 {
     for i in 0..dimension {
         PolynomialRingElement::subtract(&mut lhs[i], &rhs[i]);

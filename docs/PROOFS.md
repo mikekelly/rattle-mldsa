@@ -67,7 +67,17 @@ ntt::ntt_multiply_montgomery(lhs, rhs)
 ```
 
 AddNTT (Algorithm 44), coefficientwise subtraction (the twin's `vec_sub` of one polynomial), and
-MultiplyNTT (Algorithm 45) times 2⁻³², the Montgomery factor. How (`proofs/Compose.antt`):
+MultiplyNTT (Algorithm 45) times 2⁻³², the Montgomery factor. On vectors, `matrix::add_vectors`
+and `matrix::subtract_vectors` are the twin's `vec_add` and `vec_sub` (as AddVectorNTT, Algorithm
+46) of their first `dimension` polynomials:
+
+```
+ensures twin { map specs.poly (take dimension lhs.new) ≡ fips.vec_add dimension (map specs.poly lhs.old) (map specs.poly rhs.now) }
+```
+
+(and `fips.vec_sub` for `subtract_vectors`); their loops' invariants say that each polynomial
+before i is the sum (difference) of the old one and rhs's, and the rest unchanged
+(`changed_below-step`). How (`proofs/Compose.antt`):
 `lift-units` turns a relation between the coefficients of each SIMD unit into one between the
 polynomials' coefficient lists; `unit-add`, `unit-sub` and `unit-pointwise` give it per unit from
 the units' contracts (`modulo-add`, `modulo-sub`). Whether the operands are in the NTT domain is
@@ -284,6 +294,7 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | sigDecode accepting equal consecutive hint indices (`<` for `<=`) | refuted at y[j − 1] = y[j] = 0 |
 | sigDecode checking the padding only up to ω − 1 | refuted |
 | `ntt_multiply_montgomery` multiplying every unit by rhs's unit 0 | the loop's invariant refused |
+| `subtract_vectors` subtracting rhs[0] from every polynomial | refused |
 
 ## What is not proved
 
