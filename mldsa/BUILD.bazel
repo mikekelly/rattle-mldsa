@@ -5,6 +5,7 @@ rattle_library(
     name = "mldsa",
     deps = [
         "//fips204",
+        "@rattle_sha3//fips202",
         "@rattle//library/std",
         "@rattle_sha3//sha3",
     ],

@@ -16,6 +16,8 @@ pub mod Sampling
 pub mod Twin
 pub mod Bits
 pub mod UnitCodec
+pub mod Compose
+pub mod PolyCodec
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed

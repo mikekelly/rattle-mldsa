@@ -4,6 +4,8 @@
 
 use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::t1};
 
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+
 // Each coefficient takes up 10 bits.
 
 #[inline(always)]
@@ -13,6 +15,7 @@ pub(crate) fn serialize(
 )
     requires { length serialized.old ≡ 320 }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { specs.units_ranged (pos 0) (pos 1023) re.now.simd_units → serialized.new ≡ fips.SimpleBitPack (specs.poly re.now) 1023 }
 {
     const OUTPUT_BYTES_PER_SIMD_UNIT: usize = 10;
 

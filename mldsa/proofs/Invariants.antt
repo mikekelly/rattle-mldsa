@@ -18,6 +18,7 @@ from Rattle.mldsa.crate.given use
     simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
     simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
     simd-portable-encoding-t1-serialize-given, simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-given,
+    encoding-t1-serialize-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -51,7 +52,7 @@ from Rattle.mldsa.specs use
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
     add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed
+from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes
 from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -137,6 +138,15 @@ simd-portable-arithmetic-use_hint = record {
         × ((p : FipsParameterSet) (h : ℕ) (r : ℤ) → γ₂ p ≡ 261888 → a ≡ pos h → get_elem? now.simd_unit.now.values k ≡ Some r
             → b ≡ pos (UseHint p h (zq r))))
         now.args.hint.old.values now.hint.old.values now.i;
+}
+
+-- ---- encoding/: the bytes before the unit at i are the units' encodings, one after another
+
+abbrev pub encoding-t1-serialize {𝓁} : encoding-t1-serialize-given {𝓁, _}
+encoding-t1-serialize = record {
+  loop-i = λ now. (length now.serialized.old ≡ 320)
+    × (units_ranged (pos 0) (pos 1023) now.re.now.simd_units
+        → take (10 * now.i) now.serialized.old ≡ units_bytes zq 10 (take now.i now.re.now.simd_units));
 }
 
 -- ---- simd/portable/encoding/t1.rt

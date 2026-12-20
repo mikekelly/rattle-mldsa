@@ -1,0 +1,120 @@
+-- A polynomial's encoding is its units' encodings one after another: FIPS 204's bit-packings
+-- of 256 coefficients, cut at each SIMD unit of 8 (a whole number of bytes).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use map, map-map, append_assoc, append-nil
+from native.List use get_elem?, get_or, get_or-append, drop-append_of_le, lengths, elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.mldsa.specs use zq, unit_bits_of, units_bytes, flatten, poly
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.fips204.specs.Fips204 use IntegerToBits, BitsToBytes, BitsToBytes_i, bits_value, concat_bits, SimpleBitPack, BitPack, sub_q, bitlen
+from Rattle.fips202.specs.Fips202 use of_fn, indices
+
+-- The first byte of X ‖ Y is X's, if X has 8 bits or more.
+pub bv8-append : (X Y : List Bool) → 8 ≤ length X → bits_value 8 0 (X ++ Y) ≡ bits_value 8 0 X
+bv8-append X Y long =
+  grind (get_or-append X Y false 0 (omega (long)), get_or-append X Y false 1 (omega (long)),
+    get_or-append X Y false 2 (omega (long)), get_or-append X Y false 3 (omega (long)),
+    get_or-append X Y false 4 (omega (long)), get_or-append X Y false 5 (omega (long)),
+    get_or-append X Y false 6 (omega (long)), get_or-append X Y false 7 (omega (long)))
+
+pub btb_i-append : (m n : ℕ) (X Y : List Bool) → length X ≡ 8 * m
+  → BitsToBytes_i (m + n) (X ++ Y) ≡ BitsToBytes_i m X ++ BitsToBytes_i n Y
+btb_i-append zero n [] Y l = grind
+btb_i-append zero n (x ∷ X) Y l = absurd (grind (l))
+btb_i-append (suc m) n X Y l =
+  let b = bv8-append X Y (omega (l)) in
+  let d = drop-append_of_le 8 X Y (omega (l)) in
+  let ld : length (drop 8 X) ≡ 8 * m = grind (lengths, l) in
+  let ih = btb_i-append m n (drop 8 X) Y ld in
+  let e : suc m + n ≡ suc (m + n) = omega in
+  grind (b, d, ih, e)
+
+-- BitsToBytes(X ‖ Y) is BitsToBytes(X) ‖ BitsToBytes(Y), when X is a whole number of bytes.
+pub BitsToBytes-append : (X Y : List Bool) (m : ℕ) → length X ≡ 8 * m → BitsToBytes (X ++ Y) ≡ BitsToBytes X ++ BitsToBytes Y
+unfolding BitsToBytes
+BitsToBytes-append X Y m l =
+  let e1 : (length (X ++ Y) + 7) / 8 ≡ m + (length Y + 7) / 8 = grind (lengths, l) in
+  let e2 : (length X + 7) / 8 ≡ m = omega (l) in
+  rw (e1, e2) (btb_i-append m ((length Y + 7) / 8) X Y l)
+
+pub concat_bits-append : (X Y : List (List Bool)) → concat_bits (X ++ Y) ≡ concat_bits X ++ concat_bits Y
+concat_bits-append [] Y = refl
+concat_bits-append (x ∷ X) Y = grind (concat_bits-append X Y, append_assoc)
+
+pub length-unit_bits : (f : ℤ → ℕ) (c : ℕ) (xs : List ℤ) → length (unit_bits_of f c xs) ≡ c * length xs
+length-unit_bits f c [] = grind
+length-unit_bits f c (x ∷ xs) = grind (length-unit_bits f c xs, lengths, length-itb' (f x) c)
+  where
+    length-itb' : (v n : ℕ) → length (IntegerToBits v n) ≡ n
+    length-itb' v zero = refl
+    length-itb' v (suc n) = grind (length-itb' (v / 2) n)
+
+pub length-flatten : (us : List Coefficients) → ((k : ℕ) (u : Coefficients) → get_elem? us k ≡ Some u → length u.values ≡ 8)
+  → length (flatten us) ≡ 8 * length us
+length-flatten [] each = refl
+length-flatten (u ∷ us) each =
+  let here = each 0 u refl in
+  let ih = length-flatten us (λ k v at. each (suc k) v at) in
+  grind (here, ih, lengths)
+
+-- The units' encodings, one after another, are the bytes of all their coefficients' bits.
+pub units_bytes-bits : (f : ℤ → ℕ) (c : ℕ) (us : List Coefficients)
+  → ((k : ℕ) (u : Coefficients) → get_elem? us k ≡ Some u → length u.values ≡ 8)
+  → units_bytes f c us ≡ BitsToBytes (concat_bits (map (λ x. IntegerToBits (f x) c) (flatten us)))
+unfolding BitsToBytes
+units_bytes-bits f c [] each = grind
+units_bytes-bits f c (u ∷ us) each =
+  let here = each 0 u refl in
+  let ih = units_bytes-bits f c us (λ k v at. each (suc k) v at) in
+  let m = map-append' (λ x. IntegerToBits (f x) c) u.values (flatten us) in
+  let cb = concat_bits-append (map (λ x. IntegerToBits (f x) c) u.values) (map (λ x. IntegerToBits (f x) c) (flatten us)) in
+  let len : length (unit_bits_of f c u.values) ≡ 8 * c = length-unit_bits f c u.values ∙ grind (here) in
+  let ba = BitsToBytes-append (unit_bits_of f c u.values) (concat_bits (map (λ x. IntegerToBits (f x) c) (flatten us))) c len in
+  grind (ih, m, cb, ba)
+  where
+    map-append' : (g : ℤ → List Bool) (xs ys : List ℤ) → map g (xs ++ ys) ≡ map g xs ++ map g ys
+    map-append' g [] ys = refl
+    map-append' g (x ∷ xs) ys = grind (map-append' g xs ys)
+
+drop-cons : (l : List ℕ) (k : ℕ) → k < length l → drop k l ≡ get_or l k 0 ∷ drop (suc k) l
+drop-cons [] k lt = absurd (grind (lt))
+drop-cons (x ∷ xs) zero lt = refl
+drop-cons (x ∷ xs) (suc k) lt = drop-cons xs k (grind (lt))
+
+-- of_fn over the entries of l, from k on.
+pub of_fn-entries : (g : ℕ → List Bool) (l : List ℕ) (k n : ℕ) → k + n ≡ length l
+  → map (λ i. g (get_or l i 0)) (indices k n) ≡ map g (drop k l)
+of_fn-entries g l k zero e = grind (lengths, elements, e)
+of_fn-entries g l k (suc n) e =
+  let ih = of_fn-entries g l (suc k) n (omega (e)) in
+  let d = drop-cons l k (omega (e)) in
+  grind (ih, d)
+
+-- SimpleBitPack (Algorithm 16) of a polynomial is the encodings of its units, one after another.
+pub SimpleBitPack-units : (us : List Coefficients) (b c : ℕ) → length us ≡ 32
+  → ((k : ℕ) (u : Coefficients) → get_elem? us k ≡ Some u → length u.values ≡ 8)
+  → bitlen b ≡ c → SimpleBitPack (map zq (flatten us)) b ≡ units_bytes zq c us
+unfolding SimpleBitPack
+SimpleBitPack-units us b c l32 each bl =
+  let lf : length (map zq (flatten us)) ≡ 256 = grind (lengths, length-flatten us each, l32) in
+  let o = of_fn-entries (λ x. IntegerToBits x c) (map zq (flatten us)) 0 256 (omega (lf)) in
+  let mm = map-map (λ x. IntegerToBits x c) zq (flatten us) in
+  let ub = units_bytes-bits zq c us each in
+  grind (bl, o, mm, ub)
+
+pub units_bytes-append : (f : ℤ → ℕ) (c : ℕ) (xs ys : List Coefficients) → units_bytes f c (xs ++ ys) ≡ units_bytes f c xs ++ units_bytes f c ys
+units_bytes-append f c [] ys = refl
+units_bytes-append f c (x ∷ xs) ys = grind (units_bytes-append f c xs ys, append_assoc)
+
+-- One more unit encoded.
+pub units_bytes-next : (f : ℤ → ℕ) (c : ℕ) (us : List Coefficients) (i : ℕ) (u : Coefficients) → get_elem? us i ≡ Some u
+  → units_bytes f c (take (i + 1) us) ≡ units_bytes f c (take i us) ++ BitsToBytes (unit_bits_of f c u.values)
+units_bytes-next f c us i u at =
+  let split : take (i + 1) us ≡ take i us ++ (u ∷ []) = take_next us i at in
+  rw (split, units_bytes-append f c (take i us) (u ∷ [])) (grind (append-nil))

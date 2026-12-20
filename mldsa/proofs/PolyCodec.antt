@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod PolyCodec ⦃this_target : ThisTarget⦄ where
+
+-- Answers for the polynomials' encodings (src/encoding/) against the FIPS 204 twin.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, lengths, take_of_length-le
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.mldsa.specs use zq, units_bytes
+from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
+from Rattle.mldsa.crate.proofs.Compose use units_bytes-next, SimpleBitPack-units
+from Rattle.mldsa.crate.needs use
+    encoding-t1-serialize-loop-i-preserved-goal,
+    encoding-t1-serialize-returns-clause-twin-goal
+
+pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
+encoding-t1-serialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let below : i < 32 = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let lends = known.index.ensures.value in
+  let part10 : length known.borrow.new ≡ 10 = grind (known.borrow.length, lends.0, lengths, inv.0, below) in
+  let ten : (i + 1) * 10 ≡ i * 10 + length known.borrow.new = omega (part10) in
+  let newS : known.borrow-index.new ≡ (take (i * 10) (take (i * 10 + length known.borrow.new) S) ++ known.borrow.new) ++ drop (i * 10 + length known.borrow.new) S =
+    rw (← ten) (lends.1 ∙ ap (λ p. (take (i * 10) (take ((i + 1) * 10) S) ++ p) ++ drop ((i + 1) * 10) S) known.end-value) in
+  let pre = lend-prefix S known.borrow.new (i * 10) (omega (part10, inv.0, below)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (known.borrow-index.length, inv.0)
+    , λ rng.
+        let unit = known.serialize.ensures.twin (rng i known.element-re-simd_units.value known.element-re-simd_units.is) in
+        let more = units_bytes-next zq 10 us i known.element-re-simd_units.value known.element-re-simd_units.is in
+        let old = inv.1 rng in
+        let e : 10 * (i + 1) ≡ i * 10 + length known.borrow.new = omega (part10) in
+        rw (e, newS, pre, more, ← unit, ← old) (ap (λ t. t ++ known.borrow.new) (ap (λ n. take n S) (omega)))
+    )
+
+pub encoding-t1-serialize-returns-clause-twin {𝓁} : encoding-t1-serialize-returns-clause-twin-goal {𝓁}
+encoding-t1-serialize-returns-clause-twin known rng =
+  let inv = known.loop-i.invariant in
+  let us = known.args.re.now.simd_units in
+  let S = known.loop-i.serialized in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.re-simd_units-length) in
+  let all : take known.loop-i.i us ≡ us = take_of_length-le us (omega (done, known.ranges.re-simd_units-length)) in
+  let whole : take (10 * known.loop-i.i) S ≡ S = take_of_length-le S (omega (done, inv.0)) in
+  let packs = SimpleBitPack-units us 1023 10 known.ranges.re-simd_units-length
+    (λ k u at. known.ranges.re-simd_units-items-values-length k u at) refl in
+  known.end-serialized ∙ sym whole ∙ inv.1 rng ∙ ap (units_bytes zq 10) all ∙ sym packs

@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use
 from RattleIntegers.Integer use neg_ℤ, negsuc, floor_div
 from native.List use get_elem?
 from RattleIntegers.Integer use modulo
-from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits
+from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits, BitsToBytes
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.types use
@@ -81,6 +81,12 @@ unit_num_of f c (x ∷ xs) = f x + 2 ^ c * unit_num_of f c xs
 -- measures it (its poly_norm is the largest abs_q).
 abbrev pub norm_below : ℕ → List ℤ → Type 0
 norm_below b xs = (i : ℕ) (v : ℤ) → get_elem? xs i ≡ Some v → abs_q (zq v) < b
+
+-- The bytes of units encoded one after another, c bits a coefficient, each unit's bits read as
+-- bytes by BitsToBytes.
+abbrev pub units_bytes : (ℤ → ℕ) → ℕ → List Coefficients → List ℕ
+units_bytes f c [] = []
+units_bytes f c (u ∷ us) = BitsToBytes (unit_bits_of f c u.values) ++ units_bytes f c us
 
 -- ---- Lists of coefficients: a unit's values
 
@@ -203,6 +209,10 @@ ranged_upto lo hi xs n = (k : ℕ) (v : ℤ) → k < n → get_elem? xs k ≡ So
 abbrev pub flatten : List Coefficients → List ℤ
 flatten [] = []
 flatten (u ∷ us) = u.values ++ flatten us
+
+-- A polynomial as the twin holds it: the residues of its 256 coefficients, in order.
+abbrev pub poly : PolynomialRingElement → List ℕ
+poly p = map zq (flatten p.simd_units)
 
 -- Pointwise sums and differences of two polynomials' units.
 abbrev pub units_add_pre : List Coefficients → List Coefficients → Type 0
