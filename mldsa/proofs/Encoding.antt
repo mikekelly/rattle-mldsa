@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
 from Rattle.mldsa.crate.proofs.Lemmas use ranged_upto-set, ranged_upto-zero, ranged-of-upto, bits, and-mask, or3-small, at-between, same-at
-from Rattle.mldsa.crate.proofs.Bits use t1-decode-vals
+from Rattle.mldsa.crate.proofs.Bits use t1-decode-vals, g1-decode-vals
 from RattleLanguage.Operators use bitwise
 from RattleLanguage.Syntax use i32
 from Rattle.mldsa.specs use within, bounded, ranged, ranged_upto, in_range
@@ -72,6 +72,47 @@ simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserv
   rw (known.wide_words.address_space, next, two)
     ( grind (lengths, inv.0)
     , ranged_upto-set lo hi _ (2 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (2 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits, or3-small))
+    , λ k b0 b1 b2 b3 b4 lt at0 at1 at2 at3 at4 j jl.
+        let cases : (k < i) ⊎ (k ≡ i) = omega (lt) in
+        elim cases [
+          inl before ↦
+            let o = inv.2 k b0 b1 b2 b3 b4 before at0 at1 at2 at3 at4 j jl in
+            grind (o, before, jl, at_set_other, lengths, inv.0)
+        | inr here ↦
+            let ser = known.args.serialized.now in
+            let cb = known.index-bytes.ensures.value in
+            let e0 : get_elem? ser (5 * i + 0) ≡ Some known.element-bytes.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 0 (omega) in grind (cb, known.element-bytes.is, a) in
+            let bb0 : b0 ≡ known.element-bytes.value = same-at ser (5 * i + 0) b0 _ (grind (at0, here)) e0 in
+            let sm0 : known.element-bytes.value < 256 = grind (known.ranges.serialized-items, e0) in
+            let e1 : get_elem? ser (5 * i + 1) ≡ Some known.element-bytes-2.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 1 (omega) in grind (cb, known.element-bytes-2.is, a) in
+            let bb1 : b1 ≡ known.element-bytes-2.value = same-at ser (5 * i + 1) b1 _ (grind (at1, here)) e1 in
+            let sm1 : known.element-bytes-2.value < 256 = grind (known.ranges.serialized-items, e1) in
+            let e2 : get_elem? ser (5 * i + 2) ≡ Some known.element-bytes-3.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 2 (omega) in grind (cb, known.element-bytes-3.is, a) in
+            let bb2 : b2 ≡ known.element-bytes-3.value = same-at ser (5 * i + 2) b2 _ (grind (at2, here)) e2 in
+            let sm2 : known.element-bytes-3.value < 256 = grind (known.ranges.serialized-items, e2) in
+            let e3 : get_elem? ser (5 * i + 3) ≡ Some known.element-bytes-4.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 3 (omega) in grind (cb, known.element-bytes-4.is, a) in
+            let bb3 : b3 ≡ known.element-bytes-4.value = same-at ser (5 * i + 3) b3 _ (grind (at3, here)) e3 in
+            let sm3 : known.element-bytes-4.value < 256 = grind (known.ranges.serialized-items, e3) in
+            let e4 : get_elem? ser (5 * i + 4) ≡ Some known.element-bytes-5.value =
+              let a = at-between ser (i * 5) (i * 5 + 5) 4 (omega) in grind (cb, known.element-bytes-5.is, a) in
+            let bb4 : b4 ≡ known.element-bytes-5.value = same-at ser (5 * i + 4) b4 _ (grind (at4, here)) e4 in
+            let sm4 : known.element-bytes-5.value < 256 = grind (known.ranges.serialized-items, e4) in
+            let v = g1-decode-vals known.element-bytes.value known.element-bytes-2.value known.element-bytes-3.value known.element-bytes-4.value known.element-bytes-5.value sm0 sm1 sm2 sm3 sm4 in
+            let c0 : known.coefficient0-4.result ≡ pos ((known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value + 16777216 * known.element-bytes-4.value + 4294967296 * known.element-bytes-5.value) / 1048576 ^ 0 % 1048576) =
+              grind (v.0, known.coefficient0.is, known.coefficient0-2.is, known.coefficient0-3.is, known.coefficient0-4.is) in
+            let c1 : known.coefficient1-3.result ≡ pos ((known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value + 16777216 * known.element-bytes-4.value + 4294967296 * known.element-bytes-5.value) / 1048576 ^ 1 % 1048576) =
+              grind (v.1, known.coefficient1.is, known.coefficient1-2.is, known.coefficient1-3.is) in
+            let below : i < 4 = omega (known.loop-i-test.is, known.len.ensures.value, known.requires) in
+            let jc : (j ≡ 0) ⊎ (j ≡ 1) = omega (jl) in
+            elim jc [
+              inl j0 ↦ grind (c0, j0, here, bb0, bb1, bb2, bb3, bb4, at_set_same, at_set_other, lengths, inv.0, below)
+            | inr j1 ↦ grind (c1, j1, here, bb0, bb1, bb2, bb3, bb4, at_set_same, at_set_other, lengths, inv.0, below)
+            ]
+        ]
     )
 
 pub simd-portable-encoding-t1-deserialize-loop-i-preserved {𝓁} : simd-portable-encoding-t1-deserialize-loop-i-preserved-goal {𝓁}

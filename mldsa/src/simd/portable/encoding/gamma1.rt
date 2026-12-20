@@ -9,11 +9,14 @@
 use crate::simd::portable::vector_type::Coefficients;
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 #[inline(always)]
 fn serialize_when_gamma1_is_2_pow_19(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 20) × specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 20 524288 simd_unit.now.values) }
 {
     const GAMMA1: i32 = 1 << 19;
 
@@ -41,6 +44,7 @@ pub(crate) fn serialize(simd_unit: &Coefficients, serialized: &mut [u8], gamma1_
     requires { (gamma1_exponent ≡ 19) × (length serialized.old ≡ 20) }
     requires { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 20 524288 simd_unit.now.values) }
 {
     serialize_when_gamma1_is_2_pow_19(simd_unit, serialized)
 }
@@ -49,6 +53,7 @@ pub(crate) fn serialize(simd_unit: &Coefficients, serialized: &mut [u8], gamma1_
 fn deserialize_when_gamma1_is_2_pow_19(serialized: &[u8], simd_unit: &mut Coefficients)
     requires { length serialized.now ≡ 20 }
     ensures { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.new.values }
+    ensures twin { map specs.zq simd_unit.new.values ≡ fips.BitUnpack_i 8 524288 20 (fips.BytesToBits serialized.now) }
 {
     // Each set of 5 bytes deserializes to 2 elements, and since each PortableSIMDUnit
     // can hold 8, we process 5 * (8 / 2) = 20 bytes in this function.
@@ -79,6 +84,7 @@ fn deserialize_when_gamma1_is_2_pow_19(serialized: &[u8], simd_unit: &mut Coeffi
 pub(crate) fn deserialize(serialized: &[u8], out: &mut Coefficients, gamma1_exponent: usize)
     requires { (gamma1_exponent ≡ 19) × (length serialized.now ≡ 20) }
     ensures { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) out.new.values }
+    ensures twin { map specs.zq out.new.values ≡ fips.BitUnpack_i 8 524288 20 (fips.BytesToBits serialized.now) }
 {
     deserialize_when_gamma1_is_2_pow_19(serialized, out)
 }

@@ -485,3 +485,103 @@ t1-decode-vals B0 B1 B2 B3 B4 s0 s1 s2 s3 s4 =
   , grind (wrap-pos (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)), or-pos (B1 / 2 ^ 2) (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 6 (B1 / 2 ^ 2) (B2 * 2 ^ 6) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B1 / 2 ^ 2) + B2 * 2 ^ 6) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B1 / 2 ^ 2) + B2 * 2 ^ 6), s0, s1, s2, s3, s4)
   , grind (wrap-pos (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)), or-pos (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 4 (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B2 / 2 ^ 4) + B3 * 2 ^ 4) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B2 / 2 ^ 4) + B3 * 2 ^ 4), s0, s1, s2, s3, s4)
   , grind (wrap-pos (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)), or-pos (B3 / 2 ^ 6) (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 2 (B3 / 2 ^ 6) (B4 * 2 ^ 2) (omega (s0, s1, s2, s3, s4)) (omega), and-pos ((B3 / 2 ^ 6) + B4 * 2 ^ 2) 1023 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 10 ((B3 / 2 ^ 6) + B4 * 2 ^ 2), s0, s1, s2, s3, s4) )
+
+-- γ1's encoding (2^19 − z, 20 bits) of two values n_i, byte by byte as the code computes it; the
+-- byte at 2 is written twice, x being its first value.
+pub g1-bytes : (n0 n1 : ℕ) → n0 < 1048576 → n1 < 1048576 → (x : ℕ) → x ≡ positive_part (floor_div (pos n0) (2 ^ 16))
+  → (positive_part (bitwise bit_and i32 (pos n0) (pos 255)) ≡ (n0 + 1048576 * n1) / 256 ^ 0 % 256)
+  × (positive_part (bitwise bit_and i32 (floor_div (pos n0) (2 ^ 8)) (pos 255)) ≡ (n0 + 1048576 * n1) / 256 ^ 1 % 256)
+  × (bit_or x (positive_part (bitwise bit_and i32 (wrap i32 (pos n1 *ℤ pos (2 ^ 4))) (pos 255))) ≡ (n0 + 1048576 * n1) / 256 ^ 2 % 256)
+  × (positive_part (bitwise bit_and i32 (floor_div (pos n1) (2 ^ 4)) (pos 255)) ≡ (n0 + 1048576 * n1) / 256 ^ 3 % 256)
+  × (positive_part (floor_div (pos n1) (2 ^ 12)) ≡ (n0 + 1048576 * n1) / 256 ^ 4 % 256)
+g1-bytes n0 n1 s0 s1 x xe =
+  ( grind (and-pos n0 255 (omega (s0, s1)) (omega), bit_and-two-pow-sub-one 8 n0, s0, s1)
+  , grind (and-pos (n0 / 2 ^ 8) 255 (omega (s0, s1)) (omega), bit_and-two-pow-sub-one 8 (n0 / 2 ^ 8), s0, s1)
+  , grind (xe, wrap-pos (n1 * 2 ^ 4) (omega (s0, s1)), and-pos (n1 * 2 ^ 4) 255 (omega (s0, s1)) (omega), bit_and-two-pow-sub-one 8 (n1 * 2 ^ 4),
+      or-disjoint 4 (n0 / 2 ^ 16) ((n1 * 2 ^ 4) % 256) (omega (s0, s1)) (omega), s0, s1)
+  , grind (and-pos (n1 / 2 ^ 4) 255 (omega (s0, s1)) (omega), bit_and-two-pow-sub-one 8 (n1 / 2 ^ 4), s0, s1)
+  , grind (s0, s1)
+  )
+
+-- γ1's decoding of five bytes into two 20-bit values, as the code computes it.
+pub g1-decode-vals : (B0 B1 B2 B3 B4 : ℕ) → B0 < 256 → B1 < 256 → B2 < 256 → B3 < 256 → B4 < 256
+  → (bitwise bit_and i32 (bitwise bit_or i32 (bitwise bit_or i32 (pos B0) (wrap i32 (pos B1 *ℤ pos (2 ^ 8)))) (wrap i32 (pos B2 *ℤ pos (2 ^ 16)))) (pos 1048575)
+      ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1048576 ^ 0 % 1048576))
+  × (bitwise bit_or i32 (bitwise bit_or i32 (floor_div (pos B2) (2 ^ 4)) (wrap i32 (pos B3 *ℤ pos (2 ^ 4)))) (wrap i32 (pos B4 *ℤ pos (2 ^ 12)))
+      ≡ pos ((B0 + 256 * B1 + 65536 * B2 + 16777216 * B3 + 4294967296 * B4) / 1048576 ^ 1 % 1048576))
+g1-decode-vals B0 B1 B2 B3 B4 s0 s1 s2 s3 s4 =
+  ( grind (wrap-pos (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)), wrap-pos (B2 * 2 ^ 16) (omega (s0, s1, s2, s3, s4)),
+      or-pos B0 (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 8 B0 (B1 * 2 ^ 8) (omega (s0, s1, s2, s3, s4)) (omega),
+      or-pos (B0 + B1 * 2 ^ 8) (B2 * 2 ^ 16) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 16 (B0 + B1 * 2 ^ 8) (B2 * 2 ^ 16) (omega (s0, s1, s2, s3, s4)) (omega),
+      and-pos (B0 + B1 * 2 ^ 8 + B2 * 2 ^ 16) 1048575 (omega (s0, s1, s2, s3, s4)) (omega), bit_and-two-pow-sub-one 20 (B0 + B1 * 2 ^ 8 + B2 * 2 ^ 16), s0, s1, s2, s3, s4)
+  , grind (wrap-pos (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)), wrap-pos (B4 * 2 ^ 12) (omega (s0, s1, s2, s3, s4)),
+      or-pos (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 4 (B2 / 2 ^ 4) (B3 * 2 ^ 4) (omega (s0, s1, s2, s3, s4)) (omega),
+      or-pos (B2 / 2 ^ 4 + B3 * 2 ^ 4) (B4 * 2 ^ 12) (omega (s0, s1, s2, s3, s4)) (omega (s0, s1, s2, s3, s4)), or-disjoint 12 (B2 / 2 ^ 4 + B3 * 2 ^ 4) (B4 * 2 ^ 12) (omega (s0, s1, s2, s3, s4)) (omega), s0, s1, s2, s3, s4)
+  )
+
+pub bti20 : (x : ℕ) → BitsToInteger (IntegerToBits x 20) 20 ≡ x % 1048576
+bti20 x =
+  let d0 : x / 2 ^ 0 ≡ 2 * (x / 2 ^ 1) + (x / 2 ^ 0) % 2 = omega in
+  let d1 : x / 2 ^ 1 ≡ 2 * (x / 2 ^ 2) + (x / 2 ^ 1) % 2 = omega in
+  let d2 : x / 2 ^ 2 ≡ 2 * (x / 2 ^ 3) + (x / 2 ^ 2) % 2 = omega in
+  let d3 : x / 2 ^ 3 ≡ 2 * (x / 2 ^ 4) + (x / 2 ^ 3) % 2 = omega in
+  let d4 : x / 2 ^ 4 ≡ 2 * (x / 2 ^ 5) + (x / 2 ^ 4) % 2 = omega in
+  let d5 : x / 2 ^ 5 ≡ 2 * (x / 2 ^ 6) + (x / 2 ^ 5) % 2 = omega in
+  let d6 : x / 2 ^ 6 ≡ 2 * (x / 2 ^ 7) + (x / 2 ^ 6) % 2 = omega in
+  let d7 : x / 2 ^ 7 ≡ 2 * (x / 2 ^ 8) + (x / 2 ^ 7) % 2 = omega in
+  let d8 : x / 2 ^ 8 ≡ 2 * (x / 2 ^ 9) + (x / 2 ^ 8) % 2 = omega in
+  let d9 : x / 2 ^ 9 ≡ 2 * (x / 2 ^ 10) + (x / 2 ^ 9) % 2 = omega in
+  let d10 : x / 2 ^ 10 ≡ 2 * (x / 2 ^ 11) + (x / 2 ^ 10) % 2 = omega in
+  let d11 : x / 2 ^ 11 ≡ 2 * (x / 2 ^ 12) + (x / 2 ^ 11) % 2 = omega in
+  let d12 : x / 2 ^ 12 ≡ 2 * (x / 2 ^ 13) + (x / 2 ^ 12) % 2 = omega in
+  let d13 : x / 2 ^ 13 ≡ 2 * (x / 2 ^ 14) + (x / 2 ^ 13) % 2 = omega in
+  let d14 : x / 2 ^ 14 ≡ 2 * (x / 2 ^ 15) + (x / 2 ^ 14) % 2 = omega in
+  let d15 : x / 2 ^ 15 ≡ 2 * (x / 2 ^ 16) + (x / 2 ^ 15) % 2 = omega in
+  let d16 : x / 2 ^ 16 ≡ 2 * (x / 2 ^ 17) + (x / 2 ^ 16) % 2 = omega in
+  let d17 : x / 2 ^ 17 ≡ 2 * (x / 2 ^ 18) + (x / 2 ^ 17) % 2 = omega in
+  let d18 : x / 2 ^ 18 ≡ 2 * (x / 2 ^ 19) + (x / 2 ^ 18) % 2 = omega in
+  let d19 : x / 2 ^ 19 ≡ 2 * (x / 2 ^ 20) + (x / 2 ^ 19) % 2 = omega in
+  let whole : x ≡ 1048576 * (x / 2 ^ 20) + x % 1048576 = omega in
+  grind (bit-at x 20 0 (omega), bit-at x 20 1 (omega), bit-at x 20 2 (omega), bit-at x 20 3 (omega), bit-at x 20 4 (omega), bit-at x 20 5 (omega), bit-at x 20 6 (omega), bit-at x 20 7 (omega), bit-at x 20 8 (omega), bit-at x 20 9 (omega), bit-at x 20 10 (omega), bit-at x 20 11 (omega), bit-at x 20 12 (omega), bit-at x 20 13 (omega), bit-at x 20 14 (omega), bit-at x 20 15 (omega), bit-at x 20 16 (omega), bit-at x 20 17 (omega), bit-at x 20 18 (omega), bit-at x 20 19 (omega), d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16, d17, d18, d19, whole)
+
+-- γ1's decoding of 20 bytes, whose number is M: eight 20-bit values, 2^19 − each in ℤ_q.
+pub g1-unpack : (M : ℕ) → unpack_list 8 524288 20 M ≡ sub_q 524288 (M % 1048576) ∷ sub_q 524288 (M / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 / 1048576 / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576) ∷ sub_q 524288 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576) ∷ []
+g1-unpack M =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (ap (sub_q 524288) (bti20 (M)))
+    (ap (sub_q 524288) (bti20 (M / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576 / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576 / 1048576 / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576)))
+    (ap (sub_q 524288) (bti20 (M / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576)))
+
+pub twenty : (xs : List ℕ) (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 : ℕ) → length xs ≡ 20
+  → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1 → get_elem? xs 2 ≡ Some a2 → get_elem? xs 3 ≡ Some a3 → get_elem? xs 4 ≡ Some a4 → get_elem? xs 5 ≡ Some a5 → get_elem? xs 6 ≡ Some a6 → get_elem? xs 7 ≡ Some a7 → get_elem? xs 8 ≡ Some a8 → get_elem? xs 9 ≡ Some a9 → get_elem? xs 10 ≡ Some a10 → get_elem? xs 11 ≡ Some a11 → get_elem? xs 12 ≡ Some a12 → get_elem? xs 13 ≡ Some a13 → get_elem? xs 14 ≡ Some a14 → get_elem? xs 15 ≡ Some a15 → get_elem? xs 16 ≡ Some a16 → get_elem? xs 17 ≡ Some a17 → get_elem? xs 18 ≡ Some a18 → get_elem? xs 19 ≡ Some a19
+  → xs ≡ a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ a10 ∷ a11 ∷ a12 ∷ a13 ∷ a14 ∷ a15 ∷ a16 ∷ a17 ∷ a18 ∷ a19 ∷ []
+twenty ([]) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ b17 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ b17 ∷ b18 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ b17 ∷ b18 ∷ b19 ∷ []) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19)
+twenty (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ b17 ∷ b18 ∷ b19 ∷ b20 ∷ rest) a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 l e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = absurd (grind (l))
+
+pub cons20 : {A : Type 0} (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 → a8 ≡ b8 → a9 ≡ b9 → a10 ≡ b10 → a11 ≡ b11 → a12 ≡ b12 → a13 ≡ b13 → a14 ≡ b14 → a15 ≡ b15 → a16 ≡ b16 → a17 ≡ b17 → a18 ≡ b18 → a19 ≡ b19 → a0 ∷ a1 ∷ a2 ∷ a3 ∷ a4 ∷ a5 ∷ a6 ∷ a7 ∷ a8 ∷ a9 ∷ a10 ∷ a11 ∷ a12 ∷ a13 ∷ a14 ∷ a15 ∷ a16 ∷ a17 ∷ a18 ∷ a19 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ b16 ∷ b17 ∷ b18 ∷ b19 ∷ []
+cons20 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 e14 e15 e16 e17 e18 e19 = grind (e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19)

@@ -17,7 +17,7 @@ from Rattle.mldsa.crate.given use
     simd-portable-encoding-error-deserialize_when_eta_is_4-given,
     simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
     simd-portable-encoding-t1-deserialize-given, simd-portable-encoding-error-serialize_when_eta_is_4-given,
-    simd-portable-encoding-t1-serialize-given,
+    simd-portable-encoding-t1-serialize-given, simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-given,
     polynomial-impl-PolynomialRingElement-barrett_reduce-given,
     polynomial-impl-PolynomialRingElement-to_i32_array-given,
     polynomial-impl-PolynomialRingElement-from_i32_array-given,
@@ -52,7 +52,7 @@ from Rattle.mldsa.specs use
     add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
 -- ---- simd/portable/arithmetic.rt: each loop changes the entries before i
@@ -154,6 +154,19 @@ simd-portable-encoding-t1-serialize = record {
         → get_elem? now.serialized.old (5 * k + t) ≡ Some ((zq a0 + 1024 * zq a1 + 1048576 * zq a2 + 1073741824 * zq a3) / 256 ^ t % 256));
 }
 
+-- ---- simd/portable/encoding/gamma1.rt
+
+-- The five bytes from 5k on, for each k before i, are those of γ1 − the coefficients 2k and
+-- 2k + 1, 20 bits each.
+abbrev pub simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19 {𝓁} : simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-given {𝓁, _}
+simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19 = record {
+  loop-i = λ now. (length now.serialized.old ≡ 20)
+    × ((k : ℕ) (a0 a1 : ℤ) → k < now.i
+        → get_elem? now.simd_unit.now.values (2 * k) ≡ Some a0 → get_elem? now.simd_unit.now.values (2 * k + 1) ≡ Some a1
+        → (t : ℕ) → t < 5
+        → get_elem? now.serialized.old (5 * k + t) ≡ Some ((sub_q 524288 (zq a0) + 1048576 * sub_q 524288 (zq a1)) / 256 ^ t % 256));
+}
+
 -- ---- simd/portable/encoding/error.rt
 
 -- The bytes before i hold two 4-bit values each: 4 − the unit's entries 2k and 2k + 1.
@@ -218,7 +231,14 @@ simd-portable-encoding-error-deserialize_when_eta_is_4 = record {
 
 abbrev pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given {𝓁, _}
 simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 = record {
-  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 524287)) (pos 524288) now.simd_unit.old.values (2 * now.i);
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 524287)) (pos 524288) now.simd_unit.old.values (2 * now.i)
+    × ((k b0 b1 b2 b3 b4 : ℕ) → k < now.i
+        → get_elem? now.serialized.now (5 * k) ≡ Some b0 → get_elem? now.serialized.now (5 * k + 1) ≡ Some b1
+        → get_elem? now.serialized.now (5 * k + 2) ≡ Some b2 → get_elem? now.serialized.now (5 * k + 3) ≡ Some b3
+        → get_elem? now.serialized.now (5 * k + 4) ≡ Some b4
+        → (j : ℕ) → j < 2
+        → get_elem? now.simd_unit.old.values (2 * k + j)
+            ≡ Some (pos 524288 -ℤ pos ((b0 + 256 * b1 + 65536 * b2 + 16777216 * b3 + 4294967296 * b4) / 1048576 ^ j % 1048576)));
 }
 
 abbrev pub simd-portable-encoding-t1-deserialize {𝓁} : simd-portable-encoding-t1-deserialize-given {𝓁, _}

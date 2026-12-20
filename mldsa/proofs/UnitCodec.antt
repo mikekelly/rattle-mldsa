@@ -11,14 +11,14 @@ from RattleGenerated.Prelude use
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set
 from native.Bits use mul-two-pow-bit_or
-from RattleIntegers.Integer use positive_part
+from RattleIntegers.Integer use positive_part, floor_div
 from RattleIntegers.Proofs.Integer use integers
 from Rattle.mldsa.specs use zq, unit_bits, unit_bitpack, unit_bits_of, unit_num_of, ranged
 from Rattle.mldsa.crate.proofs.Twin use sub_q-int, zq-sub
 from Rattle.mldsa.crate.proofs.Bits use unit_bits-num, BitsToBytes-itb, eight, set4, set13, t0-bytes,
     or-disjoint, wrap-pos, bytes_num, BytesToBits-num, BitUnpack-itb, bti13, thirteen, set8, cons8, t0-unpack,
     eta2-bytes, eta2-decode, eta2-unpack, three, set3, eta4-unpack, eta4-decode, four, eta4-bytes, t1-bytes, ten, cons10,
-    simple_unpack_list, SimpleBitUnpack-itb, t1-unpack
+    simple_unpack_list, SimpleBitUnpack-itb, t1-unpack, g1-bytes, g1-unpack, twenty, cons20
 from Rattle.mldsa.crate.proofs.Twin use zq-nat
 from Rattle.mldsa.crate.proofs.Lemmas use at-between, same-at
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_bound
@@ -39,7 +39,10 @@ from Rattle.mldsa.crate.needs use
     simd-portable-encoding-error-serialize_when_eta_is_4-returns-clause-twin-goal,
     simd-portable-encoding-t1-serialize-loop-i-preserved-goal,
     simd-portable-encoding-t1-serialize-returns-clause-twin-goal,
-    simd-portable-encoding-t1-deserialize-returns-clause-twin-goal
+    simd-portable-encoding-t1-deserialize-returns-clause-twin-goal,
+    simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-returns-clause-twin-goal,
+    simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-loop-i-preserved-goal,
+    simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-returns-clause-twin-goal
 
 -- Two 4-bit coefficients in one byte: (c1 << 4) | c0 as a u8.
 nibbles : (c0 c1 : ℕ) → c0 < 16 → c1 < 16 → bit_or ((c1 * 2 ^ 4) % 2 ^ 8) c0 ≡ c0 + 16 * c1
@@ -521,3 +524,184 @@ simd-portable-encoding-t1-deserialize-returns-clause-twin known =
     (let a : (g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1024 ^ 1 % 1024 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * 0)))))))))) / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1) in grind (a, integers))
     (let a : (g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1024 ^ 2 % 1024 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * 0)))))))))) / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1) in grind (a, integers))
     (let a : (g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1024 ^ 3 % 1024 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * 0)))))))))) / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 / 1024 % 1024 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1) in grind (a, integers)))
+
+pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-returns-clause-twin {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let ser = known.args.serialized.now in
+  let done : 4 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.requires) in
+  let g0 = has_some ser 0 (omega (known.requires)) in
+  let g1 = has_some ser 1 (omega (known.requires)) in
+  let g2 = has_some ser 2 (omega (known.requires)) in
+  let g3 = has_some ser 3 (omega (known.requires)) in
+  let g4 = has_some ser 4 (omega (known.requires)) in
+  let g5 = has_some ser 5 (omega (known.requires)) in
+  let g6 = has_some ser 6 (omega (known.requires)) in
+  let g7 = has_some ser 7 (omega (known.requires)) in
+  let g8 = has_some ser 8 (omega (known.requires)) in
+  let g9 = has_some ser 9 (omega (known.requires)) in
+  let g10 = has_some ser 10 (omega (known.requires)) in
+  let g11 = has_some ser 11 (omega (known.requires)) in
+  let g12 = has_some ser 12 (omega (known.requires)) in
+  let g13 = has_some ser 13 (omega (known.requires)) in
+  let g14 = has_some ser 14 (omega (known.requires)) in
+  let g15 = has_some ser 15 (omega (known.requires)) in
+  let g16 = has_some ser 16 (omega (known.requires)) in
+  let g17 = has_some ser 17 (omega (known.requires)) in
+  let g18 = has_some ser 18 (omega (known.requires)) in
+  let g19 = has_some ser 19 (omega (known.requires)) in
+  let small : (i x : ℕ) → get_elem? ser i ≡ Some x → x < 256 = λ i x at. grind (known.ranges.serialized-items, at) in
+  let w00 = inv.2 0 g0.0 g1.0 g2.0 g3.0 g4.0 (omega (done)) g0.1 g1.1 g2.1 g3.1 g4.1 0 (omega) in
+  let w01 = inv.2 0 g0.0 g1.0 g2.0 g3.0 g4.0 (omega (done)) g0.1 g1.1 g2.1 g3.1 g4.1 1 (omega) in
+  let w10 = inv.2 1 g5.0 g6.0 g7.0 g8.0 g9.0 (omega (done)) g5.1 g6.1 g7.1 g8.1 g9.1 0 (omega) in
+  let w11 = inv.2 1 g5.0 g6.0 g7.0 g8.0 g9.0 (omega (done)) g5.1 g6.1 g7.1 g8.1 g9.1 1 (omega) in
+  let w20 = inv.2 2 g10.0 g11.0 g12.0 g13.0 g14.0 (omega (done)) g10.1 g11.1 g12.1 g13.1 g14.1 0 (omega) in
+  let w21 = inv.2 2 g10.0 g11.0 g12.0 g13.0 g14.0 (omega (done)) g10.1 g11.1 g12.1 g13.1 g14.1 1 (omega) in
+  let w30 = inv.2 3 g15.0 g16.0 g17.0 g18.0 g19.0 (omega (done)) g15.1 g16.1 g17.1 g18.1 g19.1 0 (omega) in
+  let w31 = inv.2 3 g15.0 g16.0 g17.0 g18.0 g19.0 (omega (done)) g15.1 g16.1 g17.1 g18.1 g19.1 1 (omega) in
+  let vals = eight known.loop-i.simd_unit-values _ _ _ _ _ _ _ _ inv.0 w00 w01 w10 w11 w20 w21 w30 w31 in
+  let bs = twenty ser _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ known.requires g0.1 g1.1 g2.1 g3.1 g4.1 g5.1 g6.1 g7.1 g8.1 g9.1 g10.1 g11.1 g12.1 g13.1 g14.1 g15.1 g16.1 g17.1 g18.1 g19.1 in
+  let bits = BytesToBits-num ser small in
+  let len : 8 * length ser ≡ 20 * 8 = grind (known.requires) in
+  let un = BitUnpack-itb 8 524288 20 (bytes_num ser) in
+  let num : bytes_num ser ≡ g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0))))))))))))))))))) = grind (bs) in
+  let out = ap (λ u. u.values) known.end-simd_unit ∙ vals in
+  rw (out, bits, len, un, num, g1-unpack (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))))
+    (cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (let a : (g0.0 + 256 * g1.0 + 65536 * g2.0 + 16777216 * g3.0 + 4294967296 * g4.0) / 1048576 ^ 0 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g0.0 + 256 * g1.0 + 65536 * g2.0 + 16777216 * g3.0 + 4294967296 * g4.0) / 1048576 ^ 0 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g0.0 + 256 * g1.0 + 65536 * g2.0 + 16777216 * g3.0 + 4294967296 * g4.0) / 1048576 ^ 1 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g0.0 + 256 * g1.0 + 65536 * g2.0 + 16777216 * g3.0 + 4294967296 * g4.0) / 1048576 ^ 1 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1048576 ^ 0 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1048576 ^ 0 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1048576 ^ 1 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g5.0 + 256 * g6.0 + 65536 * g7.0 + 16777216 * g8.0 + 4294967296 * g9.0) / 1048576 ^ 1 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g10.0 + 256 * g11.0 + 65536 * g12.0 + 16777216 * g13.0 + 4294967296 * g14.0) / 1048576 ^ 0 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g10.0 + 256 * g11.0 + 65536 * g12.0 + 16777216 * g13.0 + 4294967296 * g14.0) / 1048576 ^ 0 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g10.0 + 256 * g11.0 + 65536 * g12.0 + 16777216 * g13.0 + 4294967296 * g14.0) / 1048576 ^ 1 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g10.0 + 256 * g11.0 + 65536 * g12.0 + 16777216 * g13.0 + 4294967296 * g14.0) / 1048576 ^ 1 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g15.0 + 256 * g16.0 + 65536 * g17.0 + 16777216 * g18.0 + 4294967296 * g19.0) / 1048576 ^ 0 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g15.0 + 256 * g16.0 + 65536 * g17.0 + 16777216 * g18.0 + 4294967296 * g19.0) / 1048576 ^ 0 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1))))
+    (let a : (g15.0 + 256 * g16.0 + 65536 * g17.0 + 16777216 * g18.0 + 4294967296 * g19.0) / 1048576 ^ 1 % 1048576 ≡ (g0.0 + 256 * (g1.0 + 256 * (g2.0 + 256 * (g3.0 + 256 * (g4.0 + 256 * (g5.0 + 256 * (g6.0 + 256 * (g7.0 + 256 * (g8.0 + 256 * (g9.0 + 256 * (g10.0 + 256 * (g11.0 + 256 * (g12.0 + 256 * (g13.0 + 256 * (g14.0 + 256 * (g15.0 + 256 * (g16.0 + 256 * (g17.0 + 256 * (g18.0 + 256 * (g19.0 + 256 * 0)))))))))))))))))))) / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 / 1048576 % 1048576 = omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1) in grind (a, zq-sub 524288 ((g15.0 + 256 * g16.0 + 65536 * g17.0 + 16777216 * g18.0 + 4294967296 * g19.0) / 1048576 ^ 1 % 1048576) (omega) (omega (small 0 g0.0 g0.1, small 1 g1.0 g1.1, small 2 g2.0 g2.1, small 3 g3.0 g3.1, small 4 g4.0 g4.1, small 5 g5.0 g5.1, small 6 g6.0 g6.1, small 7 g7.0 g7.1, small 8 g8.0 g8.1, small 9 g9.0 g9.1, small 10 g10.0 g10.1, small 11 g11.0 g11.1, small 12 g12.0 g12.1, small 13 g13.0 g13.1, small 14 g14.0 g14.1, small 15 g15.0 g15.1, small 16 g16.0 g16.1, small 17 g17.0 g17.1, small 18 g18.0 g18.1, small 19 g19.0 g19.1)))))
+
+pub simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-loop-i-preserved {𝓁} : simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-loop-i-preserved-goal {𝓁}
+simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let values = known.args.simd_unit.now.values in
+  let len8 : length values ≡ 8 = known.ranges.simd_unit-values-length in
+  let below : i < 4 = omega (known.loop-i-test.is, known.len.ensures.value, len8) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (below)) in
+  let ci = known.index-coefficients.ensures.value in
+  let r = known.requires.1 in
+  let e0 : get_elem? values (2 * i) ≡ Some known.element-coefficients.value =
+    let a = at-between values (i * 2) (i * 2 + 2) 0 (omega) in grind (ci, known.element-coefficients.is, a) in
+  let rr0 = r (2 * i) known.element-coefficients.value e0 in
+  let n0 : known.coefficient0.result ≡ pos (sub_q 524288 (zq known.element-coefficients.value)) =
+    known.coefficient0.is ∙ sym (sub_q-int 524288 known.element-coefficients.value (omega) (grind (rr0)) (grind (rr0))) in
+  let s0 : sub_q 524288 (zq known.element-coefficients.value) < 1048576 = grind (rr0, n0, known.coefficient0.is) in
+  let e1 : get_elem? values (2 * i + 1) ≡ Some known.element-coefficients-2.value =
+    let a = at-between values (i * 2) (i * 2 + 2) 1 (omega) in grind (ci, known.element-coefficients-2.is, a) in
+  let rr1 = r (2 * i + 1) known.element-coefficients-2.value e1 in
+  let n1 : known.coefficient1.result ≡ pos (sub_q 524288 (zq known.element-coefficients-2.value)) =
+    known.coefficient1.is ∙ sym (sub_q-int 524288 known.element-coefficients-2.value (omega) (grind (rr1)) (grind (rr1))) in
+  let s1 : sub_q 524288 (zq known.element-coefficients-2.value) < 1048576 = grind (rr1, n1, known.coefficient1.is) in
+  let xe : known.element-serialized-4.value ≡ positive_part (floor_div (pos (sub_q 524288 (zq known.element-coefficients.value))) (2 ^ 16)) =
+    grind (known.element-serialized-4.is, n0, at_set_same, lengths, inv.0, below) in
+  let bytes = g1-bytes (sub_q 524288 (zq known.element-coefficients.value)) (sub_q 524288 (zq known.element-coefficients-2.value)) s0 s1 known.element-serialized-4.value xe in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , λ k a0 a1 lt at0 at1 t tl.
+        let cases : (k < i) ⊎ (k ≡ i) = omega (lt) in
+        elim cases [
+          inl before ↦
+            let o = inv.1 k a0 a1 before at0 at1 t tl in
+            grind (o, before, tl, at_set_other, lengths, inv.0)
+        | inr here ↦
+            let aa0 : a0 ≡ known.element-coefficients.value = same-at values (2 * i) a0 _ (grind (at0, here)) e0 in
+            let aa1 : a1 ≡ known.element-coefficients-2.value = same-at values (2 * i + 1) a1 _ (grind (at1, here)) e1 in
+            let tc : (t ≡ 0) ⊎ (t ≡ 1) ⊎ (t ≡ 2) ⊎ (t ≡ 3) ⊎ (t ≡ 4) = omega (tl) in
+            elim tc [
+              inl t0 ↦ grind (bytes.0, t0, here, aa0, aa1, n0, n1, at_set_same, at_set_other, lengths, inv.0, below)
+            | inr r1 ↦ elim r1 [
+                inl t1 ↦ grind (bytes.1, t1, here, aa0, aa1, n0, n1, at_set_same, at_set_other, lengths, inv.0, below)
+              | inr r2 ↦ elim r2 [
+                  inl t2 ↦ grind (bytes.2, t2, here, aa0, aa1, n0, n1, at_set_same, at_set_other, lengths, inv.0, below)
+                | inr r3 ↦ elim r3 [
+                    inl t3 ↦ grind (bytes.3, t3, here, aa0, aa1, n0, n1, at_set_same, at_set_other, lengths, inv.0, below)
+                  | inr t4 ↦ grind (bytes.4, t4, here, aa0, aa1, n0, n1, at_set_same, at_set_other, lengths, inv.0, below)
+                  ]
+                ]
+              ]
+            ]
+        ]
+    )
+
+pub simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-returns-clause-twin {𝓁} : simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-gamma1-serialize_when_gamma1_is_2_pow_19-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let values = known.args.simd_unit.now.values in
+  let len8 : length values ≡ 8 = known.ranges.simd_unit-values-length in
+  let done : 4 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, len8) in
+  let r = known.requires.1 in
+  let v0 = has_some values 0 (omega (len8)) in
+  let v1 = has_some values 1 (omega (len8)) in
+  let v2 = has_some values 2 (omega (len8)) in
+  let v3 = has_some values 3 (omega (len8)) in
+  let v4 = has_some values 4 (omega (len8)) in
+  let v5 = has_some values 5 (omega (len8)) in
+  let v6 = has_some values 6 (omega (len8)) in
+  let v7 = has_some values 7 (omega (len8)) in
+  let xs = eight values _ _ _ _ _ _ _ _ len8 v0.1 v1.1 v2.1 v3.1 v4.1 v5.1 v6.1 v7.1 in
+  let ser = known.loop-i.serialized in
+  let b00 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 0 (omega) in
+  let b01 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 1 (omega) in
+  let b02 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 2 (omega) in
+  let b03 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 3 (omega) in
+  let b04 = inv.1 0 v0.0 v1.0 (omega (done)) v0.1 v1.1 4 (omega) in
+  let b10 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 0 (omega) in
+  let b11 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 1 (omega) in
+  let b12 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 2 (omega) in
+  let b13 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 3 (omega) in
+  let b14 = inv.1 1 v2.0 v3.0 (omega (done)) v2.1 v3.1 4 (omega) in
+  let b20 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 0 (omega) in
+  let b21 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 1 (omega) in
+  let b22 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 2 (omega) in
+  let b23 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 3 (omega) in
+  let b24 = inv.1 2 v4.0 v5.0 (omega (done)) v4.1 v5.1 4 (omega) in
+  let b30 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 0 (omega) in
+  let b31 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 1 (omega) in
+  let b32 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 2 (omega) in
+  let b33 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 3 (omega) in
+  let b34 = inv.1 3 v6.0 v7.0 (omega (done)) v6.1 v7.1 4 (omega) in
+  let out = twenty ser _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ inv.0 b00 b01 b02 b03 b04 b10 b11 b12 b13 b14 b20 b21 b22 b23 b24 b30 b31 b32 b33 b34 in
+  let small : (i : ℕ) (x : ℤ) → get_elem? values i ≡ Some x → sub_q 524288 (zq x) < 2 ^ 20 = λ i x at. grind (r i x at) in
+  let bits = unit_bits-num (λ x. sub_q 524288 (zq x)) 20 values small in
+  let len : 20 * length values ≡ 8 * 20 = grind (len8) in
+  let bytes = BitsToBytes-itb 20 (unit_num_of (λ x. sub_q 524288 (zq x)) 20 values) in
+  let rhs : BitsToBytes (unit_bitpack 20 524288 values) ≡ IntegerToBytes (unit_num_of (λ x. sub_q 524288 (zq x)) 20 values) 20 =
+    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num_of (λ x. sub_q 524288 (zq x)) 20 values) n) len) ∙ bytes in
+  let num : unit_num_of (λ x. sub_q 524288 (zq x)) 20 values ≡ sub_q 524288 (zq v0.0) + 1048576 * (sub_q 524288 (zq v1.0) + 1048576 * (sub_q 524288 (zq v2.0) + 1048576 * (sub_q 524288 (zq v3.0) + 1048576 * (sub_q 524288 (zq v4.0) + 1048576 * (sub_q 524288 (zq v5.0) + 1048576 * (sub_q 524288 (zq v6.0) + 1048576 * (sub_q 524288 (zq v7.0) + 1048576 * 0))))))) = grind (xs) in
+  let s0 = small 0 v0.0 v0.1 in
+  let s1 = small 1 v1.0 v1.1 in
+  let s2 = small 2 v2.0 v2.1 in
+  let s3 = small 3 v3.0 v3.1 in
+  let s4 = small 4 v4.0 v4.1 in
+  let s5 = small 5 v5.0 v5.1 in
+  let s6 = small 6 v6.0 v6.1 in
+  let s7 = small 7 v7.0 v7.1 in
+  let mid = cons20 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7))
+    (omega (s0, s1, s2, s3, s4, s5, s6, s7)) in
+  known.end-serialized ∙ out ∙ mid ∙ ap (λ n. IntegerToBytes n 20) (sym num) ∙ sym rhs
