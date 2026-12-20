@@ -1,0 +1,30 @@
+//! ML-DSA-65 and ML-DSA-87 (FIPS 204), ported from Cryspen libcrux-ml-dsa's portable code.
+//!
+//! The public API is in `ml_dsa_65` and `ml_dsa_87`: key generation from a 32-byte seed,
+//! signing (pure ML-DSA, with a context of at most 255 bytes) with the caller's 32 bytes of
+//! randomness, from a signing key or from the seed, and verification. Everything is `#[total]`
+//! except the rejection samplers whose loops are not proved to end, and their callers, which
+//! are `#[partial]` and `#[never_panics]`. See docs/PORTING.md.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod arithmetic;
+mod constants;
+mod encoding;
+mod hash_functions;
+mod matrix;
+mod ml_dsa_generic;
+mod ntt;
+mod polynomial;
+mod pre_hash;
+mod sample;
+mod samplex4;
+mod simd;
+mod types;
+
+pub mod ml_dsa_65;
+pub mod ml_dsa_87;
+
+pub use constants::{KEY_GENERATION_RANDOMNESS_SIZE, SIGNING_RANDOMNESS_SIZE};
+pub use types::{SigningError, VerificationError};

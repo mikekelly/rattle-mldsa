@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Polynomial ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/polynomial.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.mldsa.crate.proofs.Lemmas use
+    changed_below-new, changed_below-old, same-at, at-replicated, lend-prefix, flatten-take-next
+from Rattle.mldsa.specs use flatten
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, take-length, take_of_length-le
+from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.needs use
+    polynomial-impl-PolynomialRingElement-barrett_reduce-returns-goal,
+    polynomial-impl-PolynomialRingElement-zero-returns-goal,
+    polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved-goal,
+    polynomial-impl-PolynomialRingElement-to_i32_array-returns-goal,
+    polynomial-impl-PolynomialRingElement-from_i32_array-returns-goal,
+    polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns-goal,
+    polynomial-impl-PolynomialRingElement-add-returns-goal,
+    polynomial-impl-PolynomialRingElement-subtract-returns-goal
+
+pub polynomial-impl-PolynomialRingElement-barrett_reduce-returns {𝓁} : polynomial-impl-PolynomialRingElement-barrett_reduce-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-barrett_reduce-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.self.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-self (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub polynomial-impl-PolynomialRingElement-zero-returns {𝓁} : polynomial-impl-PolynomialRingElement-zero-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-zero-returns known j u at_u =
+  rw (at-replicated 32 j known.zero.result u at_u) known.zero.ensures.value
+
+pub polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved {𝓁} : polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved-goal {𝓁}
+polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let u = known.element-self-simd_units.value in
+  let vals : known.borrow.new ≡ u.values = known.to_coefficient_array.ensures.value in
+  let lend = known.index.ensures.value in
+  let whole : known.borrow-index.new ≡ (take (8 * i) (take (8 * i + length u.values) known.loop-i.result) ++ u.values) ++ drop (8 * i + length u.values) known.loop-i.result =
+    rw (← vals, ← known.end-value) (grind (lend.1, known.ranges-self-simd_units.value-values-length)) in
+  let fits : 8 * i + length u.values ≤ length known.loop-i.result = omega (inv.0, known.ranges-self-simd_units.value-values-length, known.loop-i-test.is, known.len.ensures.value, known.ranges.self-simd_units-length) in
+  let prefix = lend-prefix known.loop-i.result u.values (8 * i) fits in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, known.ranges.self-simd_units-length)) in
+  let eight : 8 * (i + 1) ≡ 8 * i + length u.values = omega (known.ranges-self-simd_units.value-values-length) in
+  rw (known.wide_words.address_space, next, eight)
+    ( grind (lengths, whole, inv.0, fits)
+    , omega (inv.1, known.loop-i-test.is, known.len.ensures.value, known.ranges.self-simd_units-length)
+    , rw (whole, prefix, inv.2) (sym (flatten-take-next known.args.self.now.simd_units i u known.element-self-simd_units.is))
+    )
+
+pub polynomial-impl-PolynomialRingElement-to_i32_array-returns {𝓁} : polynomial-impl-PolynomialRingElement-to_i32_array-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-to_i32_array-returns known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let all_r : take (8 * i) known.loop-i.result ≡ known.loop-i.result =
+    take_of_length-le known.loop-i.result (omega (inv.0, known.loop-i-test.is, known.len.ensures.value, known.ranges.self-simd_units-length)) in
+  let all_u : take i known.args.self.now.simd_units ≡ known.args.self.now.simd_units =
+    take_of_length-le known.args.self.now.simd_units (omega (known.loop-i-test.is, known.len.ensures.value)) in
+  sym all_r ∙ inv.2 ∙ ap flatten all_u
+
+pub polynomial-impl-PolynomialRingElement-from_i32_array-returns {𝓁} : polynomial-impl-PolynomialRingElement-from_i32_array-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-from_i32_array-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.ranges.output-simd_units-length) in
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns {𝓁} : polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns known f j u at_u =
+  known.loop-i.invariant f j u (omega (at_bound known.args.self.now.simd_units j at_u, known.loop-i-test.is, known.len.ensures.value)) at_u
+
+pub polynomial-impl-PolynomialRingElement-add-returns {𝓁} : polynomial-impl-PolynomialRingElement-add-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-add-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.self.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-self
+    ( omega (inv.1.0)
+    , omega (inv.0, known.ranges.rhs-simd_units-length)
+    , λ j u v w at_u at_v at_w.
+        let c = changed_below-old _ _ _ _ inv.1 long j u at_u in
+        rw (same-at _ j w c.0 at_w c.1) (c.2 v at_v)
+    )
+
+pub polynomial-impl-PolynomialRingElement-subtract-returns {𝓁} : polynomial-impl-PolynomialRingElement-subtract-returns-goal {𝓁}
+polynomial-impl-PolynomialRingElement-subtract-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.self.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-self
+    ( omega (inv.1.0)
+    , omega (inv.0, known.ranges.rhs-simd_units-length)
+    , λ j u v w at_u at_v at_w.
+        let c = changed_below-old _ _ _ _ inv.1 long j u at_u in
+        rw (same-at _ j w c.0 at_w c.1) (c.2 v at_v)
+    )

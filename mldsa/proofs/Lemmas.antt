@@ -1,0 +1,656 @@
+-- Lemmas on this crate's specs, for the default tactic and the answers.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use get_elem?, set, take, drop, lengths, take-take, take-append_of_le, take_of_length-le, replicate, length-replicate, take-append-drop, take-add
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, written_next, at_take
+from Rattle.core.specs.Sequences.Slice use between
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Option use some_inj
+from native.Nat use mul-le-mul
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from native.Bits use bit_and-two-pow-sub-one, bit_and_comm, zero-bit_and, bit_or-lt-two-pow, bit_and-le_right
+from RattleLanguage.Value use to_bits
+from RattleLanguage.Operators use bitwise
+from RattleLanguage.Syntax use i32
+from RattleIntegers.Integer use negative_part, positive_part, negsuc, floor_div, neg_ℤ
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.mldsa.specs use kept_or_in, rows_ranged, polys_progress, polys_bounded, row_progress, units_add_post, units_sub_post, units_add_pre, units_sub_pre, units_products_within, units_ranged, sums, lex_progress, unit_progress, barrett, flatten, units_sum, within, fits32, sum, changed_below, bounded, add_pre, add_post, sub_pre, sub_post, progress, ntt_bound, outer_progress, units_bounded, mont_of, ranged_upto, ranged, in_range
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients, polynomial-PolynomialRingElement as PolynomialRingElement
+
+-- |x * y| ≤ a * b, from |x| ≤ a and |y| ≤ b.
+pub within-mul : (a b : ℕ) (x y : ℤ) → within a x → within b y → within (a * b) (x *ℤ y)
+within-mul a b (pos m) (pos n) wx wy =
+  let mm : m ≤ a = grind (wx) in
+  let nn : n ≤ b = grind (wy) in
+  let p = mul-le-mul mm nn in grind (p)
+within-mul a b (pos m) (negsuc n) wx wy =
+  let mm : m ≤ a = grind (wx) in
+  let nn : suc n ≤ b = grind (wy) in
+  let p = mul-le-mul mm nn in grind (p)
+within-mul a b (negsuc m) (pos n) wx wy =
+  let mm : suc m ≤ a = grind (wx) in
+  let nn : n ≤ b = grind (wy) in
+  let p = mul-le-mul mm nn in grind (p)
+within-mul a b (negsuc m) (negsuc n) wx wy =
+  let mm : suc m ≤ a = grind (wx) in
+  let nn : suc n ≤ b = grind (wy) in
+  let p = mul-le-mul mm nn in grind (p)
+
+-- Decompose's ⌈r / 128⌉ * 1025 / 2^22, rounded, is r / 523776 rounded, for r < q: hax's
+-- `result == (r - 1 + 261888) / 523776` for γ2 = 261888.
+pub decompose-approx : (r : ℕ) → r < 8380417
+  → ((((r + 127) / 128) * 1025 + 2097152) / 4194304) * 523776 ≤ r + 261887
+  × r + 261887 < ((((r + 127) / 128) * 1025 + 2097152) / 4194304) * 523776 + 523776
+decompose-approx r small = omega
+
+pub decompose-approx-int : (r : ℤ) → pos 0 ≤ℤ r → r <ℤ pos 8380417
+  → (floor_div (floor_div (r +ℤ pos 127) 128 *ℤ pos 1025 +ℤ pos 2097152) 4194304 *ℤ pos 523776 ≤ℤ r +ℤ pos 261887)
+  × (r +ℤ pos 261887 <ℤ floor_div (floor_div (r +ℤ pos 127) 128 *ℤ pos 1025 +ℤ pos 2097152) 4194304 *ℤ pos 523776 +ℤ pos 523776)
+decompose-approx-int (pos n) _ small =
+  let d = decompose-approx n (grind (small)) in grind (d)
+decompose-approx-int (negsuc n) low _ = absurd (grind (low))
+
+-- `x & 15` for 0 ≤ x ≤ 16 (decompose's corner case).
+pub and15 : (x : ℤ) → pos 0 ≤ℤ x → x ≤ℤ pos 16
+  → ((x <ℤ pos 16) × (bitwise bit_and i32 x (pos 15) ≡ x)) ⊎ ((x ≡ pos 16) × (bitwise bit_and i32 x (pos 15) ≡ pos 0))
+and15 (pos n) _ high =
+  let m : bit_and n 15 ≡ n % 16 = bit_and-two-pow-sub-one 4 n in
+  let cases : (n < 16) ⊎ (n ≡ 16) = grind (high) in
+  elim cases [
+    inl lt ↦ inl (grind (lt), grind (m, lt))
+  | inr eq ↦ inr (grind (eq), grind (m, eq))
+  ]
+and15 (negsuc n) low _ = absurd (grind (low))
+
+-- `x & sign`, where sign is 0 or -1 (`coefficient >> 31`).
+pub and-sign-zero : (x : ℤ) → bitwise bit_and i32 (pos 0) x ≡ pos 0
+and-sign-zero x = grind (zero-bit_and (to_bits i32 x))
+
+pub and-sign-ones : (x : ℤ) → fits32 x → bitwise bit_and i32 (negsuc 0) x ≡ x
+and-sign-ones (pos n) f =
+  let m : bit_and 4294967295 n ≡ n % 4294967296 = bit_and_comm 4294967295 n ∙ bit_and-two-pow-sub-one 32 n in
+  grind (m, f)
+and-sign-ones (negsuc n) f =
+  let m : bit_and 4294967295 (4294967296 - suc n) ≡ (4294967296 - suc n) % 4294967296 =
+    bit_and_comm 4294967295 (4294967296 - suc n) ∙ bit_and-two-pow-sub-one 32 (4294967296 - suc n) in
+  grind (m, f)
+
+-- The sum of a list.
+pub sum-append : (xs ys : List ℤ) → sum (xs ++ ys) ≡ sum xs +ℤ sum ys
+sum-append [] ys = grind
+sum-append (x ∷ xs) ys = grind (sum-append xs ys)
+
+-- ---- changed_below, at the end of a loop
+
+pub changed_below-new : {A : Type 0} (R : ℕ → A → A → Type 0) (old cur : List A) (n : ℕ)
+  → changed_below R old cur n → length old ≤ n
+  → (k : ℕ) (b : A) → get_elem? cur k ≡ Some b → (a : A) × (get_elem? old k ≡ Some a) × R k a b
+changed_below-new {A = A} R old cur n c long k b at_b =
+  let there = has_some old k (omega (at_bound cur k at_b, c.0)) in
+  (there.0, there.1, c.1 k there.0 b (omega (at_bound old k there.1, long)) there.1 at_b)
+
+pub changed_below-old : {A : Type 0} (R : ℕ → A → A → Type 0) (old cur : List A) (n : ℕ)
+  → changed_below R old cur n → length old ≤ n
+  → (k : ℕ) (a : A) → get_elem? old k ≡ Some a → (b : A) × (get_elem? cur k ≡ Some b) × R k a b
+changed_below-old {A = A} R old cur n c long k a at_a =
+  let there = has_some cur k (omega (at_bound old k at_a, c.0)) in
+  (there.0, there.1, c.1 k a there.0 (omega (at_bound old k at_a, long)) at_a there.1)
+
+-- ---- Bounds through pointwise sums
+
+pub bounded-add_post : (a b : ℕ) (xs ys zs : List ℤ)
+  → bounded a xs → bounded b ys → add_post xs ys zs → bounded (a + b) zs
+bounded-add_post a b xs ys zs bx b_y post k v at_v =
+  let x = has_some xs k (omega (at_bound zs k at_v, post.0)) in
+  let y = has_some ys k (omega (at_bound zs k at_v, post.0, post.1)) in
+  let z = post.2 k x.0 y.0 x.1 y.1 in
+  let v_is : v ≡ x.0 +ℤ y.0 = grind (z, at_v) in
+  let bxx = bx k x.0 x.1 in
+  let byy = b_y k y.0 y.1 in
+  grind (v_is, bxx, byy)
+
+pub bounded-sub_post : (a b : ℕ) (xs ys zs : List ℤ)
+  → bounded a xs → bounded b ys → sub_post xs ys zs → bounded (a + b) zs
+bounded-sub_post a b xs ys zs bx b_y post k v at_v =
+  let x = has_some xs k (omega (at_bound zs k at_v, post.0)) in
+  let y = has_some ys k (omega (at_bound zs k at_v, post.0, post.1)) in
+  let z = post.2 k x.0 y.0 x.1 y.1 in
+  let v_is : v ≡ x.0 -ℤ y.0 = grind (z, at_v) in
+  let bxx = bx k x.0 x.1 in
+  let byy = b_y k y.0 y.1 in
+  grind (v_is, bxx, byy)
+
+pub add_pre-of-bounded : (a b : ℕ) (xs ys : List ℤ) → a + b ≤ 2147483647
+  → bounded a xs → bounded b ys → add_pre xs ys
+add_pre-of-bounded a b xs ys small bx b_y k x y at_x at_y =
+  let bxx = bx k x at_x in
+  let byy = b_y k y at_y in
+  grind (small, bxx, byy)
+
+pub sub_pre-of-bounded : (a b : ℕ) (xs ys : List ℤ) → a + b ≤ 2147483647
+  → bounded a xs → bounded b ys → sub_pre xs ys
+sub_pre-of-bounded a b xs ys small bx b_y k x y at_x at_y =
+  let bxx = bx k x at_x in
+  let byy = b_y k y at_y in
+  grind (small, bxx, byy)
+
+pub bounded-mono : (a b : ℕ) (xs : List ℤ) → a ≤ b → bounded a xs → bounded b xs
+bounded-mono a b xs le bx k v at_v = let h = bx k v at_v in grind (h, le)
+
+-- ---- The NTT's progress
+
+pub progress-set : (lo hi : ℕ) (us : List Coefficients) (n : ℕ) (u : Coefficients)
+  → progress lo hi us n → n < length us → bounded hi u.values → progress lo hi (set us n u) (n + 1)
+progress-set lo hi us n u p small b j w at_w =
+  elim (at_set us n j u at_w) [
+    inl same ↦ (λ _. rw same.1 b, λ later. absurd (omega (later, same.0)))
+  | inr other ↦
+      let q = p j w other.1 in
+      (λ below. q.0 (omega (below, other.0)), λ later. q.1 (omega (later)))
+  ]
+
+pub ntt_bound-next : (k : ℕ) → ntt_bound k + 8380416 ≡ ntt_bound (k + 1)
+ntt_bound-next k = omega
+
+-- What a write leaves at a place: the value written there, or the old value elsewhere.
+pub at-written : {A : Type 0} (xs : List A) (i : ℕ) (v w : A) → i < length xs → get_elem? (set xs i v) i ≡ Some w → w ≡ v
+at-written xs i v w small at_w = (some_inj {a = w} {b = v}).0 (sym at_w ∙ at_set_same xs i v small)
+
+pub at-unwritten : {A : Type 0} (xs : List A) (i k : ℕ) (v : A) {w : A} → k ≢ i → get_elem? (set xs i v) k ≡ Some w → get_elem? xs k ≡ Some w
+at-unwritten xs i k v ne at_w = sym (at_set_other xs i k v ne) ∙ at_w
+
+pub progress-done : (lo hi : ℕ) (us : List Coefficients) (n : ℕ) → progress lo hi us n → length us ≤ n
+  → units_bounded hi us
+progress-done lo hi us n p long j u at_u = (p j u at_u).0 (omega (at_bound us j at_u, long))
+
+pub outer_progress-step : (lo hi : ℕ) (us : List Coefficients) (offset step j : ℕ) (a b : Coefficients)
+  → outer_progress lo hi us offset step j → offset ≤ j → j < offset + step → j + step < length us
+  → bounded hi a.values → bounded hi b.values
+  → outer_progress lo hi (set (set us j a) (j + step) b) offset step (j + 1)
+outer_progress-step lo hi us offset step j a b p low high fits ba bb j' w at_w =
+  elim (at_set (set us j a) (j + step) j' b at_w) [
+    inl second ↦ (λ _. rw second.1 bb, λ later fresh. absurd (omega (later, fresh, second.0, low, high)))
+  | inr other ↦ elim (at_set us j j' a other.1) [
+      inl first ↦ (λ _. rw first.1 ba, λ later fresh. absurd (omega (later, first.0)))
+    | inr rest ↦
+        let q = p j' w rest.1 in
+        ( λ done. q.0 (omega (done, other.0, rest.0))
+        , λ later fresh. q.1 (omega (later, rest.0)) (omega (fresh, other.0, rest.0))
+        )
+    ]
+  ]
+
+-- The inverse NTT's last step: |a| ≤ 256 * FIELD_MAX, so Montgomery reduction of a * 41,978 is
+-- within 20,969 + 4,190,209.
+pub bounded-41978 : (xs ys : List ℤ) → length ys ≡ length xs → bounded (256 * 8380416) xs
+  → ((k : ℕ) (a b : ℤ) → get_elem? xs k ≡ Some a → get_elem? ys k ≡ Some b → mont_of (a *ℤ pos 41978) b)
+  → bounded 4211178 ys
+bounded-41978 xs ys same bx each k b at_b =
+  let x = has_some xs k (omega (at_bound ys k at_b, same)) in
+  let prod = within-mul (256 * 8380416) 41978 x.0 (pos 41978) (bx k x.0 x.1) (grind) in
+  let m = (each k x.0 b x.1 at_b).0 20969 (grind (prod)) in
+  grind (m)
+
+-- ---- Sub-slices: `&xs[start..end]` is `drop start (take end xs)`.
+
+pub at-drop : {A : Type 0} (l : List A) (n k : ℕ) → get_elem? (drop n l) k ≡ get_elem? l (n + k)
+at-drop l zero k = let z : 0 + k ≡ k = omega in rw z refl
+at-drop [] (suc n) k = refl
+at-drop (x ∷ l) (suc n) k = let z : suc n + k ≡ suc (n + k) = omega in rw z (at-drop l n k)
+
+pub at-between : {A : Type 0} (l : List A) (s e k : ℕ) → s + k < e → get_elem? (drop s (take e l)) k ≡ get_elem? l (s + k)
+at-between l s e k small = at-drop (take e l) s k ∙ at_take l e (s + k) small
+
+-- ---- Writing a unit's coefficients in order
+
+pub ranged_upto-set : (lo hi : ℤ) (xs : List ℤ) (n : ℕ) (v : ℤ) (m : ℕ) → n + 1 ≡ m
+  → ranged_upto lo hi xs n → in_range lo hi v → ranged_upto lo hi (set xs n v) m
+ranged_upto-set lo hi xs n v m next before ok k w below at_w =
+  elim (at_set xs n k v at_w) [
+    inl same ↦ rw same.1 ok
+  | inr other ↦ before k w (omega (below, other.0, next)) other.1
+  ]
+
+pub ranged_upto-zero : (lo hi : ℤ) (xs : List ℤ) → ranged_upto lo hi xs 0
+ranged_upto-zero lo hi xs k w below at_w = absurd (omega below)
+
+pub ranged-of-upto : (lo hi : ℤ) (xs : List ℤ) (n : ℕ) → ranged_upto lo hi xs n → length xs ≤ n → ranged lo hi xs
+ranged-of-upto lo hi xs n up long k w at_w = up k w (omega (at_bound xs k at_w, long)) at_w
+
+-- Bitwise operations of non-negative i32s are those of their values.
+pub or-pos : (a b : ℕ) → a < 2147483648 → b < 2147483648 → bitwise bit_or i32 (pos a) (pos b) ≡ pos (bit_or a b)
+or-pos a b sa sb =
+  let lt = bit_or-lt-two-pow 31 a b sa sb in
+  grind (lt)
+
+pub and-pos : (a b : ℕ) → a < 2147483648 → b < 2147483648 → bitwise bit_and i32 (pos a) (pos b) ≡ pos (bit_and a b)
+and-pos a b sa sb =
+  let le = bit_and-le_right a b in
+  grind (le)
+
+-- The default tactic's rules, for answers that call `grind` themselves.
+pub ruleset bits = (signed, with_powers, at_set_same, at_set_other, bit_and-two-pow-sub-one,
+  and-sign-zero, and-sign-ones, or-pos, and-pos, bit_and-le_right, bit_or-lt-two-pow)
+
+-- `x & m` for a mask m ≥ 0 is in [0, m], whatever x is.
+pub and-mask : (x : ℤ) (m : ℕ) → m < 2147483648 → in_range (pos 0) (pos m) (bitwise bit_and i32 x (pos m))
+and-mask x m small =
+  let le = bit_and-le_right (to_bits i32 x) m in
+  grind (le, small)
+
+-- gamma1's second coefficient: 4 + 8 + 8 bits, so below 2^20.
+pub or3-small : (a b c : ℕ) → a < 256 → b < 256 → c < 256
+  → bit_or (bit_or (a / 16) (b * 16 % 4294967296)) (c * 4096 % 4294967296) < 1048576
+or3-small a b c sa sb sc =
+  let x : a / 16 < 2 ^ 20 = omega sa in
+  let y : b * 16 % 4294967296 < 2 ^ 20 = omega sb in
+  let z : c * 4096 % 4294967296 < 2 ^ 20 = omega sc in
+  let xy = bit_or-lt-two-pow 20 (a / 16) (b * 16 % 4294967296) x y in
+  let xyz = bit_or-lt-two-pow 20 (bit_or (a / 16) (b * 16 % 4294967296)) (c * 4096 % 4294967296) xy z in
+  omega xyz
+
+-- ---- Flattening a polynomial's units
+
+pub flatten-append : (xs ys : List Coefficients) → flatten (xs ++ ys) ≡ flatten xs ++ flatten ys
+flatten-append [] ys = refl
+flatten-append (x ∷ xs) ys = ap (λ l. x.values ++ l) (flatten-append xs ys) ∙ sym (append_assoc x.values (flatten xs) (flatten ys))
+
+pub flatten-take-next : (us : List Coefficients) (i : ℕ) (u : Coefficients) → get_elem? us i ≡ Some u
+  → flatten (take (i + 1) us) ≡ flatten (take i us) ++ u.values
+flatten-take-next us i u at =
+  let split : take (i + 1) us ≡ take i us ++ [ u ] = take_next us i at in
+  rw (split, flatten-append) (ap (λ l. flatten (take i us) ++ l) (append-nil u.values))
+
+-- What a write through `&mut r[a..a + n]` leaves before a + n.
+pub lend-prefix : {A : Type 0} (r v : List A) (a : ℕ) → a + length v ≤ length r
+  → take (a + length v) ((take a (take (a + length v) r) ++ v) ++ drop (a + length v) r) ≡ take a r ++ v
+lend-prefix {A = A} r v a fits =
+  let tt' : take a (take (a + length v) r) ≡ take a r = take-take a (a + length v) r ∙ ap (λ m. take m r) (omega) in
+  let len : length (take a r ++ v) ≡ a + length v = grind (lengths, fits) in
+  rw tt' (take-append_of_le (a + length v) (take a r ++ v) (drop (a + length v) r) (omega len)
+    ∙ take_of_length-le (take a r ++ v) (omega len))
+
+pub sum-flatten : (us : List Coefficients) → sum (flatten us) ≡ units_sum us
+sum-flatten [] = refl
+sum-flatten (u ∷ us) = sum-append u.values (flatten us) ∙ ap (λ s. sum u.values +ℤ s) (sum-flatten us)
+
+-- Two lookups of one place agree.
+pub same-at : {A : Type 0} (xs : List A) (i : ℕ) (a b : A) → get_elem? xs i ≡ Some a → get_elem? xs i ≡ Some b → a ≡ b
+same-at {A = A} xs i a b at_a at_b = (some_inj {a = a} {b = b}).0 (sym at_a ∙ at_b)
+
+-- Every entry of `replicate n x` is x.
+pub at-replicated : {A : Type 0} (n i : ℕ) (x y : A) → get_elem? (replicate n x) i ≡ Some y → y ≡ x
+at-replicated {A = A} n i x y at_y =
+  let small : i < n = omega (length-replicate n x, at_bound (replicate n x) i at_y) in
+  same-at (replicate n x) i y x at_y (at_replicate n i x small)
+
+-- Barrett reduction of a 10-bit t1 shifted left by 13 is within NTT_BASE_BOUND.
+pub barrett-t1 : (a : ℤ) → in_range (pos 0) (pos 1023) a → within 4190208 (barrett (a *ℤ pos 8192))
+barrett-t1 a r =
+  let cases : (a <ℤ pos 512) ⊎ (pos 512 ≤ℤ a) = grind (r) in
+  elim cases [
+    inl low ↦ grind (signed, r, low)
+  | inr high ↦ grind (signed, r, high)
+  ]
+
+-- ---- lex_progress and unit_progress
+
+pub lex-start : (D N : Coefficients → Type 0) (ps : List PolynomialRingElement)
+  → ((k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p → (l : ℕ) (u : Coefficients) → get_elem? p.simd_units l ≡ Some u → N u)
+  → lex_progress D N ps 0 0
+lex-start D N ps all k p at_p l u at_u =
+  ( λ before. elim before [ inl lt ↦ absurd (omega lt) | inr eq ↦ absurd (omega eq.1) ]
+  , λ _. all k p at_p l u at_u
+  )
+
+pub lex-step : (D N : Coefficients → Type 0) (ps : List PolynomialRingElement) (i j : ℕ) (p q : PolynomialRingElement) (u : Coefficients)
+  → lex_progress D N ps i j → get_elem? ps i ≡ Some p → q.simd_units ≡ set p.simd_units j u → D u
+  → lex_progress D N (set ps i q) i (j + 1)
+lex-step D N ps i j p q u prog at_p q_is du k r at_r l w at_w =
+  elim (at_set ps i k q at_r) [
+    inl same ↦
+      let w_at : get_elem? (set p.simd_units j u) l ≡ Some w = rw (← q_is, ← same.1) at_w in
+      elim (at_set p.simd_units j l u w_at) [
+        inl here ↦ (λ _. rw here.1 du, λ after. elim after [ inl lt ↦ absurd (omega (lt, same.0)) | inr eq ↦ absurd (omega (eq.1, here.0)) ])
+      | inr other ↦
+          let old = prog i p at_p l w other.1 in
+          ( λ before. elim before [
+              inl lt ↦ absurd (omega (lt, same.0))
+            | inr eq ↦ old.0 (inr (refl, omega (eq.1, other.0)))
+            ]
+          , λ after. elim after [
+              inl lt ↦ absurd (omega (lt, same.0))
+            | inr eq ↦ old.1 (inr (refl, omega (eq.1, other.0)))
+            ]
+          )
+      ]
+  | inr other ↦
+      let old = prog k r other.1 l w at_w in
+      ( λ before. elim before [
+          inl lt ↦ old.0 (inl lt)
+        | inr eq ↦ absurd (other.0 eq.0)
+        ]
+      , λ after. elim after [
+          inl lt ↦ old.1 (inl lt)
+        | inr eq ↦ absurd (other.0 eq.0)
+        ]
+      )
+  ]
+
+pub lex-next-row : (D N : Coefficients → Type 0) (ps : List PolynomialRingElement) (i j : ℕ)
+  → lex_progress D N ps i j
+  → ((p : PolynomialRingElement) → get_elem? ps i ≡ Some p → length p.simd_units ≤ j)
+  → lex_progress D N ps (i + 1) 0
+lex-next-row D N ps i j prog long k p at_p l u at_u =
+  let old = prog k p at_p l u at_u in
+  let split : (k < i) ⊎ (k ≡ i) ⊎ (i < k) = omega in
+  elim split [
+    inl lt ↦ (λ _. old.0 (inl lt), λ after. elim after [ inl gt ↦ absurd (omega (gt, lt)) | inr eq ↦ absurd (omega (eq.0, lt)) ])
+  | inr rest ↦ elim rest [
+      inl eq ↦
+        let short : l < j = omega (at_bound p.simd_units l at_u, long p (rw (← eq) at_p)) in
+        (λ _. old.0 (inr (eq, short)), λ after. elim after [ inl gt ↦ absurd (omega (gt, eq)) | inr eq2 ↦ absurd (omega (eq2.0, eq)) ])
+    | inr gt ↦
+        ( λ before. elim before [ inl lt ↦ absurd (omega (lt, gt)) | inr eq ↦ absurd (omega (eq.0, gt)) ]
+        , λ after. old.1 (inl (omega (gt)))
+        )
+    ]
+  ]
+
+pub lex-done : (D N : Coefficients → Type 0) (ps : List PolynomialRingElement) (i : ℕ)
+  → lex_progress D N ps i 0 → length ps ≤ i
+  → (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p → (l : ℕ) (u : Coefficients) → get_elem? p.simd_units l ≡ Some u → D u
+lex-done D N ps i prog long k p at_p l u at_u = (prog k p at_p l u at_u).0 (inl (omega (at_bound ps k at_p, long)))
+
+pub unit-start : (D N : Coefficients → Type 0) (us : List Coefficients)
+  → ((l : ℕ) (u : Coefficients) → get_elem? us l ≡ Some u → N u) → unit_progress D N us 0
+unit-start D N us all l u at_u = (λ lt. absurd (omega lt), λ _. all l u at_u)
+
+pub unit-step : (D N : Coefficients → Type 0) (us : List Coefficients) (j : ℕ) (u : Coefficients)
+  → unit_progress D N us j → D u → unit_progress D N (set us j u) (j + 1)
+unit-step D N us j u prog du l w at_w =
+  elim (at_set us j l u at_w) [
+    inl here ↦ (λ _. rw here.1 du, λ ge. absurd (omega (ge, here.0)))
+  | inr other ↦ let old = prog l w other.1 in (λ lt. old.0 (omega (lt, other.0)), λ ge. old.1 (omega (ge)))
+  ]
+
+pub unit-done : (D N : Coefficients → Type 0) (us : List Coefficients) (j : ℕ)
+  → unit_progress D N us j → length us ≤ j → (l : ℕ) (u : Coefficients) → get_elem? us l ≡ Some u → D u
+unit-done D N us j prog long l u at_u = (prog l u at_u).0 (omega (at_bound us l at_u, long))
+
+-- ---- Sums for the hint count
+
+pub units_sum-append : (xs ys : List Coefficients) → units_sum (xs ++ ys) ≡ units_sum xs +ℤ units_sum ys
+units_sum-append [] ys = grind
+units_sum-append (x ∷ xs) ys = grind (units_sum-append xs ys)
+
+pub units_sum-take-set : (us : List Coefficients) (j : ℕ) (u : Coefficients) → j < length us
+  → units_sum (take (j + 1) (set us j u)) ≡ units_sum (take j us) +ℤ sum u.values
+units_sum-take-set us j u small =
+  let w : take (j + 1) (set us j u) ≡ take j us ++ [ u ] = written_next us j u small in
+  rw (w, units_sum-append) (grind)
+
+pub sums-append : (xs ys : List (List ℤ)) → sums (xs ++ ys) ≡ sums xs +ℤ sums ys
+sums-append [] ys = grind
+sums-append (x ∷ xs) ys = grind (sums-append xs ys)
+
+pub sums-take-set : (rows : List (List ℤ)) (i : ℕ) (r : List ℤ) → i < length rows
+  → sums (take (i + 1) (set rows i r)) ≡ sums (take i rows) +ℤ sum r
+sums-take-set rows i r small =
+  let w : take (i + 1) (set rows i r) ≡ take i rows ++ [ r ] = written_next rows i r small in
+  rw (w, sums-append) (grind)
+
+pub ranged-append : (lo hi : ℤ) (xs ys : List ℤ) → ranged lo hi xs → ranged lo hi ys → ranged lo hi (xs ++ ys)
+ranged-append lo hi xs ys rx ry k v at_v =
+  let split : (k < length xs) ⊎ (length xs ≤ k) = omega in
+  elim split [
+    inl front ↦ rx k v (sym (at_front xs ys k front) ∙ at_v)
+  | inr back ↦ ry (k - length xs) v (sym (at_back xs ys k (k - length xs) (omega back)) ∙ at_v)
+  ]
+
+pub ranged-flatten : (lo hi : ℤ) (us : List Coefficients)
+  → ((l : ℕ) (u : Coefficients) → get_elem? us l ≡ Some u → ranged lo hi u.values) → ranged lo hi (flatten us)
+ranged-flatten lo hi [] all k v at_v = absurd (grind (at_v))
+ranged-flatten lo hi (u ∷ us) all k v at_v =
+  ranged-append lo hi u.values (flatten us) (all 0 u refl)
+    (ranged-flatten lo hi us (λ l w at_w. all (l + 1) w (grind (at_w)))) k v at_v
+
+pub ranged-between : (lo hi : ℤ) (xs : List ℤ) (a b : ℕ) → ranged lo hi xs → ranged lo hi (between xs a b)
+ranged-between lo hi xs a b rx k v at_v =
+  let small : a + k < b = omega (at_bound (drop a (take b xs)) k at_v, lengths) in
+  rx (a + k) v (sym (at-between xs a b k small) ∙ at_v)
+
+-- ---- Bounds of polynomials through their units
+
+pub units_bounded-add : (a b : ℕ) (us vs ws : List Coefficients)
+  → units_add_post us vs ws → units_bounded a us → units_bounded b vs → units_bounded (a + b) ws
+units_bounded-add a b us vs ws post bu bv j w at_w =
+  let u = has_some us j (omega (at_bound ws j at_w, post.0)) in
+  let v = has_some vs j (omega (at_bound ws j at_w, post.0, post.1)) in
+  bounded-add_post a b u.0.values v.0.values w.values (bu j u.0 u.1) (bv j v.0 v.1) (post.2 j u.0 v.0 w u.1 v.1 at_w)
+
+pub units_bounded-sub : (a b : ℕ) (us vs ws : List Coefficients)
+  → units_sub_post us vs ws → units_bounded a us → units_bounded b vs → units_bounded (a + b) ws
+units_bounded-sub a b us vs ws post bu bv j w at_w =
+  let u = has_some us j (omega (at_bound ws j at_w, post.0)) in
+  let v = has_some vs j (omega (at_bound ws j at_w, post.0, post.1)) in
+  bounded-sub_post a b u.0.values v.0.values w.values (bu j u.0 u.1) (bv j v.0 v.1) (post.2 j u.0 v.0 w u.1 v.1 at_w)
+
+pub units_add_pre-of-bounded : (a b : ℕ) (us vs : List Coefficients) → a + b ≤ 2147483647
+  → units_bounded a us → units_bounded b vs → units_add_pre us vs
+units_add_pre-of-bounded a b us vs small bu bv j u v at_u at_v = add_pre-of-bounded a b u.values v.values small (bu j u at_u) (bv j v at_v)
+
+pub units_sub_pre-of-bounded : (a b : ℕ) (us vs : List Coefficients) → a + b ≤ 2147483647
+  → units_bounded a us → units_bounded b vs → units_sub_pre us vs
+units_sub_pre-of-bounded a b us vs small bu bv j u v at_u at_v = sub_pre-of-bounded a b u.values v.values small (bu j u at_u) (bv j v at_v)
+
+pub units_products-of-bounded : (a b m : ℕ) (us vs : List Coefficients) → a * b ≤ m
+  → units_bounded a us → units_bounded b vs → units_products_within m us vs
+units_products-of-bounded a b m us vs small bu bv j u v at_u at_v k x y at_x at_y =
+  let p = within-mul a b x y (bu j u at_u k x at_x) (bv j v at_v k y at_y) in
+  grind (p, small)
+
+pub units_bounded-mono : (a b : ℕ) (us : List Coefficients) → a ≤ b → units_bounded a us → units_bounded b us
+units_bounded-mono a b us le bu j u at_u = bounded-mono a b u.values le (bu j u at_u)
+
+pub units_bounded-of-ranged : (lo hi : ℤ) (b : ℕ) (us : List Coefficients) → neg_ℤ (pos b) ≤ℤ lo → hi ≤ℤ pos b
+  → units_ranged lo hi us → units_bounded b us
+units_bounded-of-ranged lo hi b us l h r j u at_u k v at_v = let rr = r j u at_u k v at_v in grind (rr, l, h)
+
+-- ---- Vectors: polys_progress and row_progress
+
+pub polys_progress-set : (lo hi : ℕ) (ps : List PolynomialRingElement) (n : ℕ) (p : PolynomialRingElement)
+  → polys_progress lo hi ps n → units_bounded hi p.simd_units → polys_progress lo hi (set ps n p) (n + 1)
+polys_progress-set lo hi ps n p prog b k q at_q =
+  elim (at_set ps n k p at_q) [
+    inl same ↦ (λ _. rw same.1 b, λ later. absurd (omega (later, same.0)))
+  | inr other ↦ let old = prog k q other.1 in (λ below. old.0 (omega (below, other.0)), λ later. old.1 (omega later))
+  ]
+
+pub polys_progress-all : (lo hi : ℕ) (ps : List PolynomialRingElement) (n : ℕ)
+  → polys_progress lo hi ps n → lo ≤ hi → polys_bounded hi ps
+polys_progress-all lo hi ps n prog le k p at_p =
+  let split : (k < n) ⊎ (n ≤ k) = omega in
+  elim split [
+    inl below ↦ (prog k p at_p).0 below
+  | inr later ↦ units_bounded-mono lo hi p.simd_units le ((prog k p at_p).1 later)
+  ]
+
+pub polys_progress-done : (lo hi : ℕ) (ps : List PolynomialRingElement) (n : ℕ)
+  → polys_progress lo hi ps n → length ps ≤ n → polys_bounded hi ps
+polys_progress-done lo hi ps n prog long k p at_p = (prog k p at_p).0 (omega (at_bound ps k at_p, long))
+
+pub polys_bounded-set : (b : ℕ) (ps : List PolynomialRingElement) (n : ℕ) (p : PolynomialRingElement)
+  → polys_bounded b ps → units_bounded b p.simd_units → polys_bounded b (set ps n p)
+polys_bounded-set b ps n p all bp k q at_q =
+  elim (at_set ps n k p at_q) [ inl same ↦ rw same.1 bp | inr other ↦ all k q other.1 ]
+
+pub row_progress-start : (lo hi : ℕ) (ps : List PolynomialRingElement) (i : ℕ)
+  → polys_progress lo hi ps i → row_progress lo hi ps i lo
+row_progress-start lo hi ps i prog k p at_p =
+  let old = prog k p at_p in
+  (λ below. old.0 below, λ later. old.1 (omega later), λ same. old.1 (omega same))
+
+pub row_progress-set : (lo hi b b' : ℕ) (ps : List PolynomialRingElement) (i : ℕ) (p : PolynomialRingElement)
+  → row_progress lo hi ps i b → units_bounded b' p.simd_units → row_progress lo hi (set ps i p) i b'
+row_progress-set lo hi b b' ps i p prog bp k q at_q =
+  elim (at_set ps i k p at_q) [
+    inl same ↦ (λ below. absurd (omega (below, same.0)), λ later. absurd (omega (later, same.0)), λ _. rw same.1 bp)
+  | inr other ↦ let old = prog k q other.1 in (old.0, old.1, λ eq. absurd (other.0 eq))
+  ]
+
+pub row_progress-done : (lo hi b : ℕ) (ps : List PolynomialRingElement) (i : ℕ)
+  → row_progress lo hi ps i b → b ≤ hi → polys_progress lo hi ps (i + 1)
+row_progress-done lo hi b ps i prog le k p at_p =
+  let old = prog k p at_p in
+  let split : (k < i) ⊎ (k ≡ i) ⊎ (i < k) = omega in
+  elim split [
+    inl below ↦ (λ _. old.0 below, λ later. absurd (omega (later, below)))
+  | inr rest ↦ elim rest [
+      inl same ↦ (λ _. units_bounded-mono b hi p.simd_units le (old.2 same), λ later. absurd (omega (later, same)))
+    | inr above ↦ (λ below. absurd (omega (below, above)), λ _. old.1 above)
+    ]
+  ]
+
+pub row_progress-at : (lo hi b : ℕ) (ps : List PolynomialRingElement) (i : ℕ) (p : PolynomialRingElement)
+  → row_progress lo hi ps i b → get_elem? ps i ≡ Some p → units_bounded b p.simd_units
+row_progress-at lo hi b ps i p prog at_p = (prog i p at_p).2 refl
+
+pub row_progress-finish : (lo hi b : ℕ) (ps : List PolynomialRingElement) (i : ℕ) (p : PolynomialRingElement)
+  → row_progress lo hi ps i b → units_bounded hi p.simd_units → polys_progress lo hi (set ps i p) (i + 1)
+row_progress-finish lo hi b ps i p prog bp k q at_q =
+  elim (at_set ps i k p at_q) [
+    inl same ↦ (λ _. rw same.1 bp, λ later. absurd (omega (later, same.0)))
+  | inr other ↦
+      let old = prog k q other.1 in
+      let split : (k < i) ⊎ (i < k) = omega other.0 in
+      elim split [
+        inl below ↦ (λ _. old.0 below, λ later. absurd (omega (later, below)))
+      | inr above ↦ (λ below. absurd (omega (below, above)), λ _. old.1 above)
+      ]
+  ]
+
+-- ---- The hint's ones, counted by sums of rows of zeros and ones
+
+pub sum-nonneg : (xs : List ℤ) → ranged (pos 0) (pos 1) xs → pos 0 ≤ℤ sum xs
+sum-nonneg [] _ = grind
+sum-nonneg (x ∷ xs) r =
+  let h = r 0 x refl in
+  let t = sum-nonneg xs (λ k v at. r (k + 1) v (grind (at))) in
+  grind (h, t)
+
+pub ranged-drop : (lo hi : ℤ) (xs : List ℤ) (j : ℕ) → ranged lo hi xs → ranged lo hi (drop j xs)
+ranged-drop lo hi xs j r k v at = r (j + k) v (sym (at-drop xs j k) ∙ at)
+
+pub sum-take-le : (xs : List ℤ) (j : ℕ) → ranged (pos 0) (pos 1) xs → sum (take j xs) ≤ℤ sum xs
+sum-take-le xs j r =
+  let split : sum (take j xs ++ drop j xs) ≡ sum (take j xs) +ℤ sum (drop j xs) = sum-append (take j xs) (drop j xs) in
+  let whole : take j xs ++ drop j xs ≡ xs = take-append-drop j xs in
+  let rest = sum-nonneg (drop j xs) (ranged-drop (pos 0) (pos 1) xs j r) in
+  let total : sum xs ≡ sum (take j xs) +ℤ sum (drop j xs) = ap sum (sym whole) ∙ split in
+  grind (total, rest)
+
+pub sum-take-next : (xs : List ℤ) (j : ℕ) (v : ℤ) → get_elem? xs j ≡ Some v → sum (take (j + 1) xs) ≡ sum (take j xs) +ℤ v
+sum-take-next xs j v at =
+  let t : take (j + 1) xs ≡ take j xs ++ [ v ] = take_next xs j at in
+  rw (t, sum-append) (grind)
+
+pub sums-nonneg : (rows : List (List ℤ)) → rows_ranged (pos 0) (pos 1) rows → pos 0 ≤ℤ sums rows
+sums-nonneg [] _ = grind
+sums-nonneg (x ∷ xs) r =
+  let h = sum-nonneg x (r 0 x refl) in
+  let t = sums-nonneg xs (λ k v at. r (k + 1) v (grind (at))) in
+  grind (h, t)
+
+pub sums-take-next : (rows : List (List ℤ)) (i : ℕ) (r : List ℤ) → get_elem? rows i ≡ Some r
+  → sums (take (i + 1) rows) ≡ sums (take i rows) +ℤ sum r
+sums-take-next rows i r at =
+  let t : take (i + 1) rows ≡ take i rows ++ [ r ] = take_next rows i at in
+  rw (t, sums-append) (grind)
+
+pub sums-take-le : (rows : List (List ℤ)) (i n : ℕ) → rows_ranged (pos 0) (pos 1) rows → i ≤ n
+  → sums (take i rows) ≤ℤ sums (take n rows)
+sums-take-le rows i n r le =
+  let split : take n rows ≡ take i rows ++ take (n - i) (drop i rows) = ap (λ m. take m rows) (omega le) ∙ take-add i (n - i) rows in
+  let parts = sums-append (take i rows) (take (n - i) (drop i rows)) in
+  let rest = sums-nonneg (take (n - i) (drop i rows))
+    (λ k v at.
+      let small : k < n - i = omega (at_bound (take (n - i) (drop i rows)) k at, lengths) in
+      r (i + k) v (sym (at-drop rows i k) ∙ sym (at_take (drop i rows) (n - i) k small) ∙ at)) in
+  rw split (grind (parts, rest))
+
+-- A one at row i, place j, leaves room for it in the first n rows' count.
+pub hint-room : (rows : List (List ℤ)) (n i j : ℕ) (r : List ℤ) → rows_ranged (pos 0) (pos 1) rows → i < n
+  → get_elem? rows i ≡ Some r → get_elem? r j ≡ Some (pos 1)
+  → sums (take i rows) +ℤ sum (take j r) +ℤ pos 1 ≤ℤ sums (take n rows)
+hint-room rows n i j r ranged_rows below at_r at_one =
+  let row = sum-take-next r j (pos 1) at_one in
+  let le_row = sum-take-le r (j + 1) (ranged_rows i r at_r) in
+  let next = sums-take-next rows i r at_r in
+  let mono = sums-take-le rows (i + 1) n ranged_rows (omega below) in
+  grind (row, le_row, next, mono)
+
+-- A whole row's ones.
+pub hint-row : (rows : List (List ℤ)) (n i : ℕ) (r : List ℤ) → rows_ranged (pos 0) (pos 1) rows → i < n
+  → get_elem? rows i ≡ Some r → sums (take i rows) +ℤ sum r ≤ℤ sums (take n rows)
+hint-row rows n i r ranged_rows below at_r =
+  let next = sums-take-next rows i r at_r in
+  let mono = sums-take-le rows (i + 1) n ranged_rows (omega below) in
+  grind (next, mono)
+
+-- ---- The samplers' buffers
+
+-- A write through `&mut out[s..]` that keeps each entry or puts one in range keeps the buffer
+-- in range.
+pub ranged-lend-from : (lo hi : ℤ) (out part : List ℤ) (s : ℕ) → ranged lo hi out
+  → kept_or_in lo hi (drop s out) part → ranged lo hi (take s out ++ part)
+ranged-lend-from lo hi out part s r kept k v at_v =
+  let split : (k < length (take s out)) ⊎ (length (take s out) ≤ k) = omega in
+  elim split [
+    inl front ↦
+      let at_t : get_elem? (take s out) k ≡ Some v = sym (at_front (take s out) part k front) ∙ at_v in
+      r k v (sym (at_take out s k (omega (front, lengths))) ∙ at_t)
+  | inr back ↦
+      let at_p : get_elem? part (k - length (take s out)) ≡ Some v = sym (at_back (take s out) part k (k - length (take s out)) (omega back)) ∙ at_v in
+      elim (kept.1 (k - length (take s out)) v at_p) [
+        inl was ↦ r (s + (k - length (take s out))) v (sym (at-drop out s (k - length (take s out))) ∙ was)
+      | inr new ↦ new
+      ]
+  ]
+
+pub bounded-lend-from : (b : ℕ) (out part : List ℤ) (s : ℕ) → bounded b out
+  → kept_or_in (neg_ℤ (pos b)) (pos b) (drop s out) part → bounded b (take s out ++ part)
+bounded-lend-from b out part s r kept = ranged-lend-from (neg_ℤ (pos b)) (pos b) out part s r kept
+
+pub rows_ranged-set : (lo hi : ℤ) (rows : List (List ℤ)) (i : ℕ) (r : List ℤ)
+  → rows_ranged lo hi rows → ranged lo hi r → rows_ranged lo hi (set rows i r)
+rows_ranged-set lo hi rows i r all ok k w at_w =
+  elim (at_set rows i k r at_w) [ inl same ↦ rw same.1 ok | inr other ↦ all k w other.1 ]
+
+-- A polynomial made from 256 entries in range has its coefficients in range.
+pub units_ranged-from-array : (lo hi : ℤ) (array : List ℤ) (us : List Coefficients) → ranged lo hi array
+  → ((j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u → u.values ≡ between array (8 * j) (8 * j + 8))
+  → units_ranged lo hi us
+units_ranged-from-array lo hi array us r made j u at_u = rw (made j u at_u) (ranged-between lo hi array (8 * j) (8 * j + 8) r)
+
+-- Zero buffers are in range.
+pub ranged-zeros : (lo hi : ℤ) (n : ℕ) → lo ≤ℤ pos 0 → pos 0 ≤ℤ hi → ranged lo hi (replicate n (pos 0))
+ranged-zeros lo hi n l h k v at_v = rw (at-replicated n k (pos 0) v at_v) (l, h)
+
+pub rows-zeros4 : (lo hi : ℤ) (n : ℕ) → lo ≤ℤ pos 0 → pos 0 ≤ℤ hi
+  → rows_ranged lo hi (replicate n (pos 0) ∷ replicate n (pos 0) ∷ replicate n (pos 0) ∷ replicate n (pos 0) ∷ [])
+rows-zeros4 lo hi n l h zero r at_r = rw ((some_inj {a = r} {b = replicate n (pos 0)}).0 (sym at_r)) (ranged-zeros lo hi n l h)
+rows-zeros4 lo hi n l h (suc zero) r at_r = rw ((some_inj {a = r} {b = replicate n (pos 0)}).0 (sym at_r)) (ranged-zeros lo hi n l h)
+rows-zeros4 lo hi n l h (suc (suc zero)) r at_r = rw ((some_inj {a = r} {b = replicate n (pos 0)}).0 (sym at_r)) (ranged-zeros lo hi n l h)
+rows-zeros4 lo hi n l h (suc (suc (suc zero))) r at_r = rw ((some_inj {a = r} {b = replicate n (pos 0)}).0 (sym at_r)) (ranged-zeros lo hi n l h)
+rows-zeros4 lo hi n l h (suc (suc (suc (suc k)))) r at_r = absurd (grind (at_r))

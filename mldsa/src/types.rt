@@ -1,0 +1,24 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/types.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Common types
+//!
+//! Rattle: libcrux's key and signature wrappers (`MLDSASigningKey` and the like) are not
+//! ported; the API takes and fills byte arrays of the right sizes.
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum VerificationError {
+    MalformedHintError,
+    SignerResponseExceedsBoundError,
+    CommitmentHashesDontMatchError,
+    // FIXME: Eurydice can't handle enum variants with the same name
+    // https://github.com/AeneasVerif/eurydice/issues/102
+    VerificationContextTooLongError,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum SigningError {
+    RejectionSamplingError,
+    ContextTooLongError,
+}

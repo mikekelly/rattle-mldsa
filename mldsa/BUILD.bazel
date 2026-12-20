@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# ML-DSA-65 and ML-DSA-87 (FIPS 204), ported from Cryspen libcrux-ml-dsa's portable code.
+rattle_library(
+    name = "mldsa",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_sha3//sha3",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,137 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/polynomial.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rattle: libcrux's `PolynomialRingElement<SIMDUnit: Operations>` is generic over the SIMD
+//! backend; only the portable one is ported, so here the units are `Coefficients`, and each
+//! `SIMDUnit::f` is the portable `f`.
+
+use crate::simd::portable::{arithmetic, vector_type, vector_type::Coefficients};
+use crate::simd::traits::{COEFFICIENTS_IN_SIMD_UNIT, SIMD_UNITS_IN_RING_ELEMENT};
+
+ghost { from native.List use get_elem? };
+ghost { from Rattle.core.specs.Sequences.Slice use between };
+
+#[derive(Clone, Copy)]
+pub(crate) struct PolynomialRingElement {
+    pub(crate) simd_units: [Coefficients; SIMD_UNITS_IN_RING_ELEMENT],
+}
+
+impl PolynomialRingElement {
+    #[inline(always)]
+    // Barrett reduce all coefficients.
+    pub(crate) fn barrett_reduce(&mut self)
+        requires { specs.units_bounded 2143289343 self.old.simd_units }
+        ensures { specs.units_bounded 8380416 self.new.simd_units }
+    {
+        // The functional correctness of `barrett_reduce` is established in the
+        // ml-dsa proof campaign; here the F* obligation is admitted. The generic
+        // callee precondition `f_barrett_reduce_simd_unit_pre` cannot be
+        // discharged without a per-call coefficient bound, and
+        // `verification_status(lax)` cannot be used as an attribute on an impl
+        // method (it expands to an illegal anonymous associated `const`), so we
+        // admit through the F* body directly.
+        //
+        // Rattle: the bound is proved here.
+        for i in 0..self.simd_units.len() {
+            arithmetic::barrett_reduce_simd_unit(&mut self.simd_units[i]);
+        }
+    }
+
+    pub(crate) fn zero() -> Self
+        ensures { specs.units_bounded 0 result.simd_units }
+    {
+        Self {
+            simd_units: [vector_type::zero(); SIMD_UNITS_IN_RING_ELEMENT],
+        }
+    }
+
+    // This is used in `make_hint` and for tests
+    pub(crate) fn to_i32_array(&self) -> [i32; 256]
+        ensures { result ≡ specs.flatten self.now.simd_units }
+    {
+        let mut result = [0i32; 256];
+
+        for i in 0..self.simd_units.len() {
+            vector_type::to_coefficient_array(
+                &self.simd_units[i],
+                &mut result[i * COEFFICIENTS_IN_SIMD_UNIT..(i + 1) * COEFFICIENTS_IN_SIMD_UNIT],
+            );
+        }
+
+        result
+    }
+
+    // Rattle: libcrux's parameter `result` is `output`, since `result` is the return value in a
+    // clause.
+    pub(crate) fn from_i32_array(array: &[i32], output: &mut Self)
+        requires { 256 ≤ length array.now }
+        ensures {
+            (j : ℕ) (u : types.simd-portable-vector_type-Coefficients) → get_elem? output.new.simd_units j ≡ Some u
+            → u.values ≡ between array.now (8 * j) (8 * j + 8)
+        }
+    {
+        for i in 0..SIMD_UNITS_IN_RING_ELEMENT {
+            vector_type::from_coefficient_array(
+                &array[i * COEFFICIENTS_IN_SIMD_UNIT..(i + 1) * COEFFICIENTS_IN_SIMD_UNIT],
+                &mut output.simd_units[i],
+            );
+        }
+    }
+
+    /// CAUTION: This function must only be called with inputs for
+    /// which it is safe to leak the index of a violating coefficient.
+    ///
+    /// For all norm checks during ML-DSA signature generation it is
+    /// safe to leak the index of a violating coefficient.
+    #[inline(always)]
+    pub(crate) fn infinity_norm_exceeds(&self, bound: i32) -> bool
+        requires { (pos 0 <ℤ bound) × specs.units_bounded 8380416 self.now.simd_units }
+        ensures { result ≡ false → specs.units_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) self.now.simd_units }
+    {
+        let mut result = false;
+        for i in 0..self.simd_units.len() {
+            let coeff_exceeds = arithmetic::infinity_norm_exceeds(&self.simd_units[i], bound);
+            // Declassification: It is safe to leak the index of a
+            // violating coefficient during ML-DSA signature
+            // generation.
+            //
+            // See section 5.5 of the Dilithium Specification for
+            // Round 3 of the NIST Post-Quantum Cryptography
+            // Standardization.
+            // (https://pq-crystals.org/dilithium/data/dilithium-specification-round3-20210208.pdf)
+            // libcrux_secrets::mem_requests::ct_declassify(&coeff_exceeds);
+            //
+            // XXX: We can't use the non-short-circuiting
+            // core::ops::BitOr here, because of an issue in hax-lib
+            // v0.3.6.
+            // (cf. https://github.com/cryspen/libcrux/issues/1437)
+            //
+            // Using the short-circuiting OR is safe, see comment on
+            // declassification above.
+            result = result || coeff_exceeds;
+        }
+
+        result
+    }
+
+    #[inline(always)]
+    pub(crate) fn add(&mut self, rhs: &Self)
+        requires { specs.units_add_pre self.old.simd_units rhs.now.simd_units }
+        ensures { specs.units_add_post self.old.simd_units rhs.now.simd_units self.new.simd_units }
+    {
+        for i in 0..self.simd_units.len() {
+            arithmetic::add(&mut self.simd_units[i], &rhs.simd_units[i]);
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn subtract(&mut self, rhs: &Self)
+        requires { specs.units_sub_pre self.old.simd_units rhs.now.simd_units }
+        ensures { specs.units_sub_post self.old.simd_units rhs.now.simd_units self.new.simd_units }
+    {
+        for i in 0..self.simd_units.len() {
+            arithmetic::subtract(&mut self.simd_units[i], &rhs.simd_units[i]);
+        }
+    }
+}

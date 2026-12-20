@@ -1,0 +1,42 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/pre_hash.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rattle: only `DomainSeparationContext` is ported, without its pre-hash OID: HashML-DSA (the
+//! `PreHash` trait and SHAKE128 pre-hashing) is not. The context's length is an invariant of the
+//! type.
+
+use crate::constants::CONTEXT_MAX_LEN;
+
+/// Binds the context string to an optional pre-hash OID identifying
+/// the hash function or XOF used for pre-hashing.
+#[derive(Drop)]
+pub(crate) struct DomainSeparationContext<'a> {
+    context: &'a [u8],
+    ghost short: { length context.now ≤ 255 },
+}
+
+#[derive(Drop)]
+pub(crate) enum DomainSeparationError {
+    ContextTooLongError,
+}
+
+impl<'a> DomainSeparationContext<'a> {
+    /// `context` must be at most 255 bytes long.
+    pub(crate) fn new(context: &'a [u8]) -> Result<DomainSeparationContext<'a>, DomainSeparationError>
+        ensures { elim result [ Ok _ ↦ length context.now ≤ 255 | Err _ ↦ 255 < length context.now ] }
+    {
+        if context.len() > CONTEXT_MAX_LEN {
+            return Err(DomainSeparationError::ContextTooLongError);
+        }
+
+        Ok(DomainSeparationContext { context })
+    }
+
+    /// Returns the context, guaranteed to be at most 255 bytes long.
+    pub(crate) fn context(&self) -> &'a [u8]
+        ensures { length result.now ≤ 255 }
+    {
+        self.context
+    }
+}

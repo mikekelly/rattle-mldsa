@@ -1,0 +1,35 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding/t1.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::t1};
+
+// Each coefficient takes up 10 bits.
+
+#[inline(always)]
+pub(crate) fn serialize(
+    re: &PolynomialRingElement,
+    serialized: &mut [u8], // len RING_ELEMENT_OF_T1S_SIZE
+)
+    requires { length serialized.old ≡ 320 }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    const OUTPUT_BYTES_PER_SIMD_UNIT: usize = 10;
+
+    // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
+    for i in 0..re.simd_units.len() {
+        let simd_unit = &re.simd_units[i];
+        t1::serialize(simd_unit, &mut serialized[i * OUTPUT_BYTES_PER_SIMD_UNIT..(i + 1) * OUTPUT_BYTES_PER_SIMD_UNIT]);
+    }
+}
+
+// Rattle: libcrux's parameter `result` is `output`.
+pub(crate) fn deserialize(serialized: &[u8], output: &mut PolynomialRingElement)
+    requires { length serialized.now ≡ 320 }
+    ensures { specs.units_ranged (pos 0) (pos 1023) output.new.simd_units }
+{
+    const WINDOW: usize = 10;
+    for i in 0..output.simd_units.len() {
+        t1::deserialize(&serialized[i * WINDOW..(i + 1) * WINDOW], &mut output.simd_units[i]);
+    }
+}

@@ -1,0 +1,42 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/simd/portable/encoding/commitment.rs
+// (ba253df469d8). Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rattle: only `serialize_4` is ported. ML-DSA-65 and ML-DSA-87 have 4-bit commitment
+//! coefficients; the 6-bit `serialize_6` is ML-DSA-44's alone.
+
+use crate::simd::portable::vector_type::Coefficients;
+
+#[inline(always)]
+fn serialize_4(simd_unit: &Coefficients, serialized: &mut [u8])
+    requires { (length serialized.old ≡ 4) × specs.ranged (pos 0) (pos 15) simd_unit.now.values }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    let coefficient0 = simd_unit.values[0] as u8;
+    let coefficient1 = simd_unit.values[1] as u8;
+    let coefficient2 = simd_unit.values[2] as u8;
+    let coefficient3 = simd_unit.values[3] as u8;
+    let coefficient4 = simd_unit.values[4] as u8;
+    let coefficient5 = simd_unit.values[5] as u8;
+    let coefficient6 = simd_unit.values[6] as u8;
+    let coefficient7 = simd_unit.values[7] as u8;
+
+    let byte0 = (coefficient1 << 4) | coefficient0;
+    let byte1 = (coefficient3 << 4) | coefficient2;
+    let byte2 = (coefficient5 << 4) | coefficient4;
+    let byte3 = (coefficient7 << 4) | coefficient6;
+
+    serialized[0] = byte0;
+    serialized[1] = byte1;
+    serialized[2] = byte2;
+    serialized[3] = byte3;
+}
+
+// Rattle: libcrux matches on `serialized.len() as u8` (4 or 6); only 4 is ported.
+#[inline(always)]
+pub(crate) fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
+    requires { (length serialized.old ≡ 4) × specs.ranged (pos 0) (pos 15) simd_unit.now.values }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    serialize_4(simd_unit, serialized)
+}

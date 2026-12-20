@@ -1,0 +1,223 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Vectors ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/ntt.rt and src/arithmetic.rt: loops over polynomials and vectors.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use
+    changed_below-new, changed_below-old, same-at, lex-step, lex-next-row, lex-done, unit-step, unit-done, unit-start,
+    units_sum-take-set, sums-take-set, ranged-flatten, ranged-between, sum-flatten
+from Rattle.mldsa.specs use flatten, ranged, bounded, units_sum, sums
+from RattleIntegers.Integer use neg_ℤ
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, take-length, take_of_length-le
+from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.needs use
+    ntt-ntt_multiply_montgomery-returns-goal,
+    arithmetic-vector_infinity_norm_exceeds-returns-goal,
+    arithmetic-shift_left_then_reduce-returns-goal,
+    arithmetic-shift_left_then_reduce-returns-clause-t1-goal,
+    arithmetic-power2round_vector-loop-j-preserved-goal,
+    arithmetic-power2round_vector-loop-i-preserved-goal,
+    arithmetic-power2round_vector-returns-goal,
+    arithmetic-decompose_vector-loop-j-preserved-goal,
+    arithmetic-decompose_vector-loop-i-preserved-goal,
+    arithmetic-decompose_vector-returns-goal,
+    arithmetic-make_hint-overflow_add-true_hints-goal,
+    arithmetic-make_hint-loop-j-preserved-goal,
+    arithmetic-make_hint-loop-i-preserved-goal,
+    arithmetic-make_hint-returns-goal,
+    arithmetic-use_hint-loop-j-init-goal,
+    arithmetic-use_hint-loop-j-preserved-goal,
+    arithmetic-use_hint-returns-goal
+
+pub ntt-ntt_multiply_montgomery-returns {𝓁} : ntt-ntt_multiply_montgomery-returns-goal {𝓁}
+ntt-ntt_multiply_montgomery-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-lhs (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub arithmetic-vector_infinity_norm_exceeds-returns {𝓁} : arithmetic-vector_infinity_norm_exceeds-returns-goal {𝓁}
+arithmetic-vector_infinity_norm_exceeds-returns known f k p at_p =
+  known.loop-i.invariant f k p (omega (at_bound known.args.vector.now k at_p, known.loop-i-test.is, known.len.ensures.value)) at_p
+
+pub arithmetic-shift_left_then_reduce-returns {𝓁} : arithmetic-shift_left_then_reduce-returns-goal {𝓁}
+arithmetic-shift_left_then_reduce-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.re.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-re (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
+
+pub arithmetic-shift_left_then_reduce-returns-clause-t1 {𝓁} : arithmetic-shift_left_then_reduce-returns-clause-t1-goal {𝓁}
+arithmetic-shift_left_then_reduce-returns-clause-t1 known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.re.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-re (λ r j u at_u.
+    let c = changed_below-new _ _ _ _ inv.1 long j u at_u in
+    c.2.1 (r j c.0 c.1))
+
+-- ---- power2round_vector
+
+pub arithmetic-power2round_vector-loop-j-preserved {𝓁} : arithmetic-power2round_vector-loop-j-preserved-goal {𝓁}
+arithmetic-power2round_vector-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.len-2.ensures.value, known.ranges-t-simd_units.value-length)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , grind (lengths, inv.1)
+    , lex-step _ _ known.loop-j.t known.loop-i.i j known.element-t-2.value _ known.borrow-power2round.new inv.2 known.element-t-2.is refl known.power2round.ensures.value.0
+    , lex-step _ _ known.loop-j.t1 known.loop-i.i j known.element-t1.value _ known.borrow-power2round-2.new inv.3 known.element-t1.is refl known.power2round.ensures.value.1
+    )
+
+pub arithmetic-power2round_vector-loop-i-preserved {𝓁} : arithmetic-power2round_vector-loop-i-preserved-goal {𝓁}
+arithmetic-power2round_vector-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let full : 32 ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-t-simd_units.value-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, known.ranges.t-length, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , lex-next-row _ _ known.loop-j.t i known.loop-j.j inv.2 (λ p at_p. omega (known.ranges-loop-j.t-items-simd_units-length i p at_p, full))
+    , lex-next-row _ _ known.loop-j.t1 i known.loop-j.j inv.3 (λ p at_p. omega (known.ranges-loop-j.t1-items-simd_units-length i p at_p, full))
+    )
+
+pub arithmetic-power2round_vector-returns {𝓁} : arithmetic-power2round_vector-returns-goal {𝓁}
+arithmetic-power2round_vector-returns known =
+  let inv = known.loop-i.invariant in
+  let long0 : length known.loop-i.t ≤ known.loop-i.i = omega (inv.0, known.loop-i-test.is, known.len.ensures.value) in
+  let long1 : length known.loop-i.t1 ≤ known.loop-i.i = omega (inv.1, known.loop-i-test.is, known.len.ensures.value) in
+  rw (known.end-t, known.end-t1)
+    ( λ k p at_p l u at_u. lex-done _ _ known.loop-i.t known.loop-i.i inv.2 long0 k p at_p l u at_u
+    , λ k p at_p l u at_u. lex-done _ _ known.loop-i.t1 known.loop-i.i inv.3 long1 k p at_p l u at_u
+    )
+
+-- ---- decompose_vector
+
+pub arithmetic-decompose_vector-loop-j-preserved {𝓁} : arithmetic-decompose_vector-loop-j-preserved-goal {𝓁}
+arithmetic-decompose_vector-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , grind (lengths, inv.1)
+    , lex-step _ _ known.loop-j.low known.loop-i.i j known.element-low-2.value _ known.borrow-decompose.new inv.2 known.element-low-2.is refl known.decompose.ensures.value.0
+    , lex-step _ _ known.loop-j.high known.loop-i.i j known.element-high.value _ known.borrow-decompose-2.new inv.3 known.element-high.is refl known.decompose.ensures.value.1
+    )
+
+pub arithmetic-decompose_vector-loop-i-preserved {𝓁} : arithmetic-decompose_vector-loop-i-preserved-goal {𝓁}
+arithmetic-decompose_vector-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let full : 32 ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len.ensures.value, known.ranges-low-simd_units.value-length) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.ranges.dimension, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , lex-next-row _ _ known.loop-j.low i known.loop-j.j inv.2 (λ p at_p. omega (known.ranges-loop-j.low-items-simd_units-length i p at_p, full))
+    , lex-next-row _ _ known.loop-j.high i known.loop-j.j inv.3 (λ p at_p. omega (known.ranges-loop-j.high-items-simd_units-length i p at_p, full))
+    )
+
+pub arithmetic-decompose_vector-returns {𝓁} : arithmetic-decompose_vector-returns-goal {𝓁}
+arithmetic-decompose_vector-returns known =
+  let inv = known.loop-i.invariant in
+  let long0 : length known.loop-i.low ≤ known.loop-i.i = omega (inv.0, known.loop-i-test.is) in
+  let long1 : length known.loop-i.high ≤ known.loop-i.i = omega (inv.1, known.loop-i-test.is) in
+  rw (known.end-low, known.end-high)
+    ( λ k p at_p l u at_u. lex-done _ _ known.loop-i.low known.loop-i.i inv.2 long0 k p at_p l u at_u
+    , λ k p at_p l u at_u. lex-done _ _ known.loop-i.high known.loop-i.i inv.3 long1 k p at_p l u at_u
+    )
+
+-- ---- make_hint
+
+pub arithmetic-make_hint-overflow_add-true_hints {𝓁} : arithmetic-make_hint-overflow_add-true_hints-goal {𝓁}
+arithmetic-make_hint-overflow_add-true_hints known =
+  let inv = known.loop-j.invariant in
+  omega (inv.1, known.compute_hint-one_hints_count.ensures.value.1, known.loop-i-test.is, known.len.ensures.value,
+    known.requires.3, known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length, known.wide_words.address_space)
+
+pub arithmetic-make_hint-loop-j-preserved {𝓁} : arithmetic-make_hint-loop-j-preserved-goal {𝓁}
+arithmetic-make_hint-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let small : j < length known.loop-j.hint_simd-simd_units = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length, inv.4) in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.wide_words.address_space)) in
+  let count = known.compute_hint-one_hints_count.ensures in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , omega (inv.1, count.value.1, known.true_hints.is)
+    , inv.2
+    , rw (known.true_hints.is, units_sum-take-set known.loop-j.hint_simd-simd_units j known.borrow-compute_hint.new small)
+        (grind (inv.3, count.count))
+    , grind (lengths, inv.4)
+    , unit-step _ _ known.loop-j.hint_simd-simd_units j known.borrow-compute_hint.new inv.5 count.value.0
+    )
+
+pub arithmetic-make_hint-loop-i-preserved {𝓁} : arithmetic-make_hint-loop-i-preserved-goal {𝓁}
+arithmetic-make_hint-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let units = known.loop-j.hint_simd-simd_units in
+  let full : length units ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length, inv.4) in
+  let row_is : known.to_i32_array-hint.result ≡ flatten units = known.to_i32_array-hint.ensures.value in
+  let row_ok : ranged (pos 0) (pos 1) (flatten units) = ranged-flatten (pos 0) (pos 1) units (λ l u at_u. unit-done _ _ units known.loop-j.j inv.5 full l u at_u) in
+  let small : i < length known.loop-i.hint = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
+  let all_units : take known.loop-j.j units ≡ units = take_of_length-le units full in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , omega (inv.1, known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length)
+    , λ k r below at_r. elim (at_set known.loop-i.hint i k known.to_i32_array-hint.result at_r) [
+        inl same ↦ rw (same.1, row_is) row_ok
+      | inr other ↦ inv.2 k r (omega (below, other.0)) other.1
+      ]
+    , rw (sums-take-set known.loop-i.hint i known.to_i32_array-hint.result small, row_is, sum-flatten units)
+        (rw (← all_units) inv.3)
+    , inv.4
+    )
+
+pub arithmetic-make_hint-returns {𝓁} : arithmetic-make_hint-returns-goal {𝓁}
+arithmetic-make_hint-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.loop-i.hint ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
+  rw known.end-hint
+    ( λ k r at_r. inv.2 k r (omega (at_bound known.loop-i.hint k at_r, long)) at_r
+    , inv.3 ∙ ap sums (take_of_length-le known.loop-i.hint long)
+    )
+
+-- ---- use_hint
+
+pub arithmetic-use_hint-loop-j-init {𝓁} : arithmetic-use_hint-loop-j-init-goal {𝓁}
+arithmetic-use_hint-loop-j-init known =
+  let inv = known.loop-i.invariant in
+  ( inv.0
+  , inv.1
+  , known.ranges-returned-tmp.tmp-simd_units-length
+  , unit-start _ _ known.borrow-from_i32_array.new.simd_units
+      (λ l u at_u. rw (known.from_i32_array.ensures.value l u at_u)
+        (ranged-between (pos 0) (pos 1) known.element-hint.value (8 * l) (8 * l + 8) (known.requires.unnamed-2.0 known.loop-i.i known.element-hint.value known.element-hint.is)))
+  )
+
+pub arithmetic-use_hint-loop-j-preserved {𝓁} : arithmetic-use_hint-loop-j-preserved-goal {𝓁}
+arithmetic-use_hint-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , grind (lengths, inv.2)
+    , unit-step _ _ known.loop-j.tmp-simd_units j known.borrow-use_hint.new inv.3 known.use_hint.ensures.value
+    )
+
+pub arithmetic-use_hint-returns {𝓁} : arithmetic-use_hint-returns-goal {𝓁}
+arithmetic-use_hint-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.re_vector.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-re_vector (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2)

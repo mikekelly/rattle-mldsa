@@ -1,0 +1,161 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Arithmetic ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/simd/portable/arithmetic.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.mldsa.crate.proofs.Lemmas use within-mul, decompose-approx-int, and15, changed_below-new, changed_below-old, barrett-t1
+from Rattle.mldsa.specs use within
+from std.Path use ap, subst, sym, ◌∙◌
+from RattleIntegers.Integer use floor_div
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from native.List use get_elem?, take_of_length-le
+from Rattle.mldsa.crate.needs use
+    simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-goal,
+    simd-portable-arithmetic-decompose_element-returns-goal,
+    simd-portable-arithmetic-add-returns-goal,
+    simd-portable-arithmetic-subtract-returns-goal,
+    simd-portable-arithmetic-montgomery_multiply_by_constant-returns-goal,
+    simd-portable-arithmetic-montgomery_multiply-returns-goal,
+    simd-portable-arithmetic-barrett_reduce_simd_unit-returns-goal,
+    simd-portable-arithmetic-use_hint-returns-goal,
+    simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires-goal,
+    simd-portable-arithmetic-compute_hint-returns-goal,
+    simd-portable-arithmetic-compute_hint-returns-clause-count-goal,
+    simd-portable-arithmetic-power2round-returns-goal,
+    simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1-goal,
+    simd-portable-arithmetic-decompose-returns-goal
+
+pub simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns {𝓁} : simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns known =
+  let fe : within 2147483648 known.args.fe = grind (known.ranges.fe) in
+  let prod = within-mul 2147483648 4190208 known.args.fe known.args.fer fe known.requires in
+  let r = known.montgomery_reduce_element.ensures.value.0 2095104 (grind (prod)) in
+  grind (r)
+
+pub simd-portable-arithmetic-decompose_element-returns {𝓁} : simd-portable-arithmetic-decompose_element-returns-goal {𝓁}
+simd-portable-arithmetic-decompose_element-returns known =
+  let a : known.alpha.result ≡ pos 523776 = grind (known.alpha.is, known.requires.0) in
+  let rlow : pos 0 ≤ℤ known.r.result = grind (known.r.is, known.requires.1) in
+  let rhigh : known.r.result <ℤ pos 8380417 = grind (known.r.is, known.requires.1) in
+  let approx = decompose-approx-int known.r.result rlow rhigh in
+  let res_is : known.result.result ≡ floor_div (floor_div (known.r.result +ℤ pos 127) 128 *ℤ pos 1025 +ℤ pos 2097152) 4194304 =
+    grind only (known.result.is, known.ceil_of_r_by_128.is) in
+  let res_lo : pos 0 ≤ℤ known.result.result = grind only (signed, res_is, approx.0, approx.1, rlow, rhigh) in
+  let res_hi : known.result.result ≤ℤ pos 16 = grind only (signed, res_is, approx.0, approx.1, rlow, rhigh) in
+  elim (and15 known.result.result res_lo res_hi) [
+    inl low ↦
+      let r1_is : known.result_0.result ≡ known.result.result = known.result_0.is ∙ low.1 in
+      let r0_is : known.r0.result ≡ known.r.result -ℤ known.result.result *ℤ pos 523776 = grind only (known.r0.is, r1_is, a) in
+      grind only (signed, known.r0-2.is, r0_is, r1_is, res_is, approx.0, approx.1, low.0, res_lo)
+  | inr top ↦
+      let r1_is : known.result_0.result ≡ pos 0 = known.result_0.is ∙ top.1 in
+      let r0_is : known.r0.result ≡ known.r.result = grind only (signed, known.r0.is, r1_is, a) in
+      grind only (signed, known.r0-2.is, r0_is, r1_is, res_is, approx.0, approx.1, top.0, rhigh)
+  ]
+
+pub simd-portable-arithmetic-add-returns {𝓁} : simd-portable-arithmetic-add-returns-goal {𝓁}
+simd-portable-arithmetic-add-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-lhs
+    ( omega (inv.1.0)
+    , omega (inv.0, known.ranges.rhs-values-length)
+    , λ k a b at_a at_b.
+        let c = changed_below-old _ _ _ _ inv.1 long k a at_a in
+        c.1 ∙ ap Some (c.2 b at_b)
+    )
+
+pub simd-portable-arithmetic-subtract-returns {𝓁} : simd-portable-arithmetic-subtract-returns-goal {𝓁}
+simd-portable-arithmetic-subtract-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-lhs
+    ( omega (inv.1.0)
+    , omega (inv.0, known.ranges.rhs-values-length)
+    , λ k a b at_a at_b.
+        let c = changed_below-old _ _ _ _ inv.1 long k a at_a in
+        c.1 ∙ ap Some (c.2 b at_b)
+    )
+
+pub simd-portable-arithmetic-montgomery_multiply_by_constant-returns {𝓁} : simd-portable-arithmetic-montgomery_multiply_by_constant-returns-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply_by_constant-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-simd_unit (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2.1)
+
+pub simd-portable-arithmetic-montgomery_multiply-returns {𝓁} : simd-portable-arithmetic-montgomery_multiply-returns-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-lhs (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2)
+
+pub simd-portable-arithmetic-barrett_reduce_simd_unit-returns {𝓁} : simd-portable-arithmetic-barrett_reduce_simd_unit-returns-goal {𝓁}
+simd-portable-arithmetic-barrett_reduce_simd_unit-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-simd_unit (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2.0)
+
+pub simd-portable-arithmetic-use_hint-returns {𝓁} : simd-portable-arithmetic-use_hint-returns-goal {𝓁}
+simd-portable-arithmetic-use_hint-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.hint.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-hint (λ k b at_b. (changed_below-new _ _ _ _ inv.1 long k b at_b).2)
+
+pub simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires {𝓁} : simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires-goal {𝓁}
+simd-portable-arithmetic-shift_left_then_reduce-barrett_reduce_simd_unit-requires known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  λ k b at_b.
+    let c = changed_below-new _ _ _ _ inv.1 long k b at_b in
+    let r = known.requires k c.0 c.1 in
+    grind (c.2, r)
+
+pub simd-portable-arithmetic-compute_hint-returns {𝓁} : simd-portable-arithmetic-compute_hint-returns-goal {𝓁}
+simd-portable-arithmetic-compute_hint-returns known =
+  let inv = known.loop-i.invariant in
+  let long : 8 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, inv.0) in
+  rw known.end-hint
+    ( λ k v at_v. inv.2 k v (omega (at_bound known.loop-i.hint-values k at_v, inv.0, long)) at_v
+    , omega (inv.1, long, known.loop-i-test.is, known.len.ensures.value, inv.0)
+    )
+
+pub simd-portable-arithmetic-compute_hint-returns-clause-count {𝓁} : simd-portable-arithmetic-compute_hint-returns-clause-count-goal {𝓁}
+simd-portable-arithmetic-compute_hint-returns-clause-count known =
+  let inv = known.loop-i.invariant in
+  let long : length known.loop-i.hint-values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, inv.0) in
+  let whole : take known.loop-i.i known.loop-i.hint-values ≡ known.loop-i.hint-values = take_of_length-le known.loop-i.hint-values long in
+  rw (known.end-hint, ← whole) inv.3
+
+pub simd-portable-arithmetic-power2round-returns {𝓁} : simd-portable-arithmetic-power2round-returns-goal {𝓁}
+simd-portable-arithmetic-power2round-returns known =
+  let inv = known.loop-i.invariant in
+  let long0 : length known.args.t0.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let long1 : length known.args.t1.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.t0-values-length, known.ranges.t1-values-length) in
+  rw (known.end-t0, known.end-t1)
+    ( λ k b at_b. (changed_below-new _ _ _ _ inv.2 long0 k b at_b).2
+    , λ k b at_b. (changed_below-new _ _ _ _ inv.3 long1 k b at_b).2
+    )
+
+pub simd-portable-arithmetic-decompose-returns {𝓁} : simd-portable-arithmetic-decompose-returns-goal {𝓁}
+simd-portable-arithmetic-decompose-returns known =
+  let inv = known.loop-i.invariant in
+  let long0 : length known.args.low.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let long1 : length known.args.high.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges.low-values-length, known.ranges.high-values-length) in
+  rw (known.end-low, known.end-high)
+    ( λ k b at_b. (changed_below-new _ _ _ _ inv.2 long0 k b at_b).2
+    , λ k b at_b. (changed_below-new _ _ _ _ inv.3 long1 k b at_b).2
+    )
+
+pub simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1 {𝓁} : simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1-goal {𝓁}
+simd-portable-arithmetic-shift_left_then_reduce-returns-clause-t1 known t1r k b at_b =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let e = changed_below-new _ _ _ _ known.barrett_reduce_simd_unit.ensures.each (omega (inv.1.0, inv.0)) k b at_b in
+  let s = changed_below-new _ _ _ _ inv.1 long k e.0 e.1 in
+  rw (e.2, s.2) (barrett-t1 s.0 (t1r k s.0 s.1))

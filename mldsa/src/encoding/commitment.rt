@@ -1,0 +1,38 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding/commitment.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::commitment};
+
+#[inline(always)]
+fn serialize(re: &PolynomialRingElement, serialized: &mut [u8])
+    requires { (length serialized.old ≡ 128) × specs.units_ranged (pos 0) (pos 15) re.now.simd_units }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    let output_bytes_per_simd_unit = serialized.len() / (8 * 4);
+
+    // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
+    for i in 0..re.simd_units.len() {
+        let simd_unit = &re.simd_units[i];
+        commitment::serialize(
+            simd_unit,
+            &mut serialized[i * output_bytes_per_simd_unit..(i + 1) * output_bytes_per_simd_unit],
+        );
+    }
+}
+
+#[inline(always)]
+pub(crate) fn serialize_vector(ring_element_size: usize, vector: &[PolynomialRingElement], serialized: &mut [u8])
+    requires { (ring_element_size ≡ 128) × (length vector.now * 128 ≤ length serialized.old) }
+    requires { specs.polys_ranged (pos 0) (pos 15) vector.now }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    let mut offset: usize = 0;
+
+    // Rattle: libcrux's `cloop!` over `vector.iter()`, in its index form.
+    for i in 0..vector.len() {
+        let ring_element = &vector[i];
+        serialize(ring_element, &mut serialized[offset..offset + ring_element_size]);
+        offset += ring_element_size;
+    }
+}

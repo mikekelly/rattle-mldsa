@@ -1,0 +1,53 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/simd/portable/encoding/t1.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{constants::BITS_IN_UPPER_PART_OF_T, simd::portable::vector_type::Coefficients};
+
+#[inline(always)]
+pub fn serialize(simd_unit: &Coefficients, serialized: &mut [u8])
+    requires { length serialized.old ≡ 10 }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    // Rattle: libcrux's `debug_assert!(serialized.len() == 10)` is a `requires`.
+
+    // Rattle: libcrux's `cloop!` over `chunks_exact(4).enumerate()`, in its index form.
+    for i in 0..simd_unit.values.len() / 4 {
+        let coefficients = &simd_unit.values[i * 4..i * 4 + 4];
+
+        serialized[5 * i] = (coefficients[0] & 0xFF) as u8;
+        serialized[5 * i + 1] =
+            ((coefficients[1] & 0x3F) as u8) << 2 | ((coefficients[0] >> 8) & 0x03) as u8;
+        serialized[5 * i + 2] =
+            ((coefficients[2] & 0x0F) as u8) << 4 | ((coefficients[1] >> 6) & 0x0F) as u8;
+        serialized[5 * i + 3] =
+            ((coefficients[3] & 0x03) as u8) << 6 | ((coefficients[2] >> 4) & 0x3F) as u8;
+        serialized[5 * i + 4] = ((coefficients[3] >> 2) & 0xFF) as u8;
+    }
+}
+
+#[inline(always)]
+pub fn deserialize(serialized: &[u8], simd_unit: &mut Coefficients)
+    requires { length serialized.now ≡ 10 }
+    ensures { specs.ranged (pos 0) (pos 1023) simd_unit.new.values }
+{
+    // Rattle: libcrux's `debug_assert!(serialized.len() == 10)` is a `requires`.
+
+    let mask = (1 << BITS_IN_UPPER_PART_OF_T) - 1;
+
+    // Rattle: libcrux's `cloop!` over `chunks_exact(5).enumerate()`, in its index form.
+    for i in 0..serialized.len() / 5 {
+        let bytes = &serialized[i * 5..i * 5 + 5];
+
+        let byte0 = bytes[0] as i32;
+        let byte1 = bytes[1] as i32;
+        let byte2 = bytes[2] as i32;
+        let byte3 = bytes[3] as i32;
+        let byte4 = bytes[4] as i32;
+
+        simd_unit.values[4 * i] = (byte0 | (byte1 << 8)) & mask;
+        simd_unit.values[4 * i + 1] = ((byte1 >> 2) | (byte2 << 6)) & mask;
+        simd_unit.values[4 * i + 2] = ((byte2 >> 4) | (byte3 << 4)) & mask;
+        simd_unit.values[4 * i + 3] = ((byte3 >> 6) | (byte4 << 2)) & mask;
+    }
+}

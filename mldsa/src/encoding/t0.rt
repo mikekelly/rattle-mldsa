@@ -1,0 +1,59 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding/t0.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+// ---------------------------------------------------------------------------
+// Functions for serializing and deserializing the ring element t0.
+// ---------------------------------------------------------------------------
+
+use crate::{
+    constants::RING_ELEMENT_OF_T0S_SIZE, ntt::ntt, polynomial::PolynomialRingElement,
+    simd::portable::encoding::t0,
+};
+
+ghost { from RattleIntegers.Integer use neg_ℤ };
+
+const OUTPUT_BYTES_PER_SIMD_UNIT: usize = 13;
+
+#[inline(always)]
+pub(crate) fn serialize(
+    re: &PolynomialRingElement,
+    serialized: &mut [u8], // RING_ELEMENT_OF_T0S_SIZE
+)
+    requires { (length serialized.old ≡ 416) × specs.units_ranged (neg_ℤ (pos 4095)) (pos 4096) re.now.simd_units }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
+    for i in 0..re.simd_units.len() {
+        let simd_unit = &re.simd_units[i];
+        t0::serialize(simd_unit, &mut serialized[i * OUTPUT_BYTES_PER_SIMD_UNIT..(i + 1) * OUTPUT_BYTES_PER_SIMD_UNIT]);
+    }
+}
+
+// Rattle: libcrux's parameter `result` is `output`.
+#[inline(always)]
+fn deserialize(serialized: &[u8], output: &mut PolynomialRingElement)
+    requires { length serialized.now ≡ 416 }
+    ensures { specs.units_ranged (neg_ℤ (pos 4095)) (pos 4096) output.new.simd_units }
+{
+    for i in 0..output.simd_units.len() {
+        t0::deserialize(
+            &serialized[i * OUTPUT_BYTES_PER_SIMD_UNIT..(i + 1) * OUTPUT_BYTES_PER_SIMD_UNIT],
+            &mut output.simd_units[i],
+        );
+    }
+}
+
+#[inline(always)]
+pub(crate) fn deserialize_to_vector_then_ntt(serialized: &[u8], ring_elements: &mut [PolynomialRingElement])
+    requires { (length serialized.now / 416 ≤ length ring_elements.old) × specs.polys_bounded (specs.ntt_bound 8) ring_elements.old }
+    ensures { specs.polys_bounded (specs.ntt_bound 8) ring_elements.new }
+{
+    // Rattle: libcrux's `cloop!` over `chunks_exact(RING_ELEMENT_OF_T0S_SIZE).enumerate()`, in
+    // its index form.
+    for i in 0..serialized.len() / RING_ELEMENT_OF_T0S_SIZE {
+        let bytes = &serialized[i * RING_ELEMENT_OF_T0S_SIZE..i * RING_ELEMENT_OF_T0S_SIZE + RING_ELEMENT_OF_T0S_SIZE];
+        deserialize(bytes, &mut ring_elements[i]);
+        ntt(&mut ring_elements[i]);
+    }
+}

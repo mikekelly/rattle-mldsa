@@ -1,0 +1,109 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Encoding ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/simd/portable/encoding/.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use ranged_upto-set, ranged_upto-zero, ranged-of-upto, bits, and-mask, or3-small
+from RattleLanguage.Operators use bitwise
+from RattleLanguage.Syntax use i32
+from Rattle.mldsa.specs use within, bounded, ranged, ranged_upto, in_range
+from RattleIntegers.Integer use neg_ℤ
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths
+from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.needs use
+    simd-portable-encoding-error-deserialize_when_eta_is_2-returns-goal,
+    simd-portable-encoding-error-deserialize_when_eta_is_4-loop-i-preserved-goal,
+    simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved-goal,
+    simd-portable-encoding-t1-deserialize-loop-i-preserved-goal,
+    simd-portable-encoding-t0-deserialize-returns-goal,
+    simd-portable-encoding-t0-serialize-cast-serialized-18-goal,
+    simd-portable-encoding-t0-serialize-cast-serialized-20-goal
+
+pub simd-portable-encoding-error-deserialize_when_eta_is_2-returns {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_2-returns-goal {𝓁}
+simd-portable-encoding-error-deserialize_when_eta_is_2-returns known =
+  let lo = neg_ℤ (pos 5) in
+  let hi = pos 2 in
+  rw known.end-simd_unit (ranged-of-upto lo hi _ 8
+    (ranged_upto-set lo hi _ 7 _ _ (omega) (ranged_upto-set lo hi _ 6 _ _ (omega) (ranged_upto-set lo hi _ 5 _ _ (omega) (ranged_upto-set lo hi _ 4 _ _ (omega)
+      (ranged_upto-set lo hi _ 3 _ _ (omega) (ranged_upto-set lo hi _ 2 _ _ (omega) (ranged_upto-set lo hi _ 1 _ _ (omega) (ranged_upto-set lo hi _ 0 _ _ (omega)
+        (ranged_upto-zero lo hi _) (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits)))
+    (grind (lengths, known.ranges.simd_unit-values-length)))
+
+pub simd-portable-encoding-error-deserialize_when_eta_is_4-loop-i-preserved {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_4-loop-i-preserved-goal {𝓁}
+simd-portable-encoding-error-deserialize_when_eta_is_4-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let lo = neg_ℤ (pos 11) in
+  let hi = pos 4 in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.ranges.serialized-length, known.len.ensures.value, known.wide_words.address_space)) in
+  let two : 2 * (i + 1) ≡ 2 * i + 1 + 1 = omega in
+  rw (known.wide_words.address_space, next, two)
+    ( grind (lengths, inv.0)
+    , ranged_upto-set lo hi _ (2 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (2 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits))
+    )
+
+pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved-goal {𝓁}
+simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let lo = neg_ℤ (pos 524287) in
+  let hi = pos 524288 in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
+  let two : 2 * (i + 1) ≡ 2 * i + 1 + 1 = omega in
+  rw (known.wide_words.address_space, next, two)
+    ( grind (lengths, inv.0)
+    , ranged_upto-set lo hi _ (2 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (2 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits, or3-small))
+    )
+
+pub simd-portable-encoding-t1-deserialize-loop-i-preserved {𝓁} : simd-portable-encoding-t1-deserialize-loop-i-preserved-goal {𝓁}
+simd-portable-encoding-t1-deserialize-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let lo = pos 0 in
+  let hi = pos 1023 in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
+  let four : 4 * (i + 1) ≡ 4 * i + 3 + 1 = omega in
+  rw (known.wide_words.address_space, next, four)
+    ( grind (lengths, inv.0)
+    , ranged_upto-set lo hi _ (4 * i + 3) _ _ (omega) (ranged_upto-set lo hi _ (4 * i + 2) _ _ (omega)
+        (ranged_upto-set lo hi _ (4 * i + 1) _ _ (omega) (ranged_upto-set lo hi _ (4 * i) _ _ (omega) inv.1 (grind (bits))) (grind (bits))) (grind (bits))) (grind (bits))
+    )
+
+-- change_t0_interval of a 13-bit field is in [-4095, 4096].
+t0-field : (c x y : ℤ) → c ≡ bitwise bit_and i32 x (pos 8191) → y ≡ pos 4096 -ℤ c → in_range (neg_ℤ (pos 4095)) (pos 4096) y
+t0-field c x y hc hy = let m = and-mask x 8191 (omega) in grind only (hc, hy, m)
+
+pub simd-portable-encoding-t0-deserialize-returns {𝓁} : simd-portable-encoding-t0-deserialize-returns-goal {𝓁}
+simd-portable-encoding-t0-deserialize-returns known =
+  let lo = neg_ℤ (pos 4095) in
+  let hi = pos 4096 in
+  rw known.end-simd_unit (ranged-of-upto lo hi _ 8
+    (ranged_upto-set lo hi _ 7 _ _ (omega) (ranged_upto-set lo hi _ 6 _ _ (omega) (ranged_upto-set lo hi _ 5 _ _ (omega) (ranged_upto-set lo hi _ 4 _ _ (omega)
+      (ranged_upto-set lo hi _ 3 _ _ (omega) (ranged_upto-set lo hi _ 2 _ _ (omega) (ranged_upto-set lo hi _ 1 _ _ (omega) (ranged_upto-set lo hi _ 0 _ _ (omega)
+        (ranged_upto-zero lo hi _)
+        (t0-field _ known.coefficient0.result _ known.coefficient0-2.is known.change_t0_interval-values.ensures.value))
+        (t0-field _ known.coefficient1-3.result _ known.coefficient1-4.is known.change_t0_interval-values-2.ensures.value))
+        (t0-field _ known.coefficient2-2.result _ known.coefficient2-3.is known.change_t0_interval-values-3.ensures.value))
+        (t0-field _ known.coefficient3-3.result _ known.coefficient3-4.is known.change_t0_interval-values-4.ensures.value))
+        (t0-field _ known.coefficient4-3.result _ known.coefficient4-4.is known.change_t0_interval-values-5.ensures.value))
+        (t0-field _ known.coefficient5-2.result _ known.coefficient5-3.is known.change_t0_interval-values-6.ensures.value))
+        (t0-field _ known.coefficient6-3.result _ known.coefficient6-4.is known.change_t0_interval-values-7.ensures.value))
+        (t0-field _ known.coefficient7-2.result _ known.coefficient7-3.is known.change_t0_interval-values-8.ensures.value))
+    (grind (lengths, known.ranges.simd_unit-values-length)))
+
+pub simd-portable-encoding-t0-serialize-cast-serialized-18 {𝓁} : simd-portable-encoding-t0-serialize-cast-serialized-18-goal {𝓁}
+simd-portable-encoding-t0-serialize-cast-serialized-18 known =
+  let v = known.requires.1 6 known.element-simd_unit-values-7.value known.element-simd_unit-values-7.is in
+  grind only (bits, v, known.change_t0_interval-coefficient6.ensures.value)
+
+pub simd-portable-encoding-t0-serialize-cast-serialized-20 {𝓁} : simd-portable-encoding-t0-serialize-cast-serialized-20-goal {𝓁}
+simd-portable-encoding-t0-serialize-cast-serialized-20 known =
+  let v = known.requires.1 7 known.element-simd_unit-values-8.value known.element-simd_unit-values-8.is in
+  grind only (bits, v, known.change_t0_interval-coefficient7.ensures.value)

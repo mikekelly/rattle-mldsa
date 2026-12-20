@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Lemmas
+pub mod Arrays
+pub mod Arithmetic
+pub mod Ntt
+pub mod Invntt
+pub mod Encoding
+pub mod Polynomial
+pub mod Vectors
+pub mod Matrix
+pub mod Codec
+pub mod Generic
+pub mod Sampling
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_set, at_bound, has_some
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.core.specs.Lemmas.Unsafe.Elements use written_next, take_next
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.mldsa.crate.proofs.Lemmas use and-sign-zero, and-sign-ones, sum-append, at-between, or-pos, and-pos
+
+pub ruleset default_tactic = (signed, with_powers, at_set_same, at_set_other, bit_and-two-pow-sub-one,
+  and-sign-zero, and-sign-ones, sum-append, written_next, take_next, append-nil, at_replicate, at-between, or-pos, and-pos)

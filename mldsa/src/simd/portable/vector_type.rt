@@ -1,0 +1,45 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/simd/portable/vector_type.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::simd::traits::COEFFICIENTS_IN_SIMD_UNIT;
+
+ghost { from Prim.Native.Nat use ℕ };
+
+/// Values having this type hold a representative 'x' of the ML-DSA field.
+/// We use 'fe' as a shorthand for this type.
+pub(crate) type FieldElement = i32;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Coefficients {
+    pub(crate) values: [FieldElement; COEFFICIENTS_IN_SIMD_UNIT],
+}
+
+#[inline(always)]
+pub(crate) fn zero() -> Coefficients
+    ensures { specs.bounded 0 result.values }
+{
+    Coefficients {
+        values: [0i32; COEFFICIENTS_IN_SIMD_UNIT],
+    }
+}
+
+#[inline(always)]
+pub(crate) fn from_coefficient_array(array: &[i32], out: &mut Coefficients)
+    requires { length array.now ≡ 8 }
+    ensures { out.new.values ≡ array.now }
+{
+    out.values
+        .copy_from_slice(&array[0..COEFFICIENTS_IN_SIMD_UNIT])
+}
+
+#[inline(always)]
+pub(crate) fn to_coefficient_array(
+    value: &Coefficients,
+    out: &mut [i32], // len: COEFFICIENTS_IN_SIMD_UNIT
+)
+    requires { length out.old ≡ 8 }
+    ensures { out.new ≡ value.now.values }
+{
+    out.copy_from_slice(&value.values);
+}

@@ -1,0 +1,119 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/ml_dsa_87.rs and the ML-DSA-87 constants of
+// src/constants.rs (ba253df469d8). Copyright Cryspen. Licensed under the Apache License,
+// Version 2.0. Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! ML-DSA-87 (FIPS 204), on byte arrays, with the caller's randomness.
+//!
+//! These follow libcrux's `generate_key_pair_mut`, `sign_mut` and `verify` (portable), which
+//! write into the caller's arrays; `sign_from_seed` is new: it expands the 32-byte seed to the
+//! key pair (as `generate_key_pair` does) and signs with that signing key. All four sample the
+//! matrix A, whose rejection loop is not proved to end, so they are `#[partial]` and
+//! `#[never_panics]`: they never panic, but that they terminate is not proved. Signing returns
+//! `ContextTooLongError` for a context longer than 255 bytes, and `RejectionSamplingError` if
+//! 814 attempts all fail (FIPS 204, Appendix C), which happens with probability at most 2^-256.
+
+use crate::{
+    constants::{Eta, KEY_GENERATION_RANDOMNESS_SIZE, SIGNING_RANDOMNESS_SIZE},
+    ml_dsa_generic::{self, ParameterSet},
+    types::{SigningError, VerificationError},
+};
+
+/// The size of a verification key, in bytes.
+pub const VERIFICATION_KEY_SIZE: usize = 2592;
+/// The size of a signing key, in bytes.
+pub const SIGNING_KEY_SIZE: usize = 4896;
+/// The size of a signature, in bytes.
+pub const SIGNATURE_SIZE: usize = 4627;
+
+/// ML-DSA-87's parameters (libcrux's `constants::ml_dsa_87` and the sizes derived from them).
+fn parameters() -> ParameterSet
+    ensures { specs.valid_params result × (result.signing_key_size ≡ 4896) × (result.verification_key_size ≡ 2592) × (result.signature_size ≡ 4627) }
+{
+    ParameterSet {
+        rows_in_a: 8,
+        columns_in_a: 7,
+        eta: Eta::Two,
+        error_ring_element_size: 96,
+        gamma1_exponent: 19,
+        gamma1_ring_element_size: 640,
+        gamma2: (8_380_417 - 1) / 32,
+        beta: 120,
+        max_ones_in_hint: 75,
+        ones_in_verifier_challenge: 60,
+        commitment_hash_size: 64,
+        commitment_ring_element_size: 128,
+        commitment_vector_size: 128 * 8,
+        signing_key_size: SIGNING_KEY_SIZE,
+        verification_key_size: VERIFICATION_KEY_SIZE,
+        signature_size: SIGNATURE_SIZE,
+    }
+}
+
+/// Generate an ML-DSA-87 key pair from a 32-byte seed (FIPS 204, Algorithm 6, ML-DSA.KeyGen_internal).
+#[partial]
+#[never_panics]
+pub fn generate_key_pair(
+    randomness: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
+    signing_key: &mut [u8; SIGNING_KEY_SIZE],
+    verification_key: &mut [u8; VERIFICATION_KEY_SIZE],
+) {
+    ml_dsa_generic::generate_key_pair(parameters(), randomness, signing_key, verification_key);
+}
+
+/// Generate an ML-DSA-87 signature (FIPS 204, Algorithm 2, ML-DSA.Sign, with the caller's
+/// `randomness` as rnd: all zeros gives the deterministic variant).
+///
+/// The parameter `context` is used for domain separation
+/// and is a byte string of length at most 255 bytes. It
+/// may also be empty.
+///
+/// Rattle: `signature` is first set to zeros, as libcrux's `sign` starts from
+/// `MLDSASignature::zero()`: the encoder writes only the hint indices that it uses, and the rest
+/// of the hint section must be zero. (libcrux's `sign_mut` does not clear it, so with a buffer
+/// that is not all zeros it can give a signature that does not verify.)
+#[partial]
+#[never_panics]
+pub fn sign(
+    signing_key: &[u8; SIGNING_KEY_SIZE],
+    message: &[u8],
+    context: &[u8],
+    randomness: [u8; SIGNING_RANDOMNESS_SIZE],
+    signature: &mut [u8; SIGNATURE_SIZE],
+) -> Result<(), SigningError> {
+    *signature = [0u8; SIGNATURE_SIZE];
+    ml_dsa_generic::sign_mut(parameters(), signing_key, message, context, randomness, signature)
+}
+
+/// Generate an ML-DSA-87 signature with the key pair that `seed` expands to.
+#[partial]
+#[never_panics]
+pub fn sign_from_seed(
+    seed: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
+    message: &[u8],
+    context: &[u8],
+    randomness: [u8; SIGNING_RANDOMNESS_SIZE],
+    signature: &mut [u8; SIGNATURE_SIZE],
+) -> Result<(), SigningError> {
+    let mut signing_key = [0u8; SIGNING_KEY_SIZE];
+    let mut verification_key = [0u8; VERIFICATION_KEY_SIZE];
+    ml_dsa_generic::generate_key_pair(parameters(), seed, &mut signing_key, &mut verification_key);
+    // Rattle: as in `sign`, the signature starts as zeros.
+    *signature = [0u8; SIGNATURE_SIZE];
+    ml_dsa_generic::sign_mut(parameters(), &signing_key, message, context, randomness, signature)
+}
+
+/// Verify an ML-DSA-87 signature (FIPS 204, Algorithm 3, ML-DSA.Verify).
+///
+/// The parameter `context` is used for domain separation
+/// and is a byte string of length at most 255 bytes. It
+/// may also be empty.
+#[partial]
+#[never_panics]
+pub fn verify(
+    verification_key: &[u8; VERIFICATION_KEY_SIZE],
+    message: &[u8],
+    context: &[u8],
+    signature: &[u8; SIGNATURE_SIZE],
+) -> Result<(), VerificationError> {
+    ml_dsa_generic::verify(parameters(), verification_key, message, context, signature)
+}

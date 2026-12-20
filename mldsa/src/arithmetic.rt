@@ -1,0 +1,139 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/arithmetic.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{
+    constants::{Gamma2, COEFFICIENTS_IN_RING_ELEMENT},
+    polynomial::PolynomialRingElement,
+    simd::portable::arithmetic,
+};
+
+ghost { from RattleIntegers.Integer use neg_ℤ };
+
+/// CAUTION: This function must only be called with inputs for
+/// which it is safe to leak the index of a violating coefficient.
+///
+/// For all norm checks during ML-DSA signature generation it is
+/// safe to leak the index of a violating coefficient.
+#[inline(always)]
+pub(crate) fn vector_infinity_norm_exceeds(vector: &[PolynomialRingElement], bound: i32) -> bool
+    requires { (pos 0 <ℤ bound) × specs.polys_bounded 8380416 vector.now }
+    ensures { result ≡ false → specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now }
+{
+    let mut result = false;
+    for i in 0..vector.len() {
+        // XXX: We can't use the non-short-circuiting core::ops::BitOr
+        // here, because of an issue in hax-lib v0.3.6.
+        // (cf. https://github.com/cryspen/libcrux/issues/1437)
+        //
+        // Using the short-circuiting OR here is safe, even if it
+        // leaks the index of a coefficient that violates the norm
+        // check. See
+        // `PolynomialRingElemen<SIMDUnit>::infinity_norm_exceeds` for
+        // more details.
+        result = result || vector[i].infinity_norm_exceeds(bound);
+    }
+
+    result
+}
+
+// Rattle: libcrux's const generic SHIFT_BY is always BITS_IN_LOWER_PART_OF_T (13).
+#[inline(always)]
+pub(crate) fn shift_left_then_reduce(re: &mut PolynomialRingElement)
+    requires { specs.units_ranged (pos 0) (pos 261631) re.old.simd_units }
+    ensures { specs.units_bounded 8380416 re.new.simd_units }
+    ensures t1 { specs.units_ranged (pos 0) (pos 1023) re.old.simd_units → specs.units_bounded 4190208 re.new.simd_units }
+{
+    for i in 0..re.simd_units.len() {
+        arithmetic::shift_left_then_reduce(&mut re.simd_units[i]);
+    }
+}
+
+#[inline(always)]
+pub(crate) fn power2round_vector(t: &mut [PolynomialRingElement], t1: &mut [PolynomialRingElement])
+    requires { (length t1.old ≡ length t.old) × specs.polys_bounded 8380416 t.old }
+    ensures { specs.polys_ranged (neg_ℤ (pos 4095)) (pos 4096) t.new × specs.polys_ranged (pos 0) (pos 1023) t1.new }
+{
+    for i in 0..t.len() {
+        for j in 0..t[i].simd_units.len() {
+            arithmetic::power2round(&mut t[i].simd_units[j], &mut t1[i].simd_units[j]);
+        }
+    }
+}
+
+// Rattle: only γ2 = 261,888 is ported (see simd/portable/arithmetic.rt).
+#[inline(always)]
+pub(crate) fn decompose_vector(
+    dimension: usize,
+    gamma2: Gamma2,
+    t: &[PolynomialRingElement],
+    low: &mut [PolynomialRingElement],
+    high: &mut [PolynomialRingElement],
+)
+    requires { (gamma2 ≡ pos 261888) × (length t.now ≡ dimension) × (length low.old ≡ dimension) × (length high.old ≡ dimension) }
+    requires { specs.polys_bounded 8380416 t.now }
+    ensures { specs.polys_bounded 261888 low.new × specs.polys_ranged (pos 0) (pos 15) high.new }
+{
+    for i in 0..dimension {
+        for j in 0..low[0].simd_units.len() {
+            arithmetic::decompose(
+                gamma2,
+                &t[i].simd_units[j],
+                &mut low[i].simd_units[j],
+                &mut high[i].simd_units[j],
+            );
+        }
+    }
+}
+
+#[inline(always)]
+pub(crate) fn make_hint(
+    low: &[PolynomialRingElement],
+    high: &[PolynomialRingElement],
+    gamma2: i32,
+    hint: &mut [[i32; COEFFICIENTS_IN_RING_ELEMENT]],
+) -> usize
+    requires { (gamma2 ≡ pos 261888) × (length high.now ≡ length low.now) × (length hint.old ≡ length low.now) × (length low.now ≤ 8) }
+    ensures { specs.rows_ranged (pos 0) (pos 1) hint.new × (pos result ≡ specs.sums hint.new) }
+{
+    let mut true_hints = 0;
+    let mut hint_simd = PolynomialRingElement::zero();
+
+    for i in 0..low.len() {
+        for j in 0..hint_simd.simd_units.len() {
+            let one_hints_count = arithmetic::compute_hint(
+                &low[i].simd_units[j],
+                &high[i].simd_units[j],
+                gamma2,
+                &mut hint_simd.simd_units[j],
+            );
+
+            true_hints += one_hints_count;
+        }
+
+        hint[i] = hint_simd.to_i32_array();
+    }
+
+    true_hints
+}
+
+#[inline(always)]
+pub(crate) fn use_hint(
+    gamma2: Gamma2,
+    hint: &[[i32; COEFFICIENTS_IN_RING_ELEMENT]],
+    re_vector: &mut [PolynomialRingElement],
+)
+    requires { (gamma2 ≡ pos 261888) × (length hint.now ≡ length re_vector.old) × (length re_vector.old ≤ 8) }
+    requires { specs.rows_ranged (pos 0) (pos 1) hint.now × specs.polys_bounded 8380416 re_vector.old }
+    ensures { specs.polys_ranged (pos 0) (pos 15) re_vector.new }
+{
+    for i in 0..re_vector.len() {
+        let mut tmp = PolynomialRingElement::zero();
+        PolynomialRingElement::from_i32_array(&hint[i], &mut tmp);
+
+        for j in 0..re_vector[0].simd_units.len() {
+            arithmetic::use_hint(gamma2, &re_vector[i].simd_units[j], &mut tmp.simd_units[j]);
+        }
+        re_vector[i] = tmp;
+    }
+}

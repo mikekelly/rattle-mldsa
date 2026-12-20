@@ -1,0 +1,242 @@
+-- The definitions that this crate's contracts use. Coefficients are integers (ℤ); a SIMD unit
+-- (`Coefficients`) is a record whose `values` are a list of 8 of them, and a polynomial
+-- (`PolynomialRingElement`) a record whose `simd_units` are a list of 32 units.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from RattleIntegers.Integer use neg_ℤ, negsuc, floor_div
+from native.List use get_elem?
+from Rattle.mldsa.types use
+    simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
+    polynomial-PolynomialRingElement as PolynomialRingElement, ml_dsa_generic-ParameterSet as ParameterSet
+
+-- ---- One coefficient
+
+-- |v| ≤ b: hax's `is_i32b b v`.
+abbrev pub within : ℕ → ℤ → Type 0
+within b v = neg_ℤ (pos b) ≤ℤ v × v ≤ℤ pos b
+
+-- lo ≤ v ≤ hi
+abbrev pub in_range : ℤ → ℤ → ℤ → Type 0
+in_range lo hi v = lo ≤ℤ v × v ≤ℤ hi
+
+-- v fits an i32.
+abbrev pub fits32 : ℤ → Type 0
+fits32 v = negsuc 2147483647 ≤ℤ v × v ≤ℤ pos 2147483647
+
+-- ---- Lists of coefficients: a unit's values
+
+-- Every coefficient is within b: hax's `is_i32b_array b xs`.
+abbrev pub bounded : ℕ → List ℤ → Type 0
+bounded b xs = (i : ℕ) (v : ℤ) → get_elem? xs i ≡ Some v → within b v
+
+-- Every coefficient is in [lo, hi].
+abbrev pub ranged : ℤ → ℤ → List ℤ → Type 0
+ranged lo hi xs = (i : ℕ) (v : ℤ) → get_elem? xs i ≡ Some v → in_range lo hi v
+
+-- hax's add_pre and add_post: each sum fits an i32, and the result is the pointwise sum.
+abbrev pub add_pre : List ℤ → List ℤ → Type 0
+add_pre xs ys = (i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → fits32 (a +ℤ b)
+
+abbrev pub add_post : List ℤ → List ℤ → List ℤ → Type 0
+add_post xs ys zs = (length zs ≡ length xs) × (length ys ≡ length xs)
+  × ((i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → get_elem? zs i ≡ Some (a +ℤ b))
+
+-- hax's sub_pre and sub_post.
+abbrev pub sub_pre : List ℤ → List ℤ → Type 0
+sub_pre xs ys = (i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → fits32 (a -ℤ b)
+
+abbrev pub sub_post : List ℤ → List ℤ → List ℤ → Type 0
+sub_post xs ys zs = (length zs ≡ length xs) × (length ys ≡ length xs)
+  × ((i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → get_elem? zs i ≡ Some (a -ℤ b))
+
+-- Each pointwise product is within m.
+abbrev pub products_within : ℕ → List ℤ → List ℤ → Type 0
+products_within m xs ys = (i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → within m (a *ℤ b)
+
+-- Only positions i and j may differ.
+abbrev pub modifies2 : List ℤ → List ℤ → ℕ → ℕ → Type 0
+modifies2 old new i j = (length new ≡ length old) × ((k : ℕ) → k ≢ i → k ≢ j → get_elem? new k ≡ get_elem? old k)
+
+-- What Montgomery reduction of x may give: hax's two bounds, and the general form of the first,
+-- |y| ≤ n + 4190209 whenever |x| ≤ n * 2^32.
+abbrev pub mont_of : ℤ → ℤ → Type 0
+mont_of x y = ((n : ℕ) → within (n * 2 ^ 32) x → within (n + 4190209) y)
+  × (within (8380416 * 2 ^ 31) x → within 8380416 y)
+
+-- ---- Lists of units: a polynomial's simd_units
+
+abbrev pub units_bounded : ℕ → List Coefficients → Type 0
+units_bounded b us = (j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u → bounded b u.values
+
+abbrev pub units_ranged : ℤ → ℤ → List Coefficients → Type 0
+units_ranged lo hi us = (j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u → ranged lo hi u.values
+
+-- The units before n are within hi, the rest within lo: a layer of the NTT, part done.
+abbrev pub progress : ℕ → ℕ → List Coefficients → ℕ → Type 0
+progress lo hi us n = (j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u
+  → ((j < n) → bounded hi u.values) × ((n ≤ j) → bounded lo u.values)
+
+-- ---- The NTT's bounds
+
+-- NTT_BASE_BOUND + k * FIELD_MAX: the bound after k layers of the NTT.
+abbrev pub ntt_bound : ℕ → ℕ
+ntt_bound k = 4190208 + k * 8380416
+
+-- hax's simd_layer_factor (ntt.rs): layers 0, 1 and 2 have steps 1, 2 and 4.
+abbrev pub simd_layer_factor : ℕ → ℕ
+simd_layer_factor step = cond (eqb step 1) 7 (cond (eqb step 2) 6 5)
+
+-- hax's layer_bound_factor (ntt.rs): layers 3 to 7 have STEP_BY 1, 2, 4, 8 and 16.
+abbrev pub layer_bound_factor : ℕ → ℕ
+layer_bound_factor step_by =
+  cond (eqb step_by 1) 4 (cond (eqb step_by 2) 3 (cond (eqb step_by 4) 2 (cond (eqb step_by 8) 1 0)))
+
+-- hax's simd_layer_factor (invntt.rs).
+abbrev pub inv_simd_layer_factor : ℕ → ℕ
+inv_simd_layer_factor step = cond (eqb step 1) 1 (cond (eqb step 2) 2 4)
+
+-- hax's layer_bound_factor (invntt.rs).
+abbrev pub inv_layer_bound_factor : ℕ → ℕ
+inv_layer_bound_factor step_by =
+  cond (eqb step_by 1) 8 (cond (eqb step_by 2) 16 (cond (eqb step_by 4) 32 (cond (eqb step_by 8) 64 128)))
+
+-- The sum of a list's integers.
+abbrev pub sum : List ℤ → ℤ
+sum [] = pos 0
+sum (x ∷ xs) = x +ℤ sum xs
+
+-- ---- Loops over a list's entries
+
+-- The entries before n changed as R says (R k old new); the rest are as they were.
+abbrev pub changed_below : {A : Type 0} → (ℕ → A → A → Type 0) → List A → List A → ℕ → Type 0
+changed_below {A = A} R old cur n = (length cur ≡ length old)
+  × ((k : ℕ) (a b : A) → k < n → get_elem? old k ≡ Some a → get_elem? cur k ≡ Some b → R k a b)
+  × ((k : ℕ) → n ≤ k → get_elem? cur k ≡ get_elem? old k)
+
+-- outer_3_plus's loop: the units before j, and those from offset + step to j + step, are within
+-- hi; the rest within lo.
+abbrev pub outer_progress : ℕ → ℕ → List Coefficients → ℕ → ℕ → ℕ → Type 0
+outer_progress lo hi us offset step j = (j' : ℕ) (u : Coefficients) → get_elem? us j' ≡ Some u
+  → (((j' < j) ⊎ ((offset + step ≤ j') × (j' < j + step))) → bounded hi u.values)
+  × ((j ≤ j') → ((j' < offset + step) ⊎ (j + step ≤ j')) → bounded lo u.values)
+
+-- Each entry of new is the old one there, or in [lo, hi]: a sampler's writes into a buffer.
+abbrev pub kept_or_in : ℤ → ℤ → List ℤ → List ℤ → Type 0
+kept_or_in lo hi old new = (length new ≡ length old)
+  × ((k : ℕ) (v : ℤ) → get_elem? new k ≡ Some v → (get_elem? old k ≡ Some v) ⊎ in_range lo hi v)
+
+-- ---- η
+
+-- η as a number, and the bytes that a unit's 8 coefficients take (3 or 4 bits each).
+abbrev pub eta_value : Eta → ℕ
+eta_value e = elim e [ Eta.Two ↦ 2 | Eta.Four ↦ 4 ]
+
+abbrev pub eta_chunk : Eta → ℕ
+eta_chunk e = elim e [ Eta.Two ↦ 3 | Eta.Four ↦ 4 ]
+
+-- The entries before n are in [lo, hi]: a loop that writes a unit's coefficients in order.
+abbrev pub ranged_upto : ℤ → ℤ → List ℤ → ℕ → Type 0
+ranged_upto lo hi xs n = (k : ℕ) (v : ℤ) → k < n → get_elem? xs k ≡ Some v → in_range lo hi v
+
+-- ---- Polynomials: lists of units
+
+-- A polynomial's coefficients, in order.
+abbrev pub flatten : List Coefficients → List ℤ
+flatten [] = []
+flatten (u ∷ us) = u.values ++ flatten us
+
+-- Pointwise sums and differences of two polynomials' units.
+abbrev pub units_add_pre : List Coefficients → List Coefficients → Type 0
+units_add_pre us vs = (j : ℕ) (u v : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → add_pre u.values v.values
+
+abbrev pub units_add_post : List Coefficients → List Coefficients → List Coefficients → Type 0
+units_add_post us vs ws = (length ws ≡ length us) × (length vs ≡ length us)
+  × ((j : ℕ) (u v w : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → get_elem? ws j ≡ Some w
+      → add_post u.values v.values w.values)
+
+abbrev pub units_sub_pre : List Coefficients → List Coefficients → Type 0
+units_sub_pre us vs = (j : ℕ) (u v : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → sub_pre u.values v.values
+
+abbrev pub units_sub_post : List Coefficients → List Coefficients → List Coefficients → Type 0
+units_sub_post us vs ws = (length ws ≡ length us) × (length vs ≡ length us)
+  × ((j : ℕ) (u v w : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v → get_elem? ws j ≡ Some w
+      → sub_post u.values v.values w.values)
+
+abbrev pub units_products_within : ℕ → List Coefficients → List Coefficients → Type 0
+units_products_within m us vs = (j : ℕ) (u v : Coefficients) → get_elem? us j ≡ Some u → get_elem? vs j ≡ Some v
+  → products_within m u.values v.values
+
+-- ---- Vectors: lists of polynomials
+
+abbrev pub polys_bounded : ℕ → List PolynomialRingElement → Type 0
+polys_bounded b ps = (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p → units_bounded b p.simd_units
+
+abbrev pub polys_ranged : ℤ → ℤ → List PolynomialRingElement → Type 0
+polys_ranged lo hi ps = (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p → units_ranged lo hi p.simd_units
+
+-- The polynomials before n are within hi, the rest within lo.
+abbrev pub polys_progress : ℕ → ℕ → List PolynomialRingElement → ℕ → Type 0
+polys_progress lo hi ps n = (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p
+  → ((k < n) → units_bounded hi p.simd_units) × ((n ≤ k) → units_bounded lo p.simd_units)
+
+-- ---- Hints
+
+-- The sum of the sums of some lists: the number of ones in hint rows of zeros and ones.
+abbrev pub sums : List (List ℤ) → ℤ
+sums [] = pos 0
+sums (x ∷ xs) = sum x +ℤ sums xs
+
+-- The sum of a polynomial's coefficients.
+abbrev pub units_sum : List Coefficients → ℤ
+units_sum [] = pos 0
+units_sum (u ∷ us) = sum u.values +ℤ units_sum us
+
+-- Each row is ranged lo hi.
+abbrev pub rows_ranged : ℤ → ℤ → List (List ℤ) → Type 0
+rows_ranged lo hi rows = (k : ℕ) (r : List ℤ) → get_elem? rows k ≡ Some r → ranged lo hi r
+
+-- ---- Barrett reduction, as the code computes it
+
+abbrev pub barrett : ℤ → ℤ
+barrett fe = fe -ℤ floor_div (fe +ℤ pos 4194304) 8388608 *ℤ pos 8380417
+
+-- ---- Loops over a vector's polynomials and their units
+
+-- The units of a vector before (i, j), in order, satisfy D; the rest satisfy N.
+abbrev pub lex_progress : (Coefficients → Type 0) → (Coefficients → Type 0) → List PolynomialRingElement → ℕ → ℕ → Type 0
+lex_progress D N ps i j = (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p
+  → (l : ℕ) (u : Coefficients) → get_elem? p.simd_units l ≡ Some u
+  → (((k < i) ⊎ ((k ≡ i) × (l < j))) → D u) × (((i < k) ⊎ ((k ≡ i) × (j ≤ l))) → N u)
+
+-- The units before j satisfy D, the rest N.
+abbrev pub unit_progress : (Coefficients → Type 0) → (Coefficients → Type 0) → List Coefficients → ℕ → Type 0
+unit_progress D N us j = (l : ℕ) (u : Coefficients) → get_elem? us l ≡ Some u
+  → ((l < j) → D u) × ((j ≤ l) → N u)
+
+-- The polynomials before i are within hi, those after it within lo, and the one at i within b:
+-- a row of a matrix product, part summed.
+abbrev pub row_progress : ℕ → ℕ → List PolynomialRingElement → ℕ → ℕ → Type 0
+row_progress lo hi ps i b = (k : ℕ) (p : PolynomialRingElement) → get_elem? ps k ≡ Some p
+  → ((k < i) → units_bounded hi p.simd_units) × ((i < k) → units_bounded lo p.simd_units) × ((k ≡ i) → units_bounded b p.simd_units)
+
+-- ---- Parameter sets
+
+-- The facts about a parameter set that the code relies on: a ParameterSet's invariant. Each is a
+-- consequence of the two sets' values, which the last part lists.
+abbrev pub valid_params : ParameterSet → Type 0
+valid_params p =
+    (4 ≤ p.columns_in_a) × (p.columns_in_a ≤ 7) × (1 ≤ p.rows_in_a) × (p.rows_in_a ≤ 8)
+  × (p.error_ring_element_size ≡ 32 * eta_chunk p.eta)
+  × (p.gamma1_exponent ≡ 19) × (p.gamma1_ring_element_size ≡ 640) × (p.gamma2 ≡ pos 261888)
+  × (p.beta ≡ pos (p.ones_in_verifier_challenge * eta_value p.eta)) × (1 ≤ p.ones_in_verifier_challenge) × (p.ones_in_verifier_challenge ≤ 60)
+  × (p.max_ones_in_hint ≤ 255) × (p.commitment_hash_size ≤ 64)
+  × (p.commitment_ring_element_size ≡ 128) × (p.commitment_vector_size ≡ 128 * p.rows_in_a)
+  × (p.signing_key_size ≡ 128 + (p.rows_in_a + p.columns_in_a) * p.error_ring_element_size + p.rows_in_a * 416)
+  × (p.verification_key_size ≡ 32 + p.rows_in_a * 320)
+  × (p.signature_size ≡ p.commitment_hash_size + p.columns_in_a * 640 + p.max_ones_in_hint + p.rows_in_a)
+  × ( ((p.rows_in_a ≡ 6) × (p.columns_in_a ≡ 5) × (p.eta ≡ Eta.Four) × (p.max_ones_in_hint ≡ 55) × (p.ones_in_verifier_challenge ≡ 49) × (p.commitment_hash_size ≡ 48))
+    ⊎ ((p.rows_in_a ≡ 8) × (p.columns_in_a ≡ 7) × (p.eta ≡ Eta.Two) × (p.max_ones_in_hint ≡ 75) × (p.ones_in_verifier_challenge ≡ 60) × (p.commitment_hash_size ≡ 64)) )

@@ -1,0 +1,76 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding/error.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+// Functions for serializing and deserializing an error ring element.
+
+use crate::{constants::Eta, ntt::ntt, polynomial::PolynomialRingElement, simd::portable::encoding::error};
+
+#[inline(always)]
+pub(crate) fn serialize(
+    eta: Eta,
+    re: &PolynomialRingElement,
+    serialized: &mut [u8], // OUTPUT_SIZE
+)
+    requires { (length serialized.old ≡ 32 * specs.eta_chunk eta) × specs.units_bounded (specs.eta_value eta) re.now.simd_units }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    let output_bytes_per_simd_unit = chunk_size(eta);
+
+    // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
+    for i in 0..re.simd_units.len() {
+        let simd_unit = &re.simd_units[i];
+        error::serialize(
+            eta,
+            simd_unit,
+            &mut serialized[i * output_bytes_per_simd_unit..(i + 1) * output_bytes_per_simd_unit],
+        );
+    }
+}
+
+#[inline(always)]
+fn chunk_size(eta: Eta) -> usize
+    ensures { result ≡ specs.eta_chunk eta }
+{
+    match eta {
+        Eta::Two => 3,
+        Eta::Four => 4,
+    }
+}
+
+// Rattle: libcrux's parameter `result` is `output`.
+#[inline(always)]
+fn deserialize(eta: Eta, serialized: &[u8], output: &mut PolynomialRingElement)
+    requires { length serialized.now ≡ 32 * specs.eta_chunk eta }
+    ensures { specs.units_bounded 11 output.new.simd_units }
+{
+    let chunk_size = chunk_size(eta);
+
+    for i in 0..output.simd_units.len() {
+        error::deserialize(
+            eta,
+            &serialized[i * chunk_size..(i + 1) * chunk_size],
+            &mut output.simd_units[i],
+        );
+    }
+}
+
+#[inline(always)]
+pub(crate) fn deserialize_to_vector_then_ntt(
+    eta: Eta,
+    ring_element_size: usize,
+    serialized: &[u8],
+    ring_elements: &mut [PolynomialRingElement],
+)
+    requires { (ring_element_size ≡ 32 * specs.eta_chunk eta) × (length serialized.now / ring_element_size ≤ length ring_elements.old) }
+    requires { specs.polys_bounded (specs.ntt_bound 8) ring_elements.old }
+    ensures { specs.polys_bounded (specs.ntt_bound 8) ring_elements.new }
+{
+    // Rattle: libcrux's `cloop!` over `chunks_exact(ring_element_size).enumerate()`, in its index
+    // form.
+    for i in 0..serialized.len() / ring_element_size {
+        let bytes = &serialized[i * ring_element_size..i * ring_element_size + ring_element_size];
+        deserialize(eta, bytes, &mut ring_elements[i]);
+        ntt(&mut ring_elements[i]);
+    }
+}

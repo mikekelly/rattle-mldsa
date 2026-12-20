@@ -1,0 +1,440 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/sample.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rejection sampling (RejNTTPoly, RejBoundedPoly, SampleInBall) and the mask (ExpandMask).
+//!
+//! The rejection loops of RejNTTPoly, RejBoundedPoly and SampleInBall squeeze SHAKE until they
+//! have enough samples, with no bound on the number of squeezes; nothing here proves that they
+//! end. So `sample_up_to_four_ring_elements_flat`, `sample_four_error_ring_elements` and
+//! `sample_challenge_ring_element` are `#[partial]`, and `#[never_panics]`: they never panic,
+//! but that they terminate is not proved. Everything else here is total.
+//!
+//! Rattle: libcrux's `cloop!` over `chunks_exact(n)` is in its index form, and libcrux's
+//! nested helper `xy` is beside its caller.
+
+use crate::{
+    constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT},
+    encoding,
+    hash_functions::portable::{Shake128X4, Shake256, Shake256X4},
+    hash_functions::shake128,
+    polynomial::PolynomialRingElement,
+    simd::portable,
+};
+
+ghost { from RattleIntegers.Integer use neg_ℤ };
+
+#[inline(always)]
+fn rejection_sample_less_than_field_modulus(
+    randomness: &[u8],
+    sampled_coefficients: &mut usize,
+    out: &mut [i32; 263],
+) -> bool
+    requires { (sampled_coefficients.old < 256) × specs.ranged (pos 0) (pos 8380416) out.old }
+    ensures { (result ≡ false → sampled_coefficients.new < 256) × specs.ranged (pos 0) (pos 8380416) out.new }
+{
+    let mut done = false;
+
+    for i in 0..randomness.len() / 24 {
+        let random_bytes = &randomness[i * 24..i * 24 + 24];
+        if !done {
+            let sampled = portable::sample::rejection_sample_less_than_field_modulus(
+                random_bytes,
+                &mut out[*sampled_coefficients..],
+            );
+            *sampled_coefficients += sampled;
+
+            if *sampled_coefficients >= COEFFICIENTS_IN_RING_ELEMENT {
+                done = true;
+            }
+        }
+    }
+
+    done
+}
+
+#[inline(always)]
+fn generate_domain_separator((row, column): (u8, u8)) -> u16 {
+    (column as u16) | ((row as u16) << 8)
+}
+
+#[inline(always)]
+pub(crate) fn add_domain_separator(slice: &[u8], indices: (u8, u8)) -> [u8; 34]
+    requires { length slice.now ≤ 32 }
+{
+    let mut out = [0u8; 34];
+
+    out[0..slice.len()].copy_from_slice(slice);
+
+    let domain_separator = generate_domain_separator(indices);
+    // Rattle: `as u8` truncates in Rust; here the low byte is masked first.
+    out[32] = (domain_separator & 0xFF) as u8;
+    out[33] = (domain_separator >> 8) as u8;
+
+    out
+}
+
+// Prepare the seeds
+// Rattle: libcrux nests this function in sample_up_to_four_ring_elements_flat.
+fn xy(index: usize, width: usize) -> (u8, u8)
+    requires { (0 < width) × (width ≤ 256) × (index / width < 256) }
+{
+    ((index / width) as u8, (index % width) as u8)
+}
+
+/// Sample and write out up to four ring elements.
+///
+/// If i <= `elements_requested`, a field element with domain separated
+/// seed according to the provided index is generated in
+/// `tmp_stack[i]`. After successful rejection sampling in
+/// `tmp_stack[i]`, the ring element is written to `matrix` at the
+/// provided index in `indices[i]`.
+/// `rand_stack` is a working buffer that holds initial Shake output.
+#[partial]
+#[never_panics]
+#[inline(always)]
+pub(crate) fn sample_up_to_four_ring_elements_flat(
+    columns: usize,
+    seed: &[u8],
+    matrix: &mut [PolynomialRingElement],
+    rand_stack0: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+    rand_stack1: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+    rand_stack2: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+    rand_stack3: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+    tmp_stack: &mut [[i32; 263]],
+    start_index: usize,
+    elements_requested: usize,
+)
+    requires { (elements_requested ≤ 4) × (start_index + elements_requested ≤ length matrix.old) × (length tmp_stack.old ≡ 4) }
+    requires { (0 < columns) × (columns ≤ 256) × (start_index ≤ 56) × ((start_index + 3) / columns < 256) × (length seed.now ≤ 32) }
+    requires { specs.rows_ranged (pos 0) (pos 8380416) tmp_stack.old × specs.polys_bounded 8380416 matrix.old }
+    ensures { specs.rows_ranged (pos 0) (pos 8380416) tmp_stack.new × specs.polys_bounded 8380416 matrix.new }
+    ensures { (length tmp_stack.new ≡ 4) × (length matrix.new ≡ length matrix.old) }
+{
+    // Rattle: libcrux's `debug_assert!(elements_requested <= 4)` is a `requires`.
+
+    let seed0 = add_domain_separator(seed, xy(start_index, columns));
+    let seed1 = add_domain_separator(seed, xy(start_index + 1, columns));
+    let seed2 = add_domain_separator(seed, xy(start_index + 2, columns));
+    let seed3 = add_domain_separator(seed, xy(start_index + 3, columns));
+
+    let mut state = Shake128X4::init_absorb(&seed0, &seed1, &seed2, &seed3);
+
+    state.squeeze_first_five_blocks(rand_stack0, rand_stack1, rand_stack2, rand_stack3);
+
+    // Every call to |rejection_sample_less_than_field_modulus|
+    // will result in a call to |PortableSIMDUnit::rejection_sample_less_than_field_modulus|;
+    // this latter function performs no bounds checking and can write up to 8
+    // elements to its output. It is therefore possible that 255 elements have
+    // already been sampled and we call the function again.
+    //
+    // To ensure we don't overflow the buffer in this case, we allocate 255 + 8
+    // = 263 elements.
+    let mut sampled0 = 0;
+    let mut sampled1 = 0;
+    let mut sampled2 = 0;
+    let mut sampled3 = 0;
+
+    let mut done0 = rejection_sample_less_than_field_modulus(rand_stack0, &mut sampled0, &mut tmp_stack[0]);
+    let mut done1 = rejection_sample_less_than_field_modulus(rand_stack1, &mut sampled1, &mut tmp_stack[1]);
+    let mut done2 = rejection_sample_less_than_field_modulus(rand_stack2, &mut sampled2, &mut tmp_stack[2]);
+    let mut done3 = rejection_sample_less_than_field_modulus(rand_stack3, &mut sampled3, &mut tmp_stack[3]);
+
+    while !done0 || !done1 || !done2 || !done3 {
+        let randomnesses = state.squeeze_next_block();
+        if !done0 {
+            done0 = rejection_sample_less_than_field_modulus(&randomnesses.0, &mut sampled0, &mut tmp_stack[0]);
+        }
+        if !done1 {
+            done1 = rejection_sample_less_than_field_modulus(&randomnesses.1, &mut sampled1, &mut tmp_stack[1]);
+        }
+        if !done2 {
+            done2 = rejection_sample_less_than_field_modulus(&randomnesses.2, &mut sampled2, &mut tmp_stack[2]);
+        }
+        if !done3 {
+            done3 = rejection_sample_less_than_field_modulus(&randomnesses.3, &mut sampled3, &mut tmp_stack[3]);
+        }
+    }
+
+    for k in 0..elements_requested {
+        PolynomialRingElement::from_i32_array(&tmp_stack[k], &mut matrix[start_index + k]);
+    }
+}
+
+#[inline(always)]
+fn rejection_sample_less_than_eta_equals_2(
+    randomness: &[u8],
+    sampled_coefficients: &mut usize,
+    out: &mut [i32; 263],
+) -> bool
+    requires { (sampled_coefficients.old < 256) × specs.bounded 2 out.old }
+    ensures { (result ≡ false → sampled_coefficients.new < 256) × specs.bounded 2 out.new }
+{
+    let mut done = false;
+
+    // Since each byte can be used to sample up to 2 coefficients, and since
+    // a single SIMDUnit can hold 8 coefficients, we pass in 4 bytes of randomness.
+    for i in 0..randomness.len() / 4 {
+        let random_bytes = &randomness[i * 4..i * 4 + 4];
+        if !done {
+            let sampled = portable::sample::rejection_sample_less_than_eta_equals_2(
+                random_bytes,
+                &mut out[*sampled_coefficients..],
+            );
+            *sampled_coefficients += sampled;
+
+            if *sampled_coefficients >= COEFFICIENTS_IN_RING_ELEMENT {
+                done = true;
+            }
+        }
+    }
+
+    done
+}
+
+#[inline(always)]
+fn rejection_sample_less_than_eta_equals_4(
+    randomness: &[u8],
+    sampled_coefficients: &mut usize,
+    out: &mut [i32; 263],
+) -> bool
+    requires { (sampled_coefficients.old < 256) × specs.bounded 4 out.old }
+    ensures { (result ≡ false → sampled_coefficients.new < 256) × specs.bounded 4 out.new }
+{
+    let mut done = false;
+
+    // Since each byte can be used to sample up to 2 coefficients, and since
+    // a single SIMDUnit can hold 8 coefficients, we pass in 4 bytes of randomness.
+    for i in 0..randomness.len() / 4 {
+        let random_bytes = &randomness[i * 4..i * 4 + 4];
+        if !done {
+            let sampled = portable::sample::rejection_sample_less_than_eta_equals_4(
+                random_bytes,
+                &mut out[*sampled_coefficients..],
+            );
+            *sampled_coefficients += sampled;
+
+            if *sampled_coefficients >= COEFFICIENTS_IN_RING_ELEMENT {
+                done = true;
+            }
+        }
+    }
+
+    done
+}
+
+#[inline(always)]
+pub(crate) fn rejection_sample_less_than_eta(
+    eta: Eta,
+    randomness: &[u8],
+    sampled: &mut usize,
+    out: &mut [i32; 263],
+) -> bool
+    requires { (sampled.old < 256) × specs.bounded (specs.eta_value eta) out.old }
+    ensures { (result ≡ false → sampled.new < 256) × specs.bounded (specs.eta_value eta) out.new }
+{
+    match eta {
+        Eta::Two => rejection_sample_less_than_eta_equals_2(randomness, sampled, out),
+        Eta::Four => rejection_sample_less_than_eta_equals_4(randomness, sampled, out),
+    }
+}
+
+#[inline(always)]
+pub(crate) fn add_error_domain_separator(slice: &[u8], domain_separator: u16) -> [u8; 66]
+    requires { length slice.now ≤ 64 }
+{
+    let mut out = [0u8; 66];
+
+    out[0..slice.len()].copy_from_slice(slice);
+    // Rattle: `as u8` truncates in Rust; here the low byte is masked first.
+    out[64] = (domain_separator & 0xFF) as u8;
+    out[65] = (domain_separator >> 8) as u8;
+
+    out
+}
+
+#[partial]
+#[never_panics]
+#[inline(always)]
+pub(crate) fn sample_four_error_ring_elements(
+    eta: Eta,
+    seed: &[u8],
+    start_index: u16,
+    re: &mut [PolynomialRingElement],
+)
+    requires { (length seed.now ≤ 64) × (start_index + 3 ≤ 65535) × specs.polys_bounded (specs.eta_value eta) re.old }
+    ensures { specs.polys_bounded (specs.eta_value eta) re.new × (length re.new ≡ length re.old) }
+{
+    // Prepare the seeds
+    let seed0 = add_error_domain_separator(seed, start_index);
+    let seed1 = add_error_domain_separator(seed, start_index + 1);
+    let seed2 = add_error_domain_separator(seed, start_index + 2);
+    let seed3 = add_error_domain_separator(seed, start_index + 3);
+
+    let mut state = Shake256X4::init_absorb_x4(&seed0, &seed1, &seed2, &seed3);
+    let randomnesses = state.squeeze_first_block_x4();
+
+    // Every call to |rejection_sample_less_than_field_modulus|
+    // will result in a call to |SIMDUnit::rejection_sample_less_than_field_modulus|;
+    // this latter function performs no bounds checking and can write up to 8
+    // elements to its output. It is therefore possible that 255 elements have
+    // already been sampled and we call the function again.
+    //
+    // To ensure we don't overflow the buffer in this case, we allocate 255 + 8
+    // = 263 elements.
+    let mut out = [[0i32; 263]; 4];
+
+    let mut sampled0 = 0;
+    let mut sampled1 = 0;
+    let mut sampled2 = 0;
+    let mut sampled3 = 0;
+
+    let mut done0 = rejection_sample_less_than_eta(eta, &randomnesses.0, &mut sampled0, &mut out[0]);
+    let mut done1 = rejection_sample_less_than_eta(eta, &randomnesses.1, &mut sampled1, &mut out[1]);
+    let mut done2 = rejection_sample_less_than_eta(eta, &randomnesses.2, &mut sampled2, &mut out[2]);
+    let mut done3 = rejection_sample_less_than_eta(eta, &randomnesses.3, &mut sampled3, &mut out[3]);
+
+    while !done0 || !done1 || !done2 || !done3 {
+        // Always sample another 4, but we only use it if we actually need it.
+        let randomnesses = state.squeeze_next_block_x4();
+        if !done0 {
+            done0 = rejection_sample_less_than_eta(eta, &randomnesses.0, &mut sampled0, &mut out[0]);
+        }
+        if !done1 {
+            done1 = rejection_sample_less_than_eta(eta, &randomnesses.1, &mut sampled1, &mut out[1]);
+        }
+        if !done2 {
+            done2 = rejection_sample_less_than_eta(eta, &randomnesses.2, &mut sampled2, &mut out[2]);
+        }
+        if !done3 {
+            done3 = rejection_sample_less_than_eta(eta, &randomnesses.3, &mut sampled3, &mut out[3]);
+        }
+    }
+
+    // XXX: Core.Cmp.f_min is not implemented
+    let max = start_index as usize + 4;
+    let max = if re.len() < max { re.len() } else { max };
+    for i in start_index as usize..max {
+        PolynomialRingElement::from_i32_array(&out[i % 4], &mut re[i]);
+    }
+}
+
+// Rattle: only γ1 = 2^19 is ported (see simd/portable/encoding/gamma1.rt).
+#[inline(always)]
+fn sample_mask_ring_element(seed: &[u8; 66], output: &mut PolynomialRingElement, gamma1_exponent: usize)
+    requires { gamma1_exponent ≡ 19 }
+    ensures { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) output.new.simd_units }
+{
+    // Rattle: libcrux's parameter `result` is `output`.
+    let mut out = [0u8; 640];
+    Shake256::shake256(seed, &mut out);
+    encoding::gamma1::deserialize(gamma1_exponent, &out, output);
+}
+
+#[inline(always)]
+pub(crate) fn sample_mask_vector(
+    dimension: usize,
+    gamma1_exponent: usize,
+    seed: &[u8; 64],
+    domain_separator: &mut u16,
+    mask: &mut [PolynomialRingElement],
+)
+    requires { (4 ≤ dimension) × (dimension ≤ 7) × (length mask.old ≡ dimension) × (gamma1_exponent ≡ 19) }
+    requires { domain_separator.old + dimension ≤ 65535 }
+    ensures { (domain_separator.new ≡ domain_separator.old + dimension) × (length mask.new ≡ length mask.old) }
+    ensures { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) mask.new }
+{
+    // DIMENSION is COLUMNS_IN_A
+    // Rattle: libcrux's `debug_assert!(dimension == 4 || dimension == 5 || dimension == 7)` is a
+    // `requires` of 4 ≤ dimension ≤ 7.
+    // So we can always sample 4 elements in one go first.
+
+    let seed0 = add_error_domain_separator(seed, *domain_separator);
+    let seed1 = add_error_domain_separator(seed, *domain_separator + 1);
+    let seed2 = add_error_domain_separator(seed, *domain_separator + 2);
+    let seed3 = add_error_domain_separator(seed, *domain_separator + 3);
+    *domain_separator += 4;
+
+    // GAMMA1 = 2^19:
+    let mut out0 = [0; 640];
+    let mut out1 = [0; 640];
+    let mut out2 = [0; 640];
+    let mut out3 = [0; 640];
+    Shake256X4::shake256_x4(
+        &seed0, &seed1, &seed2, &seed3, &mut out0, &mut out1, &mut out2, &mut out3,
+    );
+    encoding::gamma1::deserialize(gamma1_exponent, &out0, &mut mask[0]);
+    encoding::gamma1::deserialize(gamma1_exponent, &out1, &mut mask[1]);
+    encoding::gamma1::deserialize(gamma1_exponent, &out2, &mut mask[2]);
+    encoding::gamma1::deserialize(gamma1_exponent, &out3, &mut mask[3]);
+
+    for i in 4..dimension {
+        let seed = add_error_domain_separator(seed, *domain_separator);
+        *domain_separator += 1;
+
+        // TODO: For 87 we may want to do another 4 and discard 1.
+        sample_mask_ring_element(&seed, &mut mask[i], gamma1_exponent);
+    }
+}
+
+#[inline(always)]
+fn inside_out_shuffle(
+    randomness: &[u8],
+    out_index: &mut usize,
+    signs: &mut u64,
+    result_: &mut [i32; 256],
+) -> bool
+    requires { (out_index.old < 256) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.old }
+    ensures { (out_index.new ≤ 256) × (result ≡ false → out_index.new < 256) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.new }
+{
+    // Rattle: libcrux's parameter `result` is `result_`, since `result` is the return value in
+    // a clause.
+    let mut done = false;
+
+    for i in 0..randomness.len() {
+        let byte = randomness[i];
+        if !done {
+            let sample_at = byte as usize;
+            if sample_at <= *out_index {
+                result_[*out_index] = result_[sample_at];
+                *out_index += 1;
+
+                result_[sample_at] = 1 - 2 * ((*signs & 1) as i32);
+                *signs >>= 1;
+            }
+
+            done = *out_index == result_.len();
+        }
+    }
+
+    done
+}
+
+#[partial]
+#[never_panics]
+#[inline(always)]
+pub(crate) fn sample_challenge_ring_element(seed: &[u8], number_of_ones: usize, re: &mut PolynomialRingElement)
+    requires { (0 < number_of_ones) × (number_of_ones ≤ 256) }
+    ensures { specs.units_ranged (neg_ℤ (pos 1)) (pos 1) re.new.simd_units }
+{
+    let mut state = Shake256::init_absorb_final(seed);
+    let randomness = state.squeeze_first_block();
+
+    // Rattle: libcrux's `u64::from_le_bytes(randomness[0..8].try_into().unwrap())`, without the
+    // `unwrap`.
+    let mut signs = u64::from_le_bytes([
+        randomness[0], randomness[1], randomness[2], randomness[3],
+        randomness[4], randomness[5], randomness[6], randomness[7],
+    ]);
+    let mut result = [0i32; 256];
+
+    let mut out_index = result.len() - number_of_ones;
+    let mut done = inside_out_shuffle(&randomness[8..], &mut out_index, &mut signs, &mut result);
+
+    while !done {
+        let randomness = state.squeeze_next_block();
+        done = inside_out_shuffle(&randomness, &mut out_index, &mut signs, &mut result);
+    }
+
+    PolynomialRingElement::from_i32_array(&result, re);
+}

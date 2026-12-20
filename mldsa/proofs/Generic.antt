@@ -1,0 +1,548 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Generic ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/ml_dsa_generic.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.core.specs.Lemmas.Auto use with_powers
+from Rattle.core.specs.Sequences.Slice use between
+from RattleIntegers.Integer use neg_ℤ
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, replicate
+from native.Nat use mod-eq_of_lt, mul-div_right, add-mul, mul_comm
+from native.List use take_of_length-le
+from std.Option use some_inj
+from Rattle.mldsa.crate.proofs.Lemmas use polys_progress-all, polys_progress-set, units_bounded-mono
+from Rattle.mldsa.crate.proofs.Arrays use
+    pb-zeros, pb-take, pb-lend, pb-mono, pr-zeros, pr-take, pr-lend, rr-zeros, rr-take, take-lend, eta-le4,
+    chunk-pos, pb-lent, pr-lent, pb-of-ranged, pr-mono, rr-lend
+from Rattle.mldsa.specs use polys_bounded, polys_ranged, units_bounded, rows_ranged, valid_params, ntt_bound, eta_value, eta_chunk, sums
+from Rattle.mldsa.types use ml_dsa_generic-ParameterSet as ParameterSet
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-generate_key_pair-sample_s1_and_s2-requires-goal,
+    ml_dsa_generic-generate_key_pair-matrix_flat-requires-goal,
+    ml_dsa_generic-generate_key_pair-ntt-requires-goal,
+    ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires-goal,
+    ml_dsa_generic-generate_key_pair-power2round_vector-requires-goal,
+    ml_dsa_generic-generate_key_pair-generate_serialized-2-requires-goal,
+    ml_dsa_generic-generate_key_pair-loop-i-init-goal,
+    ml_dsa_generic-generate_key_pair-loop-i-preserved-goal,
+    ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires-goal,
+    ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires-goal,
+    ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires-goal,
+    ml_dsa_generic-sign_internal-prove-goal,
+    ml_dsa_generic-sign_internal-prove-2-goal,
+    ml_dsa_generic-sign_internal-prove-3-goal,
+    ml_dsa_generic-sign_internal-matrix_flat-requires-goal,
+    ml_dsa_generic-sign_internal-prove-4-goal,
+    ml_dsa_generic-sign_internal-prove-5-goal,
+    ml_dsa_generic-sign_internal-loop-i-preserved-goal,
+    ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires-goal,
+    ml_dsa_generic-sign_internal-prove-6-goal,
+    ml_dsa_generic-sign_internal-prove-7-goal,
+    ml_dsa_generic-sign_internal-prove-8-goal,
+    ml_dsa_generic-sign_internal-prove-9-goal,
+    ml_dsa_generic-sign_internal-prove-10-goal,
+    ml_dsa_generic-sign_internal-add_vectors-requires-goal,
+    ml_dsa_generic-sign_internal-prove-11-goal,
+    ml_dsa_generic-sign_internal-prove-12-goal,
+    ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds-goal,
+    ml_dsa_generic-sign_internal-loop-attempt-preserved-goal,
+    ml_dsa_generic-verify_internal-prove-goal,
+    ml_dsa_generic-verify_internal-deserialize-2-requires-goal,
+    ml_dsa_generic-verify_internal-prove-2-goal,
+    ml_dsa_generic-verify_internal-prove-3-goal,
+    ml_dsa_generic-verify_internal-vector_infinity_norm_exceeds-requires-goal,
+    ml_dsa_generic-verify_internal-matrix_flat-requires-goal,
+    ml_dsa_generic-verify_internal-loop-i-preserved-goal,
+    ml_dsa_generic-verify_internal-compute_w_approx-requires-goal,
+    ml_dsa_generic-verify_internal-prove-4-goal,
+    ml_dsa_generic-verify_internal-prove-5-goal
+
+-- ---- A parameter set's facts
+
+pub rxc-le : (p : ParameterSet) → valid_params p → p.rows_in_a * p.columns_in_a ≤ 56
+rxc-le p vp = elim vp.18 [
+    inl s ↦ rw (s.0, s.1) (omega)
+  | inr s ↦ rw (s.0, s.1) (omega)
+  ]
+
+-- The signing key's parts: ρ, K and tr (128 bytes), then s1, s2 and t0.
+pub sk-size : (p : ParameterSet) → valid_params p
+  → p.signing_key_size ≡ 128 + p.error_ring_element_size * p.columns_in_a + p.error_ring_element_size * p.rows_in_a + p.rows_in_a * 416
+sk-size p vp = grind (vp.15, add-mul p.rows_in_a p.columns_in_a p.error_ring_element_size,
+  mul_comm p.rows_in_a p.error_ring_element_size, mul_comm p.columns_in_a p.error_ring_element_size)
+
+pub beta-small : (p : ParameterSet) → valid_params p → p.ones_in_verifier_challenge * eta_value p.eta ≤ 240
+beta-small p vp = elim vp.18 [
+    inl s ↦ rw (s.4, s.2) (omega)
+  | inr s ↦ rw (s.4, s.2) (omega)
+  ]
+
+pub ers-pos : (p : ParameterSet) → valid_params p → 0 < p.error_ring_element_size
+ers-pos p vp = omega (vp.4, chunk-pos p.eta)
+
+-- ---- generate_key_pair
+
+pub ml_dsa_generic-generate_key_pair-sample_s1_and_s2-requires {𝓁} : ml_dsa_generic-generate_key_pair-sample_s1_and_s2-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-sample_s1_and_s2-requires known =
+  let lend = known.index.ensures.value in
+  ( grind (lend.0, lengths)
+  , grind (known.split_at-seed_for_error_vectors.ensures.front, lengths)
+  , rw lend.0 (pb-take _ _ _ (pb-zeros _ 15 _ known.zero.ensures.value))
+  )
+
+pub ml_dsa_generic-generate_key_pair-matrix_flat-requires {𝓁} : ml_dsa_generic-generate_key_pair-matrix_flat-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-matrix_flat-requires known =
+  let lend = known.index-2.ensures.value in
+  let vp = known.requires.unnamed-1 in
+  ( omega (vp)
+  , omega (vp)
+  , grind (lend.0, lengths)
+  , grind (known.split_at-seed_for_a.ensures.front, lengths)
+  , rw lend.0 (pb-take _ _ _ (pb-zeros _ 56 _ known.zero-3.ensures.value))
+  )
+
+pub ml_dsa_generic-generate_key_pair-loop-i-init {𝓁} : ml_dsa_generic-generate_key_pair-loop-i-init-goal {𝓁}
+ml_dsa_generic-generate_key_pair-loop-i-init known =
+  let lend = known.index.ensures.value in
+  let lend3 = known.index-3.ensures.value in
+  let s_all : polys_bounded (eta_value known.args.p.eta) known.borrow-index.new =
+    rw (lend.1, known.end-value) (pb-lend _ _ _ _ (pb-zeros _ 15 _ known.zero.ensures.value) known.sample_s1_and_s2.ensures.value) in
+  let copied : polys_bounded (eta_value known.args.p.eta) known.borrow-index-3.new =
+    rw (lend3.1, known.copy_from_slice.ensures.value, known.index-4.ensures.value)
+      (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero-4.ensures.value) (pb-take _ _ _ s_all)) in
+  let small = pb-mono _ (ntt_bound 0) _ (omega (eta-le4 known.args.p.eta)) copied in
+  λ k p at_p. (λ below. absurd (omega below), λ _. small k p at_p)
+
+pub ml_dsa_generic-generate_key_pair-loop-i-preserved {𝓁} : ml_dsa_generic-generate_key_pair-loop-i-preserved-goal {𝓁}
+ml_dsa_generic-generate_key_pair-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    (polys_progress-set _ _ known.loop-i.s1_ntt i _ known.loop-i.invariant known.ntt.ensures.value)
+
+pub ml_dsa_generic-generate_key_pair-ntt-requires {𝓁} : ml_dsa_generic-generate_key_pair-ntt-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-ntt-requires known =
+  (known.loop-i.invariant known.loop-i.i known.element-s1_ntt.value known.element-s1_ntt.is).1 (omega)
+
+pub ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires {𝓁} : ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires known =
+  let vp = known.requires.unnamed-1 in
+  let rows = known.args.p.rows_in_a in
+  let cols = known.args.p.columns_in_a in
+  let lend = known.index.ensures.value in
+  let lend2 = known.index-2.ensures.value in
+  let lend5 = known.index-5.ensures.value in
+  let lend8 = known.index-8.ensures.value in
+  let a_all : polys_bounded 8380416 known.borrow-index-2.new =
+    rw (lend2.1, known.end-value-2) (pb-lend _ _ _ _ (pb-zeros _ 56 _ known.zero-3.ensures.value) known.matrix_flat.ensures.value) in
+  let s_all : polys_bounded (eta_value known.args.p.eta) known.borrow-index.new =
+    rw (lend.1, known.end-value) (pb-lend _ _ _ _ (pb-zeros _ 15 _ known.zero.ensures.value) known.sample_s1_and_s2.ensures.value) in
+  record {
+    unnamed-1 = ( omega (vp), omega (vp)
+      , grind (lend5.0, lengths, known.ranges-returned-a_as_ntt.a_as_ntt-length, known.row_x_column.is, rxc-le known.args.p vp));
+    unnamed-2 = ( grind (known.index-6.ensures.value, lengths, known.ranges-loop-i.s1_ntt-length, vp)
+      , grind (lend8.0, lengths, vp)
+      , grind (known.index-7.ensures.value, lengths, known.ranges-returned-s1_s2.s1_s2-length, known.row_column.is, vp));
+    unnamed-3 = ( rw lend5.0 (pb-take _ _ _ a_all)
+      , rw known.index-6.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega))));
+    unnamed-4 = ( rw known.index-7.ensures.value (pb-take _ _ _ (pb-mono _ 4 _ (eta-le4 known.args.p.eta) s_all))
+      , rw lend8.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value)));
+  }
+
+pub ml_dsa_generic-generate_key_pair-power2round_vector-requires {𝓁} : ml_dsa_generic-generate_key_pair-power2round_vector-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-power2round_vector-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend8 = known.index-8.ensures.value in
+  let lend9 = known.index-9.ensures.value in
+  let lend10 = known.index-10.ensures.value in
+  let t_all : polys_bounded 4211182 known.borrow-index-5.new =
+    rw (lend8.1, known.end-value-3) (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value) known.compute_as1_plus_s2.ensures.value) in
+  ( grind (lend9.0, lend10.0, lengths, known.ranges-returned-t0.t0-length, vp)
+  , rw lend9.0 (pb-take _ _ _ (pb-mono _ 8380416 _ (omega) t_all))
+  )
+
+pub ml_dsa_generic-generate_key_pair-generate_serialized-2-requires {𝓁} : ml_dsa_generic-generate_key_pair-generate_serialized-2-requires-goal {𝓁}
+ml_dsa_generic-generate_key_pair-generate_serialized-2-requires known =
+  let vp = known.requires.unnamed-1 in
+  let rows = known.args.p.rows_in_a in
+  let lend = known.index.ensures.value in
+  let lend9 = known.index-9.ensures.value in
+  let s_all : polys_bounded (eta_value known.args.p.eta) known.borrow-index.new =
+    rw (lend.1, known.end-value) (pb-lend _ _ _ _ (pb-zeros _ 15 _ known.zero.ensures.value) known.sample_s1_and_s2.ensures.value) in
+  let len6 : length known.borrow-6.new ≡ rows = grind (known.borrow-6.length, lend9.0, lengths, known.ranges-returned-t0.t0-length, vp) in
+  let t0_is : known.index-13.result.now ≡ known.borrow-6.new =
+    known.index-13.ensures.value
+    ∙ ap (λ w. take rows w) (lend9.1 ∙ ap (λ x. x ++ drop rows known.borrow-index-5.new) known.end-value-6)
+    ∙ take-lend known.borrow-index-5.new known.borrow-6.new rows len6 in
+  record {
+    unnamed-1 = ( grind (known.split_at-seed_for_a.ensures.front, lengths, known.ranges-returned-seed_expanded.seed_expanded-length)
+      , grind (known.split_at-seed_for_error_vectors.ensures.rest, known.split_at-seed_for_a.ensures.rest, lengths,
+          known.ranges-returned-seed_expanded.seed_expanded-length)
+      , omega (vp));
+    unnamed-2 = grind (known.requires.unnamed-2, known.index-12.ensures.value, t0_is, len6, lengths, known.ranges-returned-s1_s2.s1_s2-length,
+        known.row_column.is, vp);
+    unnamed-3 = ( rw known.index-12.ensures.value (pb-take _ _ _ s_all)
+      , rw t0_is known.power2round_vector.ensures.value.0);
+  }
+
+-- ---- sign_internal
+
+pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index.ensures.value in
+  let p = known.args.p in
+  let len : length known.split_at-s1_serialized.result.0.now ≡ p.error_ring_element_size * p.columns_in_a =
+    grind (known.split_at-s1_serialized.ensures.front, known.split_at-verification_key_hash.ensures.rest,
+      known.split_at-seed_for_signing.ensures.rest, known.split_at-seed_for_a.ensures.rest, lengths,
+      known.requires.unnamed-2, sk-size p vp) in
+  let q : length known.split_at-s1_serialized.result.0.now / p.error_ring_element_size ≡ p.columns_in_a =
+    rw len (mul-div_right p.columns_in_a (ers-pos p vp)) in
+  record {
+    unnamed-1 = (vp.4, grind (q, lend.0, lengths, vp));
+    unnamed-2 = rw lend.0 (pb-take _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value));
+  }
+
+pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-2-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-2.ensures.value in
+  let p = known.args.p in
+  let len : length known.split_at-s2_serialized.result.0.now ≡ p.error_ring_element_size * p.rows_in_a =
+    grind (known.split_at-s2_serialized.ensures.front, known.split_at-s1_serialized.ensures.rest,
+      known.split_at-verification_key_hash.ensures.rest, known.split_at-seed_for_signing.ensures.rest,
+      known.split_at-seed_for_a.ensures.rest, lengths, known.requires.unnamed-2, sk-size p vp) in
+  let q : length known.split_at-s2_serialized.result.0.now / p.error_ring_element_size ≡ p.rows_in_a =
+    rw len (mul-div_right p.rows_in_a (ers-pos p vp)) in
+  record {
+    unnamed-1 = (vp.4, grind (q, lend.0, lengths, vp));
+    unnamed-2 = rw lend.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value));
+  }
+
+pub ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires {𝓁} : ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-deserialize_to_vector_then_ntt-3-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-3.ensures.value in
+  let p = known.args.p in
+  let len : length known.split_at-s2_serialized.result.1.now ≡ p.rows_in_a * 416 =
+    grind (known.split_at-s2_serialized.ensures.rest, known.split_at-s1_serialized.ensures.rest,
+      known.split_at-verification_key_hash.ensures.rest, known.split_at-seed_for_signing.ensures.rest,
+      known.split_at-seed_for_a.ensures.rest, lengths, known.requires.unnamed-2, sk-size p vp) in
+  ( grind (len, lend.0, lengths, vp)
+  , rw lend.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-3.ensures.value))
+  )
+
+pub ml_dsa_generic-sign_internal-prove {𝓁} : ml_dsa_generic-sign_internal-prove-goal {𝓁}
+ml_dsa_generic-sign_internal-prove known =
+  let r : polys_bounded (ntt_bound 8) (take known.args.p.columns_in_a known.borrow-index.new) =
+    rw (known.index.ensures.value.1, known.end-value)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero.ensures.value) known.deserialize_to_vector_then_ntt.ensures.value)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-2 {𝓁} : ml_dsa_generic-sign_internal-prove-2-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-2 known =
+  let r : polys_bounded (ntt_bound 8) (take known.args.p.rows_in_a known.borrow-index-2.new) =
+    rw (known.index-2.ensures.value.1, known.end-value-2)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value) known.deserialize_to_vector_then_ntt-2.ensures.value)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-3 {𝓁} : ml_dsa_generic-sign_internal-prove-3-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-3 known =
+  let r : polys_bounded (ntt_bound 8) (take known.args.p.rows_in_a known.borrow-index-3.new) =
+    rw (known.index-3.ensures.value.1, known.end-value-3)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-3.ensures.value) known.deserialize_to_vector_then_ntt-3.ensures.value)) in
+  r
+
+pub ml_dsa_generic-sign_internal-matrix_flat-requires {𝓁} : ml_dsa_generic-sign_internal-matrix_flat-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-matrix_flat-requires known =
+  let lend = known.index-4.ensures.value in
+  let vp = known.requires.unnamed-1 in
+  ( omega (vp)
+  , omega (vp)
+  , grind (lend.0, lengths)
+  , grind (known.split_at-seed_for_a.ensures.front, lengths)
+  , rw lend.0 (pb-take _ _ _ (pb-zeros _ 56 _ known.zero-4.ensures.value))
+  )
+
+pub ml_dsa_generic-sign_internal-prove-4 {𝓁} : ml_dsa_generic-sign_internal-prove-4-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-4 known =
+  let r : polys_bounded 8380416 (take known.row_x_column.result known.borrow-index-4.new) =
+    rw (known.index-4.ensures.value.1, known.end-value-4)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 56 _ known.zero-4.ensures.value) known.matrix_flat.ensures.value)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-5 {𝓁} : ml_dsa_generic-sign_internal-prove-5-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-5 known =
+  let ranged_part = pb-of-ranged _ _ 524288 _ (grind) (grind) known.sample_mask_vector.ensures.unnamed-2 in
+  let r : polys_bounded 524288 known.borrow-index-5.new =
+    rw (known.index-5.ensures.value.1, known.end-value-5)
+      (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero-5.ensures.value) ranged_part) in
+  r
+
+pub ml_dsa_generic-sign_internal-loop-i-preserved {𝓁} : ml_dsa_generic-sign_internal-loop-i-preserved-goal {𝓁}
+ml_dsa_generic-sign_internal-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    (polys_progress-set _ _ known.loop-i.mask_ntt i _ known.loop-i.invariant known.ntt.ensures.value)
+
+pub ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires {𝓁} : ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend8 = known.index-8.ensures.value in
+  record {
+    unnamed-1 = ( omega (vp), omega (vp)
+      , grind (known.index-6.ensures.value, lengths, known.ranges-returned-matrix.matrix-length, known.row_x_column.is, rxc-le known.args.p vp));
+    unnamed-2 = ( grind (known.index-7.ensures.value, lengths, known.ranges-loop-i.mask_ntt-length, vp)
+      , grind (lend8.0, lengths, vp));
+    unnamed-3 = ( rw known.index-6.ensures.value known.prove-4
+      , rw known.index-7.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega)))
+      , rw lend8.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-8.ensures.value)));
+  }
+
+pub ml_dsa_generic-sign_internal-prove-6 {𝓁} : ml_dsa_generic-sign_internal-prove-6-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-6 known =
+  let r : polys_bounded 4211178 (take known.args.p.rows_in_a known.borrow-index-6.new) =
+    rw (known.index-8.ensures.value.1, known.end-value-6)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-8.ensures.value) known.compute_matrix_x_mask.ensures.value)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-7 {𝓁} : ml_dsa_generic-sign_internal-prove-7-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-7 known =
+  let r : polys_bounded 261888 (take known.args.p.rows_in_a known.borrow-index-7.new) =
+    rw (known.index-10.ensures.value.1, known.end-value-8)
+      (pb-take _ _ _ (pb-lend _ _ _ _ (pb-zeros _ 8 _ known.zero-6.ensures.value) known.decompose_vector.ensures.value.0)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-8 {𝓁} : ml_dsa_generic-sign_internal-prove-8-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-8 known =
+  let r : polys_ranged (pos 0) (pos 15) (take known.args.p.rows_in_a known.borrow-index-8.new) =
+    rw (known.index-11.ensures.value.1, known.end-value-7)
+      (pr-take _ _ _ _ (pr-lend _ _ _ _ _ (pr-zeros _ _ 8 _ (grind) (grind) known.zero-7.ensures.value) known.decompose_vector.ensures.value.1)) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-9 {𝓁} : ml_dsa_generic-sign_internal-prove-9-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-9 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-17.ensures.value in
+  let len : length known.borrow-11.new ≡ known.args.p.columns_in_a =
+    grind (known.borrow-11.length, lend.0, lengths, known.ranges-returned-s1_as_ntt.s1_as_ntt-length, vp) in
+  let r : polys_bounded 4211178 (take known.args.p.columns_in_a known.borrow-index-11.new) =
+    rw (lend.1, known.end-value-11) (pb-lent _ _ _ _ len known.vector_times_ring_element.ensures.value) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-10 {𝓁} : ml_dsa_generic-sign_internal-prove-10-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-10 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-18.ensures.value in
+  let len : length known.borrow-12.new ≡ known.args.p.rows_in_a =
+    grind (known.borrow-12.length, lend.0, lengths, known.ranges-returned-s2_as_ntt.s2_as_ntt-length, vp) in
+  let r : polys_bounded 4211178 (take known.args.p.rows_in_a known.borrow-index-12.new) =
+    rw (lend.1, known.end-value-12) (pb-lent _ _ _ _ len known.vector_times_ring_element-2.ensures.value) in
+  r
+
+pub ml_dsa_generic-sign_internal-add_vectors-requires {𝓁} : ml_dsa_generic-sign_internal-add_vectors-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-add_vectors-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-19.ensures.value in
+  record {
+    unnamed-1 = ( grind (lend.0, lengths, known.ranges-returned-mask.mask-length, vp)
+      , grind (known.index-20.ensures.value, lengths, known.ranges-returned-challenge_times_s1.challenge_times_s1-length, vp)
+      , omega);
+    unnamed-2 = ( rw lend.0 (pb-take _ _ _ known.prove-5)
+      , rw known.index-20.ensures.value known.prove-9);
+  }
+
+pub ml_dsa_generic-sign_internal-prove-11 {𝓁} : ml_dsa_generic-sign_internal-prove-11-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-11 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-19.ensures.value in
+  let len : length known.borrow-13.new ≡ known.args.p.columns_in_a =
+    grind (known.borrow-13.length, lend.0, lengths, known.ranges-returned-mask.mask-length, vp) in
+  let r : polys_bounded 4735466 (take known.args.p.columns_in_a known.borrow-index-13.new) =
+    rw (lend.1, known.end-value-13) (pb-lent _ _ _ _ len known.add_vectors.ensures.value) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-12 {𝓁} : ml_dsa_generic-sign_internal-prove-12-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-12 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-21.ensures.value in
+  let len : length known.borrow-14.new ≡ known.args.p.rows_in_a =
+    grind (known.borrow-14.length, lend.0, lengths, known.ranges-returned-w0.w0-length, vp) in
+  let r : polys_bounded 4473066 (take known.args.p.rows_in_a known.borrow-index-14.new) =
+    rw (lend.1, known.end-value-14) (pb-lent _ _ _ _ len known.subtract_vectors.ensures.value) in
+  r
+
+pub ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds {𝓁} : ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds-goal {𝓁}
+ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-else-vector_infinity_norm_exceeds-2.ensures.value in
+  let len : length known.borrow-15.new ≡ known.args.p.rows_in_a =
+    grind (known.borrow-15.length, lend.0, lengths, known.ranges-returned-t0_as_ntt.t0_as_ntt-length, vp) in
+  let r : polys_bounded 4211178 (take known.args.p.rows_in_a known.borrow-index-else-vector_infinity_norm_exceeds.new) =
+    rw (lend.1, known.end-value-15) (pb-lent _ _ _ _ len known.vector_times_ring_element-else-vector_infinity_norm_exceeds.ensures.value) in
+  r
+
+-- Each attempt adds the columns to the mask's domain separator. An attempt either keeps the
+-- response and hint as they were, or finds them and ends the loop.
+pub ml_dsa_generic-sign_internal-loop-attempt-preserved {𝓁} : ml_dsa_generic-sign_internal-loop-attempt-preserved-goal {𝓁}
+ml_dsa_generic-sign_internal-loop-attempt-preserved known =
+  let inv = known.loop-attempt.invariant in
+  let vp = known.requires.unnamed-1 in
+  let cols = known.args.p.columns_in_a in
+  let rows = known.args.p.rows_in_a in
+  let ds = known.sample_mask_vector.ensures.value.0 in
+  let base_ds : known.borrow-sample_mask_vector.new ≤ 7 * known.attempt.result = omega (ds, inv.0, known.attempt.is, vp) in
+  let base_attempt : known.attempt.result ≤ 814 = omega (known.attempt.is, known.loop-attempt-test.is) in
+  elim known.if-vector_infinity_norm_exceeds.branch [
+    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+  | inr way ↦
+      elim way.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
+        inl way2 ↦ rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
+            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+      | inr way2 ↦
+          elim way2.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
+            inl way3 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
+                way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
+                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+          | inr way3 ↦
+              elim way3.if-ones_in_hint-max_ones_in_hint.branch [
+                inl way4 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
+                    way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
+                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+              | inr way4 ↦
+                  let sr_eq = way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is in
+                  let h_eq = way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is in
+                  -- The response passed the norm check: |z| < γ1 - β.
+                  let norm = known.vector_infinity_norm_exceeds.ensures.value way.if-vector_infinity_norm_exceeds.is in
+                  let in_range = pr-mono _ _ (neg_ℤ (pos 524287)) (pos 524288) _ norm
+                    (grind (signed, with_powers, vp.5, vp.8)) (grind (signed, with_powers, vp.5, vp.8)) in
+                  let sr_ok : polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (between known.borrow-index-13.new 0 cols) =
+                    rw (← known.index-23.ensures.value) in_range in
+                  -- The hint's rows are make_hint's, with at most ω ones.
+                  let hl = way3.index-else-vector_infinity_norm_exceeds-8.ensures.value in
+                  let hlen : length way3.borrow-17.new ≡ rows = grind (way3.borrow-17.length, hl.0, lengths, vp) in
+                  let hc_take : take rows way3.borrow-index-else-vector_infinity_norm_exceeds-3.new ≡ way3.borrow-17.new =
+                    ap (λ w. take rows w) (hl.1 ∙ ap (λ x. x ++ drop rows (replicate 8 (replicate 256 (pos 0)))) way3.end-value-17)
+                    ∙ take-lend _ _ rows hlen in
+                  let whole : take rows way3.borrow-17.new ≡ way3.borrow-17.new = take_of_length-le way3.borrow-17.new (omega (hlen)) in
+                  let mh = way3.make_hint-ones_in_hint.ensures.value in
+                  let few : sums way3.borrow-17.new ≤ℤ pos known.args.p.max_ones_in_hint =
+                    grind (signed, mh.1, way4.if-ones_in_hint-max_ones_in_hint.is) in
+                  rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is)
+                    ( omega (ds, inv.0, known.loop-attempt-test.is, vp)
+                    , omega
+                    , λ sr e. let same = (some_inj).0 (sym sr_eq ∙ e) in rw (← same) sr_ok
+                    , λ h e. let same = (some_inj).0 (sym h_eq ∙ e) in
+                        rw (← same, hc_take, whole) (mh.0, few)
+                    )
+              ]
+          ]
+      ]
+  ]
+
+-- ---- verify_internal
+
+pub ml_dsa_generic-verify_internal-prove {𝓁} : ml_dsa_generic-verify_internal-prove-goal {𝓁}
+ml_dsa_generic-verify_internal-prove known =
+  let r : polys_ranged (pos 0) (pos 1023) (take known.args.p.rows_in_a known.borrow-index.new) =
+    rw (known.index.ensures.value.1, known.end-value)
+      (pr-take _ _ _ _ (pr-lend _ _ _ _ _ (pr-zeros _ _ 8 _ (grind) (grind) known.zero.ensures.value) known.deserialize.ensures.value)) in
+  r
+
+pub ml_dsa_generic-verify_internal-deserialize-2-requires {𝓁} : ml_dsa_generic-verify_internal-deserialize-2-requires-goal {𝓁}
+ml_dsa_generic-verify_internal-deserialize-2-requires known =
+  let vp = known.requires.unnamed-1 in
+  record {
+    unnamed-1 = (vp.5, vp.6, omega (vp), omega (vp));
+    unnamed-2 = (known.requires.unnamed-2.1, vp.17);
+    unnamed-3 = ( grind (known.index-2.ensures.value.0, lengths, vp)
+      , grind (known.index-3.ensures.value.0, lengths, vp)
+      , grind (known.index-4.ensures.value.0, lengths, vp));
+    unnamed-4 = rw known.index-4.ensures.value.0 (rr-take _ _ (rr-zeros 8 256));
+  }
+
+pub ml_dsa_generic-verify_internal-prove-2 {𝓁} : ml_dsa_generic-verify_internal-prove-2-goal {𝓁}
+ml_dsa_generic-verify_internal-prove-2 known =
+  let r : polys_bounded 524288 known.borrow-index-3.new =
+    rw (known.index-3.ensures.value.1, known.end-value-3)
+      (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero-2.ensures.value)
+        (pb-of-ranged _ _ 524288 _ (grind) (grind) known.deserialize-2.ensures.value.0)) in
+  r
+
+pub ml_dsa_generic-verify_internal-prove-3 {𝓁} : ml_dsa_generic-verify_internal-prove-3-goal {𝓁}
+ml_dsa_generic-verify_internal-prove-3 known =
+  let r : rows_ranged (pos 0) (pos 1) (take known.args.p.rows_in_a known.borrow-index-4.new) =
+    rw (known.index-4.ensures.value.1, known.end-value-2)
+      (rr-take _ _ (rr-lend _ _ _ (rr-zeros 8 256) known.deserialize-2.ensures.value.1)) in
+  r
+
+pub ml_dsa_generic-verify_internal-vector_infinity_norm_exceeds-requires {𝓁} : ml_dsa_generic-verify_internal-vector_infinity_norm_exceeds-requires-goal {𝓁}
+ml_dsa_generic-verify_internal-vector_infinity_norm_exceeds-requires known =
+  let vp = known.requires.unnamed-1 in
+  ( grind (signed, with_powers, vp.5, vp.8, beta-small known.args.p vp)
+  , rw known.index-5.ensures.value (pb-take _ _ _ (pb-mono _ 8380416 _ (omega) known.prove-2))
+  )
+
+pub ml_dsa_generic-verify_internal-matrix_flat-requires {𝓁} : ml_dsa_generic-verify_internal-matrix_flat-requires-goal {𝓁}
+ml_dsa_generic-verify_internal-matrix_flat-requires known =
+  let lend = known.index-6.ensures.value in
+  let vp = known.requires.unnamed-1 in
+  ( omega (vp)
+  , omega (vp)
+  , grind (lend.0, lengths)
+  , grind (known.split_at-seed_for_a.ensures.front, lengths)
+  , rw lend.0 (pb-take _ _ _ (pb-zeros _ 56 _ known.zero-3.ensures.value))
+  )
+
+pub ml_dsa_generic-verify_internal-loop-i-preserved {𝓁} : ml_dsa_generic-verify_internal-loop-i-preserved-goal {𝓁}
+ml_dsa_generic-verify_internal-loop-i-preserved known =
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    (polys_progress-set _ _ known.loop-i.deserialized_signer_response i _ known.loop-i.invariant known.ntt-2.ensures.value)
+
+pub ml_dsa_generic-verify_internal-compute_w_approx-requires {𝓁} : ml_dsa_generic-verify_internal-compute_w_approx-requires-goal {𝓁}
+ml_dsa_generic-verify_internal-compute_w_approx-requires known =
+  let vp = known.requires.unnamed-1 in
+  let lend6 = known.index-6.ensures.value in
+  let lend10 = known.index-10.ensures.value in
+  let matrix_all : polys_bounded 8380416 known.borrow-index-5.new =
+    rw (lend6.1, known.end-value-5) (pb-lend _ _ _ _ (pb-zeros _ 56 _ known.zero-3.ensures.value) known.matrix_flat.ensures.value) in
+  record {
+    unnamed-1 = ( omega (vp), omega (vp)
+      , grind (known.index-8.ensures.value, lengths, known.ranges-returned-matrix.matrix-length, known.row_x_column.is, rxc-le known.args.p vp));
+    unnamed-2 = ( grind (known.index-9.ensures.value, lengths, known.ranges-loop-i.deserialized_signer_response-length, vp)
+      , grind (lend10.0, lengths, known.ranges-returned-t1.t1-length, vp));
+    unnamed-3 = ( rw known.index-8.ensures.value (pb-take _ _ _ matrix_all)
+      , rw known.index-9.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega))));
+    unnamed-4 = ( known.ntt.ensures.value
+      , rw lend10.0 known.prove);
+  }
+
+pub ml_dsa_generic-verify_internal-prove-4 {𝓁} : ml_dsa_generic-verify_internal-prove-4-goal {𝓁}
+ml_dsa_generic-verify_internal-prove-4 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-10.ensures.value in
+  let len : length known.borrow-6.new ≡ known.args.p.rows_in_a =
+    grind (known.borrow-6.length, lend.0, lengths, known.ranges-returned-t1.t1-length, vp) in
+  let r : polys_bounded 4211178 (take known.args.p.rows_in_a known.borrow-index-6.new) =
+    rw (lend.1, known.end-value-6) (pb-lent _ _ _ _ len known.compute_w_approx.ensures.value) in
+  r
+
+pub ml_dsa_generic-verify_internal-prove-5 {𝓁} : ml_dsa_generic-verify_internal-prove-5-goal {𝓁}
+ml_dsa_generic-verify_internal-prove-5 known =
+  let vp = known.requires.unnamed-1 in
+  let lend = known.index-12.ensures.value in
+  let len : length known.borrow-7.new ≡ known.args.p.rows_in_a =
+    grind (known.borrow-7.length, lend.0, lengths, known.ranges-returned-t1.t1-length, vp) in
+  let r : polys_ranged (pos 0) (pos 15) (take known.args.p.rows_in_a known.borrow-index-7.new) =
+    rw (lend.1, known.end-value-7) (pr-lent _ _ _ _ _ len known.use_hint.ensures.value) in
+  r

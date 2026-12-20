@@ -1,0 +1,84 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/simd/portable/encoding/gamma1.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rattle: only γ1 = 2^19 is ported (ML-DSA-65 and ML-DSA-87); γ1 = 2^17 is ML-DSA-44's alone.
+//! A Rust `as u8` truncates, but a Rattle `as` must keep the value, so each cast of a value that
+//! may not fit a byte masks it first with `& 0xFF`, which the truncation makes redundant.
+
+use crate::simd::portable::vector_type::Coefficients;
+
+ghost { from RattleIntegers.Integer use neg_ℤ };
+
+#[inline(always)]
+fn serialize_when_gamma1_is_2_pow_19(simd_unit: &Coefficients, serialized: &mut [u8])
+    requires { (length serialized.old ≡ 20) × specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.now.values }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    const GAMMA1: i32 = 1 << 19;
+
+    // Rattle: libcrux's `cloop!` over `chunks_exact(2).enumerate()`, in its index form.
+    for i in 0..simd_unit.values.len() / 2 {
+        let coefficients = &simd_unit.values[i * 2..i * 2 + 2];
+
+        let coefficient0 = GAMMA1 - coefficients[0];
+        let coefficient1 = GAMMA1 - coefficients[1];
+
+        serialized[5 * i] = (coefficient0 & 0xFF) as u8;
+        serialized[5 * i + 1] = ((coefficient0 >> 8) & 0xFF) as u8;
+
+        serialized[5 * i + 2] = (coefficient0 >> 16) as u8;
+        serialized[5 * i + 2] |= ((coefficient1 << 4) & 0xFF) as u8;
+
+        serialized[5 * i + 3] = ((coefficient1 >> 4) & 0xFF) as u8;
+        serialized[5 * i + 4] = (coefficient1 >> 12) as u8;
+    }
+}
+
+// Rattle: libcrux matches on gamma1_exponent (17 or 19); only 19 is ported.
+#[inline(always)]
+pub(crate) fn serialize(simd_unit: &Coefficients, serialized: &mut [u8], gamma1_exponent: usize)
+    requires { (gamma1_exponent ≡ 19) × (length serialized.old ≡ 20) }
+    requires { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.now.values }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    serialize_when_gamma1_is_2_pow_19(simd_unit, serialized)
+}
+
+#[inline(always)]
+fn deserialize_when_gamma1_is_2_pow_19(serialized: &[u8], simd_unit: &mut Coefficients)
+    requires { length serialized.now ≡ 20 }
+    ensures { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) simd_unit.new.values }
+{
+    // Each set of 5 bytes deserializes to 2 elements, and since each PortableSIMDUnit
+    // can hold 8, we process 5 * (8 / 2) = 20 bytes in this function.
+    // Rattle: libcrux's `debug_assert!(serialized.len() == 20)` is a `requires`.
+
+    const GAMMA1: i32 = 1 << 19;
+    const GAMMA1_TIMES_2_BITMASK: i32 = (GAMMA1 << 1) - 1;
+
+    // Rattle: libcrux's `cloop!` over `chunks_exact(5).enumerate()`, in its index form.
+    for i in 0..serialized.len() / 5 {
+        let bytes = &serialized[i * 5..i * 5 + 5];
+        let mut coefficient0 = bytes[0] as i32;
+        coefficient0 |= (bytes[1] as i32) << 8;
+        coefficient0 |= (bytes[2] as i32) << 16;
+        coefficient0 &= GAMMA1_TIMES_2_BITMASK;
+
+        let mut coefficient1 = (bytes[2] as i32) >> 4;
+        coefficient1 |= (bytes[3] as i32) << 4;
+        coefficient1 |= (bytes[4] as i32) << 12;
+
+        simd_unit.values[2 * i] = GAMMA1 - coefficient0;
+        simd_unit.values[2 * i + 1] = GAMMA1 - coefficient1;
+    }
+}
+
+// Rattle: libcrux matches on gamma1_exponent (17 or 19); only 19 is ported.
+#[inline(always)]
+pub(crate) fn deserialize(serialized: &[u8], out: &mut Coefficients, gamma1_exponent: usize)
+    requires { (gamma1_exponent ≡ 19) × (length serialized.now ≡ 20) }
+    ensures { specs.ranged (neg_ℤ (pos 524287)) (pos 524288) out.new.values }
+{
+    deserialize_when_gamma1_is_2_pow_19(serialized, out)
+}

@@ -1,0 +1,114 @@
+-- Lemmas on the fixed-size arrays of ml_dsa_generic: each holds the largest parameter set's
+-- vectors, and a parameter set's vector is lent out as `&mut array[0..n]` or read as `&array[0..n]`.
+-- A lend of [0, e) leaves the array as `part ++ drop e old` (LendsBetween, with start 0), and a
+-- read of [0, e) is `take e array` (between, with start 0).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], drop, inl, inr, length, pos, take, ℕ, ℤ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≤ℤ◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take, at_front, at_back
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from RattleIntegers.Integer use neg_ℤ
+from native.List use get_elem?, lengths, replicate, take_left
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.mldsa.crate.proofs.Lemmas use at-replicated, at-drop, units_bounded-mono, units_bounded-of-ranged, ranged-zeros
+from Rattle.mldsa.specs use polys_bounded, polys_ranged, units_bounded, units_ranged, rows_ranged, ranged, eta_value, eta_chunk
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement, constants-Eta as Eta
+
+-- P holds of every entry.
+abbrev pub each : {A : Type 0} → (A → Type 0) → List A → Type 0
+each {A = A} P xs = (k : ℕ) (x : A) → get_elem? xs k ≡ Some x → P x
+
+pub each-replicate : {A : Type 0} (P : A → Type 0) (n : ℕ) (z : A) → P z → each P (replicate n z)
+each-replicate {A = A} P n z pz k x at_x = rw (at-replicated n k z x at_x) pz
+
+pub each-take : {A : Type 0} (P : A → Type 0) (xs : List A) (n : ℕ) → each P xs → each P (take n xs)
+each-take {A = A} P xs n all k x at_x =
+  let below : k < n = omega (at_bound (take n xs) k at_x, lengths) in
+  all k x (sym (at_take xs n k below) ∙ at_x)
+
+pub each-drop : {A : Type 0} (P : A → Type 0) (xs : List A) (n : ℕ) → each P xs → each P (drop n xs)
+each-drop {A = A} P xs n all k x at_x = all (n + k) x (sym (at-drop xs n k) ∙ at_x)
+
+pub each-append : {A : Type 0} (P : A → Type 0) (xs ys : List A) → each P xs → each P ys → each P (xs ++ ys)
+each-append {A = A} P xs ys px py k x at_x =
+  let split : (k < length xs) ⊎ (length xs ≤ k) = omega in
+  elim split [
+    inl front ↦ px k x (sym (at_front xs ys k front) ∙ at_x)
+  | inr back ↦ py (k - length xs) x (sym (at_back xs ys k (k - length xs) (omega back)) ∙ at_x)
+  ]
+
+-- After a lend of [0, e): the part, then the rest of the old array.
+pub each-lend : {A : Type 0} (P : A → Type 0) (old part : List A) (e : ℕ) → each P old → each P part
+  → each P (part ++ drop e old)
+each-lend {A = A} P old part e po pp = each-append P part (drop e old) pp (each-drop P old e po)
+
+-- Reading [0, e) back after a lend of [0, e) gives the part.
+pub take-lend : {A : Type 0} (old part : List A) (e : ℕ) → length part ≡ e → take e (part ++ drop e old) ≡ part
+take-lend {A = A} old part e len = rw (← len) (take_left part (drop (length part) old))
+
+-- ---- The same for vectors of polynomials, and for hint rows
+
+pub pb-zeros : (b n : ℕ) (z : PolynomialRingElement) → units_bounded 0 z.simd_units → polys_bounded b (replicate n z)
+pb-zeros b n z bz = each-replicate (λ p. units_bounded b p.simd_units) n z (units_bounded-mono 0 b z.simd_units (omega) bz)
+
+pub pb-take : (b : ℕ) (ps : List PolynomialRingElement) (n : ℕ) → polys_bounded b ps → polys_bounded b (take n ps)
+pb-take b ps n = each-take (λ p. units_bounded b p.simd_units) ps n
+
+pub pb-lend : (b : ℕ) (old part : List PolynomialRingElement) (e : ℕ) → polys_bounded b old → polys_bounded b part
+  → polys_bounded b (part ++ drop e old)
+pb-lend b old part e = each-lend (λ p. units_bounded b p.simd_units) old part e
+
+pub pb-mono : (a b : ℕ) (ps : List PolynomialRingElement) → a ≤ b → polys_bounded a ps → polys_bounded b ps
+pb-mono a b ps le all k p at_p = units_bounded-mono a b p.simd_units le (all k p at_p)
+
+pub pr-zeros : (lo hi : ℤ) (n : ℕ) (z : PolynomialRingElement) → lo ≤ℤ pos 0 → pos 0 ≤ℤ hi
+  → units_bounded 0 z.simd_units → polys_ranged lo hi (replicate n z)
+pr-zeros lo hi n z l h bz = each-replicate (λ p. units_ranged lo hi p.simd_units) n z
+  (λ j u at_u k v at_v. let w = bz j u at_u k v at_v in grind (signed, w, l, h))
+
+pub pr-take : (lo hi : ℤ) (ps : List PolynomialRingElement) (n : ℕ) → polys_ranged lo hi ps → polys_ranged lo hi (take n ps)
+pr-take lo hi ps n = each-take (λ p. units_ranged lo hi p.simd_units) ps n
+
+pub pr-lend : (lo hi : ℤ) (old part : List PolynomialRingElement) (e : ℕ) → polys_ranged lo hi old → polys_ranged lo hi part
+  → polys_ranged lo hi (part ++ drop e old)
+pr-lend lo hi old part e = each-lend (λ p. units_ranged lo hi p.simd_units) old part e
+
+pub rr-zeros : (n m : ℕ) → rows_ranged (pos 0) (pos 1) (replicate n (replicate m (pos 0)))
+rr-zeros n m = each-replicate (λ r. ranged (pos 0) (pos 1) r) n (replicate m (pos 0)) (ranged-zeros (pos 0) (pos 1) m (grind) (grind))
+
+pub rr-take : (rows : List (List ℤ)) (n : ℕ) → rows_ranged (pos 0) (pos 1) rows → rows_ranged (pos 0) (pos 1) (take n rows)
+rr-take rows n = each-take (λ r. ranged (pos 0) (pos 1) r) rows n
+
+-- ---- η
+
+pub eta-le4 : (e : Eta) → eta_value e ≤ 4
+eta-le4 Eta.Two = omega
+eta-le4 Eta.Four = omega
+
+pub chunk-pos : (e : Eta) → 3 ≤ eta_chunk e
+chunk-pos Eta.Two = omega
+chunk-pos Eta.Four = omega
+
+-- ---- Reading back a lent part, and changing a bound
+
+pub pb-lent : (b : ℕ) (old part : List PolynomialRingElement) (e : ℕ) → length part ≡ e → polys_bounded b part
+  → polys_bounded b (take e (part ++ drop e old))
+pb-lent b old part e len bp = rw (take-lend old part e len) bp
+
+pub pr-lent : (lo hi : ℤ) (old part : List PolynomialRingElement) (e : ℕ) → length part ≡ e → polys_ranged lo hi part
+  → polys_ranged lo hi (take e (part ++ drop e old))
+pr-lent lo hi old part e len rp = rw (take-lend old part e len) rp
+
+pub pb-of-ranged : (lo hi : ℤ) (b : ℕ) (ps : List PolynomialRingElement) → neg_ℤ (pos b) ≤ℤ lo → hi ≤ℤ pos b
+  → polys_ranged lo hi ps → polys_bounded b ps
+pb-of-ranged lo hi b ps l h r k p at_p = units_bounded-of-ranged lo hi b p.simd_units l h (r k p at_p)
+
+pub pr-mono : (lo hi lo' hi' : ℤ) (ps : List PolynomialRingElement) → polys_ranged lo hi ps → lo' ≤ℤ lo → hi ≤ℤ hi'
+  → polys_ranged lo' hi' ps
+pr-mono lo hi lo' hi' ps r l h k p at_p j u at_u i v at_v =
+  let w = r k p at_p j u at_u i v at_v in grind (signed, w, l, h)
+
+pub rr-lend : (old part : List (List ℤ)) (e : ℕ) → rows_ranged (pos 0) (pos 1) old → rows_ranged (pos 0) (pos 1) part
+  → rows_ranged (pos 0) (pos 1) (part ++ drop e old)
+rr-lend old part e = each-lend (λ r. ranged (pos 0) (pos 1) r) old part e

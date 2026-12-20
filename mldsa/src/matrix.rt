@@ -1,0 +1,164 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/matrix.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! libcrux states no bounds here (its hax proofs of this module are lax); these contracts give
+//! the ones that the code needs. Every product is of a coefficient below q with an NTT output
+//! (|x| ≤ NTT_BASE_BOUND + 8 * FIELD_MAX), or of two NTT outputs, so it is within
+//! FIELD_MAX * 2^31 and Montgomery multiplication gives |x| ≤ FIELD_MAX; a sum of up to 7 such
+//! products, less one more, is within 8 * FIELD_MAX, which Barrett reduction takes.
+//!
+//! Rattle: libcrux's parameter `result` is `output`, since `result` is the return value in a
+//! clause.
+
+use crate::{
+    arithmetic::shift_left_then_reduce,
+    ntt::{invert_ntt_montgomery, ntt, ntt_multiply_montgomery},
+    polynomial::PolynomialRingElement,
+};
+
+// Not inlining this makes key generation 3x slower for avx2. Only `inline` this
+// function costs 30% performance too.
+/// Compute InvertNTT(Â ◦ ŝ₁) + s₂
+#[inline(always)]
+pub(crate) fn compute_as1_plus_s2(
+    rows_in_a: usize,
+    columns_in_a: usize,
+    a_as_ntt: &mut [PolynomialRingElement],
+    s1_ntt: &[PolynomialRingElement],
+    s1_s2: &[PolynomialRingElement],
+    output: &mut [PolynomialRingElement],
+)
+    requires { (rows_in_a ≤ 8) × (columns_in_a ≤ 7) × (rows_in_a * columns_in_a ≤ length a_as_ntt.old) }
+    requires { (columns_in_a ≤ length s1_ntt.now) × (length output.old ≡ rows_in_a) × (columns_in_a + rows_in_a ≤ length s1_s2.now) }
+    requires { specs.polys_bounded 8380416 a_as_ntt.old × specs.polys_bounded (specs.ntt_bound 8) s1_ntt.now }
+    requires { specs.polys_bounded 4 s1_s2.now × specs.polys_bounded 0 output.old }
+    ensures { specs.polys_bounded 4211182 output.new }
+{
+    for i in 0..rows_in_a {
+        for j in 0..columns_in_a {
+            ntt_multiply_montgomery(&mut a_as_ntt[i * columns_in_a + j], &s1_ntt[j]);
+            // Rattle: libcrux passes `&mut a_as_ntt[…]` where `add` takes a `&`.
+            PolynomialRingElement::add(&mut output[i], &a_as_ntt[i * columns_in_a + j]);
+        }
+    }
+
+    for i in 0..output.len() {
+        // We do a Barrett reduction here, since the absolute value of
+        // `columns_in_a` additions might be as large as `columns_in_a
+        // * FIELD_MODULUS`, and `invert_ntt_montgomery` expects
+        // coefficients of size at most `FIELD_MODULUS`.
+        output[i].barrett_reduce();
+        invert_ntt_montgomery(&mut output[i]);
+        PolynomialRingElement::add(&mut output[i], &s1_s2[columns_in_a + i]);
+    }
+}
+
+/// Compute InvertNTT(Â ◦ ŷ)
+#[inline(always)]
+pub(crate) fn compute_matrix_x_mask(
+    rows_in_a: usize,
+    columns_in_a: usize,
+    matrix: &[PolynomialRingElement],
+    mask: &[PolynomialRingElement],
+    output: &mut [PolynomialRingElement],
+)
+    requires { (rows_in_a ≤ 8) × (columns_in_a ≤ 7) × (rows_in_a * columns_in_a ≤ length matrix.now) }
+    requires { (columns_in_a ≤ length mask.now) × (length output.old ≡ rows_in_a) }
+    requires { specs.polys_bounded 8380416 matrix.now × specs.polys_bounded (specs.ntt_bound 8) mask.now × specs.polys_bounded 0 output.old }
+    ensures { specs.polys_bounded 4211178 output.new }
+{
+    for i in 0..rows_in_a {
+        for j in 0..columns_in_a {
+            // We could make `matrix` mutable here and avoid copying.
+            // But that would require sampling the matrix multiple times.
+            // That's not worth it.
+            let mut product = mask[j];
+            ntt_multiply_montgomery(&mut product, &matrix[i * columns_in_a + j]);
+            PolynomialRingElement::add(&mut output[i], &product);
+        }
+        // We do a Barrett reduction here, since the absolute value of
+        // `columns_in_a` additions might be as large as `columns_in_a
+        // * FIELD_MODULUS`, and `invert_ntt_montgomery` expects
+        // coefficients of size at most `FIELD_MODULUS`.
+        output[i].barrett_reduce();
+        invert_ntt_montgomery(&mut output[i]);
+    }
+}
+
+#[inline(always)]
+pub(crate) fn vector_times_ring_element(vector: &mut [PolynomialRingElement], ring_element: &PolynomialRingElement)
+    requires { specs.polys_bounded (specs.ntt_bound 8) vector.old × specs.units_bounded (specs.ntt_bound 8) ring_element.now.simd_units }
+    ensures { specs.polys_bounded 4211178 vector.new }
+{
+    for i in 0..vector.len() {
+        ntt_multiply_montgomery(&mut vector[i], ring_element);
+        invert_ntt_montgomery(&mut vector[i]);
+    }
+}
+
+// Rattle: the bounds a and b of the two vectors are ghost parameters, which each caller gives.
+#[inline(always)]
+pub(crate) fn add_vectors(dimension: usize, lhs: &mut [PolynomialRingElement], rhs: &[PolynomialRingElement])
+    ghost a: { ℕ }
+    ghost b: { ℕ }
+    requires { (dimension ≤ length lhs.old) × (dimension ≤ length rhs.now) × (a + b ≤ 2147483647) }
+    requires { specs.polys_bounded a lhs.old × specs.polys_bounded b rhs.now }
+    ensures { specs.polys_bounded (a + b) lhs.new }
+{
+    for i in 0..dimension {
+        PolynomialRingElement::add(&mut lhs[i], &rhs[i]);
+    }
+}
+
+// Rattle: as in add_vectors, the bounds a and b are ghost parameters.
+#[inline(always)]
+pub(crate) fn subtract_vectors(dimension: usize, lhs: &mut [PolynomialRingElement], rhs: &[PolynomialRingElement])
+    ghost a: { ℕ }
+    ghost b: { ℕ }
+    requires { (dimension ≤ length lhs.old) × (dimension ≤ length rhs.now) × (a + b ≤ 2147483647) }
+    requires { specs.polys_bounded a lhs.old × specs.polys_bounded b rhs.now }
+    ensures { specs.polys_bounded (a + b) lhs.new }
+{
+    for i in 0..dimension {
+        PolynomialRingElement::subtract(&mut lhs[i], &rhs[i]);
+    }
+}
+
+/// Compute InvertNTT(Â ◦ ẑ - ĉ ◦ NTT(t₁2ᵈ))
+#[inline(always)]
+pub(crate) fn compute_w_approx(
+    rows_in_a: usize,
+    columns_in_a: usize,
+    matrix: &[PolynomialRingElement],
+    signer_response: &[PolynomialRingElement],
+    verifier_challenge_as_ntt: &PolynomialRingElement,
+    t1: &mut [PolynomialRingElement],
+)
+    requires { (rows_in_a ≤ 8) × (columns_in_a ≤ 7) × (rows_in_a * columns_in_a ≤ length matrix.now) }
+    requires { (columns_in_a ≤ length signer_response.now) × (length t1.old ≡ rows_in_a) }
+    requires { specs.polys_bounded 8380416 matrix.now × specs.polys_bounded (specs.ntt_bound 8) signer_response.now }
+    requires { specs.units_bounded (specs.ntt_bound 8) verifier_challenge_as_ntt.now.simd_units × specs.polys_ranged (pos 0) (pos 1023) t1.old }
+    ensures { specs.polys_bounded 4211178 t1.new }
+{
+    for i in 0..rows_in_a {
+        let mut inner_result = PolynomialRingElement::zero();
+        for j in 0..columns_in_a {
+            let mut product = matrix[i * columns_in_a + j];
+            ntt_multiply_montgomery(&mut product, &signer_response[j]);
+            PolynomialRingElement::add(&mut inner_result, &product);
+        }
+
+        shift_left_then_reduce(&mut t1[i]);
+        ntt(&mut t1[i]);
+        ntt_multiply_montgomery(&mut t1[i], verifier_challenge_as_ntt);
+        PolynomialRingElement::subtract(&mut inner_result, &t1[i]);
+        t1[i] = inner_result;
+        // We do a Barrett reduction here, since the absolute value of
+        // `columns_in_a` additions might be as large as `columns_in_a
+        // * FIELD_MODULUS`, and `invert_ntt_montgomery` expects
+        // coefficients of size at most `FIELD_MODULUS`.
+        t1[i].barrett_reduce();
+        invert_ntt_montgomery(&mut t1[i]);
+    }
+}

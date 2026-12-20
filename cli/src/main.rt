@@ -1,0 +1,458 @@
+//! A test driver for `mldsa`, as a proved program: its verdict covers this file and every
+//! function of `mldsa`, `sha3` and `keccak` that it calls, down to the executable. It promises
+//! nothing about its output, since `mldsa` has no functional contract yet: the tests check that.
+//!
+//! Each line of input is one request, and gets one line of output. Fields are separated by
+//! single spaces, and an empty field (two spaces in a row, or a space at the end of the line)
+//! is an empty byte string.
+//! - `keygen SET SEEDHEX`: SEEDHEX is the 32-byte seed ξ. Prints `PKHEX SKHEX`.
+//! - `sign SET SKHEX MSGHEX CTXHEX RNDHEX`: signs MSG with the context CTX (pure ML-DSA,
+//!   FIPS 204 Algorithm 2) and the 32-byte randomness RND (all zeros for the deterministic
+//!   variant). Prints `SIGHEX`, or `invalid` if the signing key has the wrong length or the
+//!   context is longer than 255 bytes (or, with probability at most 2^-256, if all 814
+//!   attempts are rejected).
+//! - `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX`: the same, with the signing key that the
+//!   32-byte seed expands to. Prints `SIGHEX` or `invalid`.
+//! - `verify SET PKHEX MSGHEX CTXHEX SIGHEX`: prints `valid` or `invalid` (also for a key or
+//!   signature of the wrong length, or a context longer than 255 bytes).
+//! - `accumulate SET N`: runs CCTV's accumulated test (testdata/cctv/PROVENANCE.md) over N
+//!   tests, N below 10^9, and prints the SHAKE-128 hash in hex, or `mismatch` if a signature
+//!   fails to verify or signing fails.
+//!
+//! SET is `65` or `87`. Hex is read in either case and printed in lower case. Empty lines are
+//! skipped. At a malformed line (an unknown request or set, a wrong number of fields, bad hex,
+//! or a seed or randomness of the wrong length) it stops, with exit status 2. An input or output
+//! error, including input that is not UTF-8, gives status 1.
+
+#![targets("x86_64-linux")]
+
+/// Reading and writing the protocol's text. None of it makes a system call.
+mod text {
+    /// The value of a hex digit.
+    pub fn hex_value(c: u8) -> Option<u8>
+        ensures { elim result [ Some v ↦ v < 16 | None ↦ ⊤ ] }
+    {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else if c >= b'A' && c <= b'F' {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    }
+
+    /// Bytes from hex digits, two to a byte.
+    pub fn unhex(text: &[u8]) -> Option<Vec<u8>> {
+        if text.len() % 2 != 0 {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut i: usize = 0;
+        while i < text.len() {
+            let high = match hex_value(text[i]) {
+                Some(v) => v,
+                None => return None,
+            };
+            let low = match hex_value(text[i + 1]) {
+                Some(v) => v,
+                None => return None,
+            };
+            out.push(high * 16 + low);
+            i += 2;
+        }
+        Some(out)
+    }
+
+    fn digit(n: u8) -> u8
+        requires { n < 16 }
+    {
+        if n < 10 {
+            b'0' + n
+        } else {
+            b'a' + (n - 10)
+        }
+    }
+
+    /// Appends the bytes in hex.
+    pub fn push_hex(out: &mut Vec<u8>, bytes: &[u8]) {
+        for &b in bytes {
+            out.push(digit(b / 16));
+            out.push(digit(b % 16));
+        }
+    }
+
+    /// The bytes in hex, and a newline.
+    pub fn hex_line(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_hex(&mut out, bytes);
+        out.push(b'\n');
+        out
+    }
+
+    /// The two byte strings in hex, a space between them, and a newline.
+    pub fn hex_pair(first: &[u8], second: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_hex(&mut out, first);
+        out.push(b' ');
+        push_hex(&mut out, second);
+        out.push(b'\n');
+        out
+    }
+
+    /// The text, and a newline.
+    pub fn line(text: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(text);
+        out.push(b'\n');
+        out
+    }
+
+    /// The pieces of `text` between each `sep`: one more than there are separators.
+    pub fn split(text: &[u8], sep: u8) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
+        let mut part = Vec::new();
+        for &c in text {
+            if c == sep {
+                parts.push(part);
+                part = Vec::new();
+            } else {
+                part.push(c);
+            }
+        }
+        parts.push(part);
+        parts
+    }
+
+    /// A decimal number below 10^9.
+    pub fn number(text: &[u8]) -> Option<usize> {
+        if text.is_empty() {
+            return None;
+        }
+        let mut n: usize = 0;
+        for &c in text {
+            if c < b'0' || c > b'9' || n >= 100_000_000 {
+                return None;
+            }
+            n = n * 10 + (c - b'0') as usize;
+        }
+        Some(n)
+    }
+
+    pub fn same(a: &[u8], b: &[u8]) -> bool {
+        a == b
+    }
+}
+
+/// The requests, on `mldsa`'s public functions.
+mod dsa {
+    use super::text;
+    use mldsa::{ml_dsa_65, ml_dsa_87};
+    use sha3::KeccakState;
+
+    /// The answer when a key, signature or context is not accepted.
+    fn invalid() -> Vec<u8> {
+        text::line(b"invalid")
+    }
+
+    /// 32 bytes, or None.
+    fn bytes32(bytes: &[u8]) -> Option<[u8; 32]> {
+        if bytes.len() != 32 {
+            return None;
+        }
+        let mut out = [0u8; 32];
+        out.copy_from_slice(bytes);
+        Some(out)
+    }
+
+    /// `PKHEX SKHEX` for the 32-byte seed, or None if the seed has another length.
+    pub fn keygen(is_87: bool, seed: &[u8]) -> Option<Vec<u8>> {
+        let xi = match bytes32(seed) {
+            Some(xi) => xi,
+            None => return None,
+        };
+        if is_87 {
+            let mut sk = [0u8; ml_dsa_87::SIGNING_KEY_SIZE];
+            let mut pk = [0u8; ml_dsa_87::VERIFICATION_KEY_SIZE];
+            ml_dsa_87::generate_key_pair(xi, &mut sk, &mut pk);
+            Some(text::hex_pair(&pk, &sk))
+        } else {
+            let mut sk = [0u8; ml_dsa_65::SIGNING_KEY_SIZE];
+            let mut pk = [0u8; ml_dsa_65::VERIFICATION_KEY_SIZE];
+            ml_dsa_65::generate_key_pair(xi, &mut sk, &mut pk);
+            Some(text::hex_pair(&pk, &sk))
+        }
+    }
+
+    /// `SIGHEX` or `invalid`; None if `rnd` is not 32 bytes.
+    pub fn sign(is_87: bool, sk: &[u8], msg: &[u8], ctx: &[u8], rnd: &[u8]) -> Option<Vec<u8>> {
+        let rnd = match bytes32(rnd) {
+            Some(rnd) => rnd,
+            None => return None,
+        };
+        if is_87 {
+            if sk.len() != ml_dsa_87::SIGNING_KEY_SIZE {
+                return Some(invalid());
+            }
+            let mut key = [0u8; ml_dsa_87::SIGNING_KEY_SIZE];
+            key.copy_from_slice(sk);
+            let mut sig = [0u8; ml_dsa_87::SIGNATURE_SIZE];
+            match ml_dsa_87::sign(&key, msg, ctx, rnd, &mut sig) {
+                Ok(()) => Some(text::hex_line(&sig)),
+                Err(_) => Some(invalid()),
+            }
+        } else {
+            if sk.len() != ml_dsa_65::SIGNING_KEY_SIZE {
+                return Some(invalid());
+            }
+            let mut key = [0u8; ml_dsa_65::SIGNING_KEY_SIZE];
+            key.copy_from_slice(sk);
+            let mut sig = [0u8; ml_dsa_65::SIGNATURE_SIZE];
+            match ml_dsa_65::sign(&key, msg, ctx, rnd, &mut sig) {
+                Ok(()) => Some(text::hex_line(&sig)),
+                Err(_) => Some(invalid()),
+            }
+        }
+    }
+
+    /// `SIGHEX` or `invalid`, with the key that the seed expands to; None if the seed or `rnd`
+    /// is not 32 bytes.
+    pub fn sign_seed(is_87: bool, seed: &[u8], msg: &[u8], ctx: &[u8], rnd: &[u8]) -> Option<Vec<u8>> {
+        let xi = match bytes32(seed) {
+            Some(xi) => xi,
+            None => return None,
+        };
+        let rnd = match bytes32(rnd) {
+            Some(rnd) => rnd,
+            None => return None,
+        };
+        if is_87 {
+            let mut sig = [0u8; ml_dsa_87::SIGNATURE_SIZE];
+            match ml_dsa_87::sign_from_seed(xi, msg, ctx, rnd, &mut sig) {
+                Ok(()) => Some(text::hex_line(&sig)),
+                Err(_) => Some(invalid()),
+            }
+        } else {
+            let mut sig = [0u8; ml_dsa_65::SIGNATURE_SIZE];
+            match ml_dsa_65::sign_from_seed(xi, msg, ctx, rnd, &mut sig) {
+                Ok(()) => Some(text::hex_line(&sig)),
+                Err(_) => Some(invalid()),
+            }
+        }
+    }
+
+    /// `valid` or `invalid`.
+    pub fn verify(is_87: bool, pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Vec<u8> {
+        let ok = if is_87 {
+            if pk.len() != ml_dsa_87::VERIFICATION_KEY_SIZE || sig.len() != ml_dsa_87::SIGNATURE_SIZE {
+                false
+            } else {
+                let mut key = [0u8; ml_dsa_87::VERIFICATION_KEY_SIZE];
+                key.copy_from_slice(pk);
+                let mut signature = [0u8; ml_dsa_87::SIGNATURE_SIZE];
+                signature.copy_from_slice(sig);
+                match ml_dsa_87::verify(&key, msg, ctx, &signature) {
+                    Ok(()) => true,
+                    Err(_) => false,
+                }
+            }
+        } else {
+            if pk.len() != ml_dsa_65::VERIFICATION_KEY_SIZE || sig.len() != ml_dsa_65::SIGNATURE_SIZE {
+                false
+            } else {
+                let mut key = [0u8; ml_dsa_65::VERIFICATION_KEY_SIZE];
+                key.copy_from_slice(pk);
+                let mut signature = [0u8; ml_dsa_65::SIGNATURE_SIZE];
+                signature.copy_from_slice(sig);
+                match ml_dsa_65::verify(&key, msg, ctx, &signature) {
+                    Ok(()) => true,
+                    Err(_) => false,
+                }
+            }
+        };
+        if ok {
+            text::line(b"valid")
+        } else {
+            invalid()
+        }
+    }
+
+    /// CCTV's accumulated test for ML-DSA-65 (testdata/cctv/PROVENANCE.md).
+    pub fn accumulate_65(count: usize) -> Vec<u8> {
+        let mut rng = KeccakState::shake128();
+        let mut sink = KeccakState::shake128();
+        let mut seed = [0u8; 32];
+        let mut sk = [0u8; ml_dsa_65::SIGNING_KEY_SIZE];
+        let mut pk = [0u8; ml_dsa_65::VERIFICATION_KEY_SIZE];
+        let mut sig = [0u8; ml_dsa_65::SIGNATURE_SIZE];
+        let mut done: usize = 0;
+        while done < count {
+            rng.extract(&mut seed, false);
+            ml_dsa_65::generate_key_pair(seed, &mut sk, &mut pk);
+            sink.append(&pk);
+            match ml_dsa_65::sign(&sk, b"", b"", [0u8; 32], &mut sig) {
+                Ok(()) => {}
+                Err(_) => return text::line(b"mismatch"),
+            }
+            sink.append(&sig);
+            match ml_dsa_65::verify(&pk, b"", b"", &sig) {
+                Ok(()) => {}
+                Err(_) => return text::line(b"mismatch"),
+            }
+            done += 1;
+        }
+        let mut digest = [0u8; 32];
+        sink.extract(&mut digest, false);
+        text::hex_line(&digest)
+    }
+
+    /// CCTV's accumulated test for ML-DSA-87 (testdata/cctv/PROVENANCE.md).
+    pub fn accumulate_87(count: usize) -> Vec<u8> {
+        let mut rng = KeccakState::shake128();
+        let mut sink = KeccakState::shake128();
+        let mut seed = [0u8; 32];
+        let mut sk = [0u8; ml_dsa_87::SIGNING_KEY_SIZE];
+        let mut pk = [0u8; ml_dsa_87::VERIFICATION_KEY_SIZE];
+        let mut sig = [0u8; ml_dsa_87::SIGNATURE_SIZE];
+        let mut done: usize = 0;
+        while done < count {
+            rng.extract(&mut seed, false);
+            ml_dsa_87::generate_key_pair(seed, &mut sk, &mut pk);
+            sink.append(&pk);
+            match ml_dsa_87::sign(&sk, b"", b"", [0u8; 32], &mut sig) {
+                Ok(()) => {}
+                Err(_) => return text::line(b"mismatch"),
+            }
+            sink.append(&sig);
+            match ml_dsa_87::verify(&pk, b"", b"", &sig) {
+                Ok(()) => {}
+                Err(_) => return text::line(b"mismatch"),
+            }
+            done += 1;
+        }
+        let mut digest = [0u8; 32];
+        sink.extract(&mut digest, false);
+        text::hex_line(&digest)
+    }
+}
+
+/// Whether the parameter set is ML-DSA-87 (Some(true)) or ML-DSA-65 (Some(false)).
+fn set_of(word: &[u8]) -> Option<bool> {
+    if text::same(word, b"65") {
+        Some(false)
+    } else if text::same(word, b"87") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// The line to print for one line of input, or None if it is malformed.
+fn answer(line: &[u8]) -> Option<Vec<u8>> {
+    let mut text = line;
+    if !text.is_empty() && text[text.len() - 1] == b'\n' {
+        text = text.split_at(text.len() - 1).0;
+    }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let fields = text::split(text, b' ');
+    if fields.len() < 3 {
+        return None;
+    }
+    let is_87 = match set_of(fields[1].as_slice()) {
+        Some(it) => it,
+        None => return None,
+    };
+    let request = fields[0].as_slice();
+    if text::same(request, b"accumulate") {
+        if fields.len() != 3 {
+            return None;
+        }
+        let count = match text::number(fields[2].as_slice()) {
+            Some(n) => n,
+            None => return None,
+        };
+        if is_87 {
+            return Some(dsa::accumulate_87(count));
+        }
+        return Some(dsa::accumulate_65(count));
+    }
+    if text::same(request, b"keygen") {
+        if fields.len() != 3 {
+            return None;
+        }
+        let seed = match text::unhex(fields[2].as_slice()) {
+            Some(bytes) => bytes,
+            None => return None,
+        };
+        return dsa::keygen(is_87, seed.as_slice());
+    }
+    if fields.len() != 6 {
+        return None;
+    }
+    let first = match text::unhex(fields[2].as_slice()) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let msg = match text::unhex(fields[3].as_slice()) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let ctx = match text::unhex(fields[4].as_slice()) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    let last = match text::unhex(fields[5].as_slice()) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    if text::same(request, b"sign") {
+        return dsa::sign(is_87, first.as_slice(), msg.as_slice(), ctx.as_slice(), last.as_slice());
+    }
+    if text::same(request, b"sign-seed") {
+        return dsa::sign_seed(is_87, first.as_slice(), msg.as_slice(), ctx.as_slice(), last.as_slice());
+    }
+    if text::same(request, b"verify") {
+        return Some(dsa::verify(is_87, first.as_slice(), msg.as_slice(), ctx.as_slice(), last.as_slice()));
+    }
+    None
+}
+
+/// Standard input and output.
+mod serving {
+    use std::io::{self, BufWriter, Write};
+
+    /// Answers each line until the input ends. Ok(false) if a line was malformed.
+    #[unconfined]
+    pub fn serve() -> io::Result<bool> {
+        let input = io::stdin();
+        let mut output = BufWriter::new(io::stdout());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                break;
+            }
+            match super::answer(line.as_bytes()) {
+                Some(text) => output.write_all(text.as_slice())?,
+                None => {
+                    output.flush()?;
+                    return Ok(false);
+                }
+            }
+        }
+        output.flush()?;
+        Ok(true)
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match serving::serve() {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ntt ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/simd/portable/ntt.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use
+    progress-set, bounded-add_post, bounded-sub_post, bounded-mono, ntt_bound-next, at-written, at-unwritten
+from Rattle.mldsa.specs use within, bounded, ntt_bound, layer_bound_factor
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths
+from Rattle.mldsa.crate.needs use
+    simd-portable-ntt-ntt_at_layer_0_round-returns-goal,
+    simd-portable-ntt-ntt_at_layer_1_round-returns-goal,
+    simd-portable-ntt-ntt_at_layer_2_round-returns-goal,
+    simd-portable-ntt-outer_3_plus_round-returns-clause-a-goal,
+    simd-portable-ntt-outer_3_plus_round-returns-clause-b-goal
+
+pub simd-portable-ntt-ntt_at_layer_0_round-returns {𝓁} : simd-portable-ntt-ntt_at_layer_0_round-returns-goal {𝓁}
+simd-portable-ntt-ntt_at_layer_0_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_ntt_at_layer_0.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_ntt_at_layer_0.ensures.value)
+
+pub simd-portable-ntt-ntt_at_layer_1_round-returns {𝓁} : simd-portable-ntt-ntt_at_layer_1_round-returns-goal {𝓁}
+simd-portable-ntt-ntt_at_layer_1_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_ntt_at_layer_1.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_ntt_at_layer_1.ensures.value)
+
+pub simd-portable-ntt-ntt_at_layer_2_round-returns {𝓁} : simd-portable-ntt-ntt_at_layer_2_round-returns-goal {𝓁}
+simd-portable-ntt-ntt_at_layer_2_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_ntt_at_layer_2.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_ntt_at_layer_2.ensures.value)
+
+pub simd-portable-ntt-outer_3_plus_round-returns-clause-a {𝓁} : simd-portable-ntt-outer_3_plus_round-returns-clause-a-goal {𝓁}
+simd-portable-ntt-outer_3_plus_round-returns-clause-a known u at_u =
+  let k = layer_bound_factor known.args.step_by in
+  let i = known.args.index in
+  let s = known.args.step_by in
+  let ne : i ≢ i + s = omega (known.requires.unnamed-1) in
+  let at4 : get_elem? known.args.re.old i ≡ Some known.element-re-4.value =
+    at-unwritten _ (i + s) i known.element-re-2.value ne (at-unwritten _ (i + s) i known.borrow-subtract.new ne known.element-re-4.is) in
+  let bx : bounded (ntt_bound k) known.element-re-4.value.values = known.requires.a known.element-re-4.value at4 in
+  let sum = bounded-add_post (ntt_bound k) 8380416 known.element-re-4.value.values known.borrow-montgomery_multiply_by_constant.new.values
+    known.borrow-add.new.values bx known.montgomery_multiply_by_constant.ensures.value known.add.ensures.value in
+  let inner = set (set known.args.re.old (i + s) known.element-re-2.value) (i + s) known.borrow-subtract.new in
+  let u_is : u ≡ known.borrow-add.new = at-written inner i known.borrow-add.new u (grind (lengths, known.ranges.re-length, known.requires.unnamed-1)) (rw (← known.end-re) at_u) in
+  rw (u_is, ← ntt_bound-next k) sum
+
+pub simd-portable-ntt-outer_3_plus_round-returns-clause-b {𝓁} : simd-portable-ntt-outer_3_plus_round-returns-clause-b-goal {𝓁}
+simd-portable-ntt-outer_3_plus_round-returns-clause-b known u at_u =
+  let k = layer_bound_factor known.args.step_by in
+  let i = known.args.index in
+  let s = known.args.step_by in
+  let ne : i + s ≢ i = omega (known.requires.unnamed-1) in
+  let e3 : known.element-re-3.value ≡ known.element-re-2.value =
+    at-written _ (i + s) known.element-re-2.value known.element-re-3.value (grind (known.ranges.re-length, known.requires.unnamed-1)) known.element-re-3.is in
+  let bx : bounded (ntt_bound k) known.element-re-3.value.values = rw e3 (known.requires.a known.element-re-2.value known.element-re-2.is) in
+  let diff = bounded-sub_post (ntt_bound k) 8380416 known.element-re-3.value.values known.borrow-montgomery_multiply_by_constant.new.values
+    known.borrow-subtract.new.values bx known.montgomery_multiply_by_constant.ensures.value known.subtract.ensures.value in
+  let at_sub : get_elem? (set (set known.args.re.old (i + s) known.element-re-2.value) (i + s) known.borrow-subtract.new) (i + s) ≡ Some u =
+    at-unwritten _ i (i + s) known.borrow-add.new ne (rw (← known.end-re) at_u) in
+  let u_is : u ≡ known.borrow-subtract.new = at-written _ (i + s) known.borrow-subtract.new u (grind (lengths, known.ranges.re-length, known.requires.unnamed-1)) at_sub in
+  rw (u_is, ← ntt_bound-next k) diff

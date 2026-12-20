@@ -1,0 +1,507 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.mldsa.crate.given use
+    simd-portable-arithmetic-add-given, simd-portable-arithmetic-subtract-given,
+    simd-portable-arithmetic-montgomery_multiply_by_constant-given,
+    simd-portable-arithmetic-montgomery_multiply-given, simd-portable-arithmetic-power2round-given,
+    simd-portable-arithmetic-infinity_norm_exceeds-given,
+    simd-portable-arithmetic-barrett_reduce_simd_unit-given,
+    simd-portable-arithmetic-shift_left_then_reduce-given, simd-portable-arithmetic-compute_hint-given,
+    simd-portable-arithmetic-decompose-given, simd-portable-arithmetic-use_hint-given,
+    simd-portable-ntt-outer_3_plus-given, simd-portable-invntt-outer_3_plus-given,
+    simd-portable-invntt-invert_ntt_montgomery-given,
+    simd-portable-sample-rejection_sample_less_than_field_modulus-given,
+    simd-portable-sample-rejection_sample_less_than_eta_equals_2-given,
+    simd-portable-sample-rejection_sample_less_than_eta_equals_4-given,
+    simd-portable-encoding-error-deserialize_when_eta_is_4-given,
+    simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given,
+    simd-portable-encoding-t1-deserialize-given,
+    polynomial-impl-PolynomialRingElement-barrett_reduce-given,
+    polynomial-impl-PolynomialRingElement-to_i32_array-given,
+    polynomial-impl-PolynomialRingElement-from_i32_array-given,
+    polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-given,
+    polynomial-impl-PolynomialRingElement-add-given,
+    polynomial-impl-PolynomialRingElement-subtract-given,
+    ntt-ntt_multiply_montgomery-given, arithmetic-vector_infinity_norm_exceeds-given,
+    arithmetic-shift_left_then_reduce-given, arithmetic-power2round_vector-given,
+    arithmetic-decompose_vector-given, arithmetic-make_hint-given, arithmetic-use_hint-given,
+    matrix-compute_as1_plus_s2-given, matrix-compute_matrix_x_mask-given, matrix-vector_times_ring_element-given,
+    matrix-add_vectors-given, matrix-subtract_vectors-given, matrix-compute_w_approx-given,
+    encoding-commitment-serialize_vector-given, encoding-error-deserialize-given,
+    encoding-error-deserialize_to_vector_then_ntt-given, encoding-gamma1-deserialize-given,
+    encoding-t0-deserialize-given, encoding-t0-deserialize_to_vector_then_ntt-given, encoding-t1-deserialize-given,
+    encoding-verification_key-deserialize-given, encoding-signing_key-generate_serialized-given,
+    encoding-signature-serialize-given, encoding-signature-deserialize-given,
+    sample-rejection_sample_less_than_field_modulus-given, sample-rejection_sample_less_than_eta_equals_2-given,
+    sample-rejection_sample_less_than_eta_equals_4-given, sample-sample_up_to_four_ring_elements_flat-given,
+    sample-sample_four_error_ring_elements-given, sample-sample_mask_vector-given, sample-inside_out_shuffle-given,
+    sample-sample_challenge_ring_element-given, samplex4-matrix_flat-given, samplex4-sample_s1_and_s2-given,
+    ml_dsa_generic-generate_key_pair-given, ml_dsa_generic-sign_internal-given, ml_dsa_generic-verify_internal-given
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use get_elem?, take
+from RattleIntegers.Integer use neg_ℤ
+from Rattle.mldsa.specs use
+    within, in_range, bounded, ranged, changed_below, mont_of, sum, products_within, outer_progress, ntt_bound,
+    layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
+    add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value
+from Rattle.core.specs.Sequences.Slice use between
+
+-- ---- simd/portable/arithmetic.rt: each loop changes the entries before i
+
+abbrev pub simd-portable-arithmetic-add {𝓁} : simd-portable-arithmetic-add-given {𝓁, _}
+simd-portable-arithmetic-add = record {
+  loop-i = λ now. (length now.lhs.old.values ≡ 8)
+    × changed_below (λ k a c. (b : ℤ) → get_elem? now.rhs.now.values k ≡ Some b → c ≡ a +ℤ b)
+        now.args.lhs.old.values now.lhs.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-subtract {𝓁} : simd-portable-arithmetic-subtract-given {𝓁, _}
+simd-portable-arithmetic-subtract = record {
+  loop-i = λ now. (length now.lhs.old.values ≡ 8)
+    × changed_below (λ k a c. (b : ℤ) → get_elem? now.rhs.now.values k ≡ Some b → c ≡ a -ℤ b)
+        now.args.lhs.old.values now.lhs.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-montgomery_multiply_by_constant {𝓁} : simd-portable-arithmetic-montgomery_multiply_by_constant-given {𝓁, _}
+simd-portable-arithmetic-montgomery_multiply_by_constant = record {
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8)
+    × changed_below (λ k a b. mont_of (a *ℤ now.c) b × within 8380416 b)
+        now.args.simd_unit.old.values now.simd_unit.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-montgomery_multiply {𝓁} : simd-portable-arithmetic-montgomery_multiply-given {𝓁, _}
+simd-portable-arithmetic-montgomery_multiply = record {
+  loop-i = λ now. (length now.lhs.old.values ≡ 8)
+    × changed_below (λ k a b. within 8380416 b) now.args.lhs.old.values now.lhs.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-power2round {𝓁} : simd-portable-arithmetic-power2round-given {𝓁, _}
+simd-portable-arithmetic-power2round = record {
+  loop-i = λ now. (length now.t0.old.values ≡ 8) × (length now.t1.old.values ≡ 8)
+    × changed_below (λ k a b. in_range (neg_ℤ (pos 4095)) (pos 4096) b) now.args.t0.old.values now.t0.old.values now.i
+    × changed_below (λ k a b. in_range (pos 0) (pos 1023) b) now.args.t1.old.values now.t1.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-infinity_norm_exceeds {𝓁} : simd-portable-arithmetic-infinity_norm_exceeds-given {𝓁, _}
+simd-portable-arithmetic-infinity_norm_exceeds = record {
+  loop-i = λ now. (now.result ≤ 1)
+    × (now.result ≡ 0 → (k : ℕ) (v : ℤ) → k < now.i → get_elem? now.simd_unit.now.values k ≡ Some v
+        → in_range (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) v);
+}
+
+abbrev pub simd-portable-arithmetic-barrett_reduce_simd_unit {𝓁} : simd-portable-arithmetic-barrett_reduce_simd_unit-given {𝓁, _}
+simd-portable-arithmetic-barrett_reduce_simd_unit = record {
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8)
+    × changed_below (λ k a b. within 8380416 b × (b ≡ barrett a)) now.args.simd_unit.old.values now.simd_unit.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-shift_left_then_reduce {𝓁} : simd-portable-arithmetic-shift_left_then_reduce-given {𝓁, _}
+simd-portable-arithmetic-shift_left_then_reduce = record {
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8)
+    × changed_below (λ k a b. b ≡ a *ℤ pos 8192) now.args.simd_unit.old.values now.simd_unit.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-compute_hint {𝓁} : simd-portable-arithmetic-compute_hint-given {𝓁, _}
+simd-portable-arithmetic-compute_hint = record {
+  loop-i = λ now. (length now.hint.old.values ≡ 8) × (now.one_hints_count ≤ now.i)
+    × ((k : ℕ) (v : ℤ) → k < now.i → get_elem? now.hint.old.values k ≡ Some v → in_range (pos 0) (pos 1) v)
+    × (pos now.one_hints_count ≡ sum (take now.i now.hint.old.values));
+}
+
+abbrev pub simd-portable-arithmetic-decompose {𝓁} : simd-portable-arithmetic-decompose-given {𝓁, _}
+simd-portable-arithmetic-decompose = record {
+  loop-i = λ now. (length now.low.old.values ≡ 8) × (length now.high.old.values ≡ 8)
+    × changed_below (λ k a b. within 261888 b) now.args.low.old.values now.low.old.values now.i
+    × changed_below (λ k a b. in_range (pos 0) (pos 15) b) now.args.high.old.values now.high.old.values now.i;
+}
+
+abbrev pub simd-portable-arithmetic-use_hint {𝓁} : simd-portable-arithmetic-use_hint-given {𝓁, _}
+simd-portable-arithmetic-use_hint = record {
+  loop-i = λ now. (length now.hint.old.values ≡ 8)
+    × changed_below (λ k a b. in_range (pos 0) (pos 15) b) now.args.hint.old.values now.hint.old.values now.i;
+}
+
+-- ---- simd/portable/ntt.rt
+
+abbrev pub simd-portable-ntt-outer_3_plus {𝓁} : simd-portable-ntt-outer_3_plus-given {𝓁, _}
+simd-portable-ntt-outer_3_plus = record {
+  loop-j = λ now. (now.args.offset ≤ now.j) × (now.j ≤ now.args.offset + now.args.step_by)
+    × outer_progress (ntt_bound (layer_bound_factor now.args.step_by)) (ntt_bound (layer_bound_factor now.args.step_by + 1))
+        now.re.old now.args.offset now.args.step_by now.j;
+}
+
+-- ---- simd/portable/invntt.rt
+
+abbrev pub simd-portable-invntt-outer_3_plus {𝓁} : simd-portable-invntt-outer_3_plus-given {𝓁, _}
+simd-portable-invntt-outer_3_plus = record {
+  loop-j = λ now. (now.args.offset ≤ now.j) × (now.j ≤ now.args.offset + now.args.step_by)
+    × outer_progress (inv_layer_bound_factor now.args.step_by * 8380416) (2 * inv_layer_bound_factor now.args.step_by * 8380416)
+        now.re.old now.args.offset now.args.step_by now.j;
+}
+
+-- The units before i are multiplied by 41,978.
+abbrev pub simd-portable-invntt-invert_ntt_montgomery {𝓁} : simd-portable-invntt-invert_ntt_montgomery-given {𝓁, _}
+simd-portable-invntt-invert_ntt_montgomery = record {
+  loop-i = λ now. (now.i ≤ 32) × progress (256 * 8380416) 4211178 now.re.old now.i;
+}
+
+-- ---- simd/portable/sample.rt: at most i (or 2 i) samples so far, each in range.
+
+abbrev pub simd-portable-sample-rejection_sample_less_than_field_modulus {𝓁} : simd-portable-sample-rejection_sample_less_than_field_modulus-given {𝓁, _}
+simd-portable-sample-rejection_sample_less_than_field_modulus = record {
+  loop-i = λ now. (now.sampled ≤ now.i) × kept_or_in (pos 0) (pos 8380416) now.args.out.old now.out.old;
+}
+
+abbrev pub simd-portable-sample-rejection_sample_less_than_eta_equals_2 {𝓁} : simd-portable-sample-rejection_sample_less_than_eta_equals_2-given {𝓁, _}
+simd-portable-sample-rejection_sample_less_than_eta_equals_2 = record {
+  loop-i = λ now. (now.sampled ≤ 2 * now.i) × kept_or_in (neg_ℤ (pos 2)) (pos 2) now.args.out.old now.out.old;
+}
+
+abbrev pub simd-portable-sample-rejection_sample_less_than_eta_equals_4 {𝓁} : simd-portable-sample-rejection_sample_less_than_eta_equals_4-given {𝓁, _}
+simd-portable-sample-rejection_sample_less_than_eta_equals_4 = record {
+  loop-i = λ now. (now.sampled ≤ 2 * now.i) × kept_or_in (neg_ℤ (pos 4)) (pos 4) now.args.out.old now.out.old;
+}
+
+-- ---- simd/portable/encoding: the coefficients before the loop's position are in range.
+
+abbrev pub simd-portable-encoding-error-deserialize_when_eta_is_4 {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_4-given {𝓁, _}
+simd-portable-encoding-error-deserialize_when_eta_is_4 = record {
+  loop-i = λ now. (length now.simd_units.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 11)) (pos 4) now.simd_units.old.values (2 * now.i);
+}
+
+abbrev pub simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 {𝓁} : simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19-given {𝓁, _}
+simd-portable-encoding-gamma1-deserialize_when_gamma1_is_2_pow_19 = record {
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (neg_ℤ (pos 524287)) (pos 524288) now.simd_unit.old.values (2 * now.i);
+}
+
+abbrev pub simd-portable-encoding-t1-deserialize {𝓁} : simd-portable-encoding-t1-deserialize-given {𝓁, _}
+simd-portable-encoding-t1-deserialize = record {
+  loop-i = λ now. (length now.simd_unit.old.values ≡ 8) × ranged_upto (pos 0) (pos 1023) now.simd_unit.old.values (4 * now.i);
+}
+
+-- ---- polynomial.rt: each loop changes the units before i.
+
+abbrev pub polynomial-impl-PolynomialRingElement-barrett_reduce {𝓁} : polynomial-impl-PolynomialRingElement-barrett_reduce-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-barrett_reduce = record {
+  loop-i = λ now. (length now.self.old.simd_units ≡ 32)
+    × changed_below (λ k a b. bounded 8380416 b.values) now.args.self.old.simd_units now.self.old.simd_units now.i;
+}
+
+abbrev pub polynomial-impl-PolynomialRingElement-to_i32_array {𝓁} : polynomial-impl-PolynomialRingElement-to_i32_array-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-to_i32_array = record {
+  loop-i = λ now. (length now.result ≡ 256) × (now.i ≤ 32)
+    × (take (8 * now.i) now.result ≡ flatten (take now.i now.self.now.simd_units));
+}
+
+abbrev pub polynomial-impl-PolynomialRingElement-from_i32_array {𝓁} : polynomial-impl-PolynomialRingElement-from_i32_array-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-from_i32_array = record {
+  loop-i = λ now. (length now.output.old.simd_units ≡ 32)
+    × changed_below (λ k a b. b.values ≡ between now.array.now (8 * k) (8 * k + 8))
+        now.args.output.old.simd_units now.output.old.simd_units now.i;
+}
+
+abbrev pub polynomial-impl-PolynomialRingElement-infinity_norm_exceeds {𝓁} : polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-infinity_norm_exceeds = record {
+  loop-i = λ now. now.result ≡ false → (k : ℕ) (u : _) → k < now.i → get_elem? now.self.now.simd_units k ≡ Some u
+    → ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) u.values;
+}
+
+abbrev pub polynomial-impl-PolynomialRingElement-add {𝓁} : polynomial-impl-PolynomialRingElement-add-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-add = record {
+  loop-i = λ now. (length now.self.old.simd_units ≡ 32)
+    × changed_below (λ k a c. (b : _) → get_elem? now.rhs.now.simd_units k ≡ Some b → add_post a.values b.values c.values)
+        now.args.self.old.simd_units now.self.old.simd_units now.i;
+}
+
+abbrev pub polynomial-impl-PolynomialRingElement-subtract {𝓁} : polynomial-impl-PolynomialRingElement-subtract-given {𝓁, _}
+polynomial-impl-PolynomialRingElement-subtract = record {
+  loop-i = λ now. (length now.self.old.simd_units ≡ 32)
+    × changed_below (λ k a c. (b : _) → get_elem? now.rhs.now.simd_units k ≡ Some b → sub_post a.values b.values c.values)
+        now.args.self.old.simd_units now.self.old.simd_units now.i;
+}
+
+-- ---- ntt.rt and arithmetic.rt: vectors are done in order, polynomial by polynomial and unit
+-- by unit (lex_progress).
+
+abbrev pub ntt-ntt_multiply_montgomery {𝓁} : ntt-ntt_multiply_montgomery-given {𝓁, _}
+ntt-ntt_multiply_montgomery = record {
+  loop-i = λ now. (length now.lhs.old.simd_units ≡ 32)
+    × changed_below (λ k a b. bounded 8380416 b.values) now.args.lhs.old.simd_units now.lhs.old.simd_units now.i;
+}
+
+abbrev pub arithmetic-vector_infinity_norm_exceeds {𝓁} : arithmetic-vector_infinity_norm_exceeds-given {𝓁, _}
+arithmetic-vector_infinity_norm_exceeds = record {
+  loop-i = λ now. now.result ≡ false → (k : ℕ) (p : _) → k < now.i → get_elem? now.vector.now k ≡ Some p
+    → units_ranged (pos 1 -ℤ now.bound) (now.bound -ℤ pos 1) p.simd_units;
+}
+
+abbrev pub arithmetic-shift_left_then_reduce {𝓁} : arithmetic-shift_left_then_reduce-given {𝓁, _}
+arithmetic-shift_left_then_reduce = record {
+  loop-i = λ now. (length now.re.old.simd_units ≡ 32)
+    × changed_below (λ k a b. bounded 8380416 b.values × (ranged (pos 0) (pos 1023) a.values → bounded 4190208 b.values))
+        now.args.re.old.simd_units now.re.old.simd_units now.i;
+}
+
+abbrev pub arithmetic-power2round_vector {𝓁} : arithmetic-power2round_vector-given {𝓁, _}
+arithmetic-power2round_vector = record {
+  loop-i = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
+    × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i 0
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0;
+  loop-j = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
+    × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i now.j
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j;
+}
+
+abbrev pub arithmetic-decompose_vector {𝓁} : arithmetic-decompose_vector-given {𝓁, _}
+arithmetic-decompose_vector = record {
+  loop-i = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
+    × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i 0
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i 0;
+  loop-j = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
+    × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i now.j
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i now.j;
+}
+
+abbrev pub arithmetic-make_hint {𝓁} : arithmetic-make_hint-given {𝓁, _}
+arithmetic-make_hint = record {
+  loop-i = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × (pos now.true_hints ≡ sums (take now.i now.hint.old))
+    × (length now.hint_simd.simd_units ≡ 32);
+  loop-j = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i + 8 * now.j)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × (pos now.true_hints ≡ sums (take now.i now.hint.old) +ℤ units_sum (take now.j now.hint_simd.simd_units))
+    × (length now.hint_simd.simd_units ≡ 32)
+    × unit_progress (λ u. ranged (pos 0) (pos 1) u.values) (λ u. ⊤) now.hint_simd.simd_units now.j;
+}
+
+abbrev pub arithmetic-use_hint {𝓁} : arithmetic-use_hint-given {𝓁, _}
+arithmetic-use_hint = record {
+  loop-i = λ now. (length now.re_vector.old ≡ length now.args.re_vector.old)
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units) now.args.re_vector.old now.re_vector.old now.i;
+  loop-j = λ now. (length now.re_vector.old ≡ length now.args.re_vector.old)
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units) now.args.re_vector.old now.re_vector.old now.i
+    × (length now.tmp.simd_units ≡ 32)
+    × unit_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ranged (pos 0) (pos 1) u.values) now.tmp.simd_units now.j;
+}
+
+-- ---- matrix.rt: a matrix product's rows are summed in order (row_progress), and then reduced
+-- and transformed in order (polys_progress).
+
+abbrev pub matrix-compute_as1_plus_s2 {𝓁} : matrix-compute_as1_plus_s2-given {𝓁, _}
+matrix-compute_as1_plus_s2 = record {
+  loop-i = λ now. (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
+    × polys_bounded 8380416 now.a_as_ntt.old × polys_progress 0 (7 * 8380416) now.output.old now.i;
+  loop-j = λ now. (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
+    × polys_bounded 8380416 now.a_as_ntt.old × row_progress 0 (7 * 8380416) now.output.old now.i (now.j * 8380416);
+  loop-i-2 = λ now. (length now.output.old ≡ now.args.rows_in_a)
+    × polys_progress (7 * 8380416) 4211182 now.output.old now.i;
+}
+
+abbrev pub matrix-compute_matrix_x_mask {𝓁} : matrix-compute_matrix_x_mask-given {𝓁, _}
+matrix-compute_matrix_x_mask = record {
+  loop-i = λ now. (length now.output.old ≡ now.args.rows_in_a) × polys_progress 0 4211178 now.output.old now.i;
+  loop-j = λ now. (length now.output.old ≡ now.args.rows_in_a) × row_progress 0 4211178 now.output.old now.i (now.j * 8380416);
+}
+
+abbrev pub matrix-vector_times_ring_element {𝓁} : matrix-vector_times_ring_element-given {𝓁, _}
+matrix-vector_times_ring_element = record {
+  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 8) 4211178 now.vector.old now.i;
+}
+
+abbrev pub matrix-add_vectors {𝓁} : (ghosts : _) → matrix-add_vectors-given {𝓁, _} ghosts
+matrix-add_vectors ghosts = record {
+  loop-i = λ now. (length now.lhs.old ≡ length now.args.lhs.old) × polys_progress ghosts.a (ghosts.a + ghosts.b) now.lhs.old now.i;
+}
+
+abbrev pub matrix-subtract_vectors {𝓁} : (ghosts : _) → matrix-subtract_vectors-given {𝓁, _} ghosts
+matrix-subtract_vectors ghosts = record {
+  loop-i = λ now. (length now.lhs.old ≡ length now.args.lhs.old) × polys_progress ghosts.a (ghosts.a + ghosts.b) now.lhs.old now.i;
+}
+
+abbrev pub matrix-compute_w_approx {𝓁} : matrix-compute_w_approx-given {𝓁, _}
+matrix-compute_w_approx = record {
+  loop-i = λ now. (length now.t1.old ≡ now.args.rows_in_a)
+    × ((k : ℕ) (p : _) → get_elem? now.t1.old k ≡ Some p
+        → ((k < now.i) → units_bounded 4211178 p.simd_units) × ((now.i ≤ k) → units_ranged (pos 0) (pos 1023) p.simd_units));
+  loop-j = λ now. (length now.t1.old ≡ now.args.rows_in_a)
+    × ((k : ℕ) (p : _) → get_elem? now.t1.old k ≡ Some p
+        → ((k < now.i) → units_bounded 4211178 p.simd_units) × ((now.i ≤ k) → units_ranged (pos 0) (pos 1023) p.simd_units))
+    × units_bounded (now.j * 8380416) now.inner_result.simd_units;
+}
+
+-- ---- encoding/: offsets advance by a ring element's size; decodings write units in range.
+
+abbrev pub encoding-commitment-serialize_vector {𝓁} : encoding-commitment-serialize_vector-given {𝓁, _}
+encoding-commitment-serialize_vector = record {
+  loop-i = λ now. now.offset ≡ now.i * 128;
+}
+
+abbrev pub encoding-error-deserialize {𝓁} : encoding-error-deserialize-given {𝓁, _}
+encoding-error-deserialize = record {
+  loop-i = λ now. (length now.output.old.simd_units ≡ 32)
+    × changed_below (λ k a b. bounded 11 b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+}
+
+abbrev pub encoding-error-deserialize_to_vector_then_ntt {𝓁} : encoding-error-deserialize_to_vector_then_ntt-given {𝓁, _}
+encoding-error-deserialize_to_vector_then_ntt = record {
+  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old;
+}
+
+abbrev pub encoding-gamma1-deserialize {𝓁} : encoding-gamma1-deserialize-given {𝓁, _}
+encoding-gamma1-deserialize = record {
+  loop-i = λ now. (length now.output.old.simd_units ≡ 32)
+    × changed_below (λ k a b. ranged (neg_ℤ (pos 524287)) (pos 524288) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+}
+
+abbrev pub encoding-t0-deserialize {𝓁} : encoding-t0-deserialize-given {𝓁, _}
+encoding-t0-deserialize = record {
+  loop-i = λ now. (length now.output.old.simd_units ≡ 32)
+    × changed_below (λ k a b. ranged (neg_ℤ (pos 4095)) (pos 4096) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+}
+
+abbrev pub encoding-t0-deserialize_to_vector_then_ntt {𝓁} : encoding-t0-deserialize_to_vector_then_ntt-given {𝓁, _}
+encoding-t0-deserialize_to_vector_then_ntt = record {
+  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old;
+}
+
+abbrev pub encoding-t1-deserialize {𝓁} : encoding-t1-deserialize-given {𝓁, _}
+encoding-t1-deserialize = record {
+  loop-i = λ now. (length now.output.old.simd_units ≡ 32)
+    × changed_below (λ k a b. ranged (pos 0) (pos 1023) b.values) now.args.output.old.simd_units now.output.old.simd_units now.i;
+}
+
+abbrev pub encoding-verification_key-deserialize {𝓁} : encoding-verification_key-deserialize-given {𝓁, _}
+encoding-verification_key-deserialize = record {
+  loop-i = λ now. (length now.t1.old ≡ now.args.rows_in_a)
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 1023) b.simd_units) now.args.t1.old now.t1.old now.i;
+}
+
+abbrev pub encoding-signing_key-generate_serialized {𝓁} : encoding-signing_key-generate_serialized-given {𝓁, _}
+encoding-signing_key-generate_serialized = record {
+  loop-i = λ now. now.offset ≡ 128 + now.i * now.args.error_ring_element_size;
+  loop-i-2 = λ now. now.offset ≡ 128 + length now.s1_2.now * now.args.error_ring_element_size + now.i * 416;
+}
+
+-- The ones written so far are those of the rows before i, and of row i before j.
+abbrev pub encoding-signature-serialize {𝓁} : encoding-signature-serialize-given {𝓁, _}
+encoding-signature-serialize = record {
+  loop-i = λ now. now.offset ≡ now.args.commitment_hash_size + now.i * 640;
+  loop-i-2 = λ now. (now.offset ≡ now.args.commitment_hash_size + now.args.columns_in_a * 640)
+    × (pos now.true_hints_seen ≡ sums (take now.i now.hint.now));
+  loop-j = λ now. (now.offset ≡ now.args.commitment_hash_size + now.args.columns_in_a * 640)
+    × ((r : List ℤ) → get_elem? now.hint.now now.i ≡ Some r
+        → pos now.true_hints_seen ≡ sums (take now.i now.hint.now) +ℤ sum (take now.j r));
+}
+
+abbrev pub encoding-signature-deserialize {𝓁} : encoding-signature-deserialize-given {𝓁, _}
+encoding-signature-deserialize = record {
+  loop-i = λ now. (length now.out_signer_response.old ≡ now.args.columns_in_a)
+    × changed_below (λ k a b. units_ranged (neg_ℤ (pos 524287)) (pos 524288) b.simd_units)
+        now.args.out_signer_response.old now.out_signer_response.old now.i;
+  loop-i-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old
+    × (now.previous_true_hints_seen ≤ now.args.max_ones_in_hint);
+  loop-j = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old;
+  loop-j-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old;
+}
+
+-- ---- sample.rt and samplex4.rt: while a sampler is not done, it has fewer than 256 samples;
+-- every buffer holds only coefficients in range.
+
+abbrev pub sample-rejection_sample_less_than_field_modulus {𝓁} : sample-rejection_sample_less_than_field_modulus-given {𝓁, _}
+sample-rejection_sample_less_than_field_modulus = record {
+  loop-i = λ now. (now.done ≡ false → now.sampled_coefficients.old < 256) × (now.sampled_coefficients.old ≤ 263)
+    × ranged (pos 0) (pos 8380416) now.out.old;
+}
+
+abbrev pub sample-rejection_sample_less_than_eta_equals_2 {𝓁} : sample-rejection_sample_less_than_eta_equals_2-given {𝓁, _}
+sample-rejection_sample_less_than_eta_equals_2 = record {
+  loop-i = λ now. (now.done ≡ false → now.sampled_coefficients.old < 256) × (now.sampled_coefficients.old ≤ 263)
+    × bounded 2 now.out.old;
+}
+
+abbrev pub sample-rejection_sample_less_than_eta_equals_4 {𝓁} : sample-rejection_sample_less_than_eta_equals_4-given {𝓁, _}
+sample-rejection_sample_less_than_eta_equals_4 = record {
+  loop-i = λ now. (now.done ≡ false → now.sampled_coefficients.old < 256) × (now.sampled_coefficients.old ≤ 263)
+    × bounded 4 now.out.old;
+}
+
+abbrev pub sample-sample_up_to_four_ring_elements_flat {𝓁} : sample-sample_up_to_four_ring_elements_flat-given {𝓁, _}
+sample-sample_up_to_four_ring_elements_flat = record {
+  loop-done0 = λ now. (now.done0 ≡ false → now.sampled0 < 256) × (now.done1 ≡ false → now.sampled1 < 256)
+    × (now.done2 ≡ false → now.sampled2 < 256) × (now.done3 ≡ false → now.sampled3 < 256)
+    × (length now.tmp_stack.old ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack.old;
+  loop-k = λ now. (length now.matrix.old ≡ length now.args.matrix.old) × polys_bounded 8380416 now.matrix.old;
+}
+
+abbrev pub sample-sample_four_error_ring_elements {𝓁} : sample-sample_four_error_ring_elements-given {𝓁, _}
+sample-sample_four_error_ring_elements = record {
+  loop-done0 = λ now. (now.done0 ≡ false → now.sampled0 < 256) × (now.done1 ≡ false → now.sampled1 < 256)
+    × (now.done2 ≡ false → now.sampled2 < 256) × (now.done3 ≡ false → now.sampled3 < 256)
+    × (length now.out ≡ 4) × ((k : ℕ) (r : List ℤ) → get_elem? now.out k ≡ Some r → bounded (eta_value now.args.eta) r);
+  loop-i = λ now. (length now.re.old ≡ length now.args.re.old) × polys_bounded (eta_value now.args.eta) now.re.old;
+}
+
+abbrev pub sample-sample_mask_vector {𝓁} : sample-sample_mask_vector-given {𝓁, _}
+sample-sample_mask_vector = record {
+  loop-i = λ now. (now.domain_separator.old ≡ now.args.domain_separator.old + now.i) × (length now.mask.old ≡ now.args.dimension)
+    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → units_ranged (neg_ℤ (pos 524287)) (pos 524288) p.simd_units);
+}
+
+abbrev pub sample-inside_out_shuffle {𝓁} : sample-inside_out_shuffle-given {𝓁, _}
+sample-inside_out_shuffle = record {
+  loop-i = λ now. (now.out_index.old ≤ 256) × (now.done ≡ false → now.out_index.old < 256)
+    × ranged (neg_ℤ (pos 1)) (pos 1) now.result_.old;
+}
+
+abbrev pub sample-sample_challenge_ring_element {𝓁} : sample-sample_challenge_ring_element-given {𝓁, _}
+sample-sample_challenge_ring_element = record {
+  loop-done = λ now. (now.out_index ≤ 256) × (now.done ≡ false → now.out_index < 256)
+    × ranged (neg_ℤ (pos 1)) (pos 1) now.result;
+}
+
+abbrev pub samplex4-matrix_flat {𝓁} : samplex4-matrix_flat-given {𝓁, _}
+samplex4-matrix_flat = record {
+  loop-start_index = λ now. (length now.matrix.old ≡ length now.args.matrix.old) × polys_bounded 8380416 now.matrix.old
+    × (length now.tmp_stack ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack;
+}
+
+abbrev pub samplex4-sample_s1_and_s2 {𝓁} : samplex4-sample_s1_and_s2-given {𝓁, _}
+samplex4-sample_s1_and_s2 = record {
+  loop-i = λ now. (length now.s1_s2.old ≡ length now.args.s1_s2.old) × polys_bounded (eta_value now.args.eta) now.s1_s2.old;
+}
+
+-- ---- ml_dsa_generic.rt: the NTT loops leave the polynomials before i transformed.
+
+abbrev pub ml_dsa_generic-generate_key_pair {𝓁} : ml_dsa_generic-generate_key_pair-given {𝓁, _}
+ml_dsa_generic-generate_key_pair = record {
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.s1_ntt now.i;
+}
+
+-- The mask's domain separator grows by at most 7 an attempt; a response and a hint, once found,
+-- are in range and have few enough ones for the encoder. The bounds of add_vectors and
+-- subtract_vectors' arguments: the mask (|y| ≤ γ1), w0 (|r0| ≤ γ2) and w0 - cs2, and the
+-- products of c with s1, s2 and t0.
+abbrev pub ml_dsa_generic-sign_internal {𝓁} : ml_dsa_generic-sign_internal-given {𝓁, _}
+ml_dsa_generic-sign_internal = record {
+  loop-attempt = λ now. (now.domain_separator_for_mask ≤ 7 * now.attempt) × (now.attempt ≤ 814)
+    × ((sr : List _) → now.signer_response ≡ Some sr
+        → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (take now.args.p.columns_in_a sr))
+    × ((h : List (List ℤ)) → now.hint ≡ Some h
+        → rows_ranged (pos 0) (pos 1) (take now.args.p.rows_in_a h)
+          × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint));
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i;
+  add_vectors-ghosts = λ _. record { a = 524288; b = 4211178; };
+  subtract_vectors-ghosts = λ _. record { a = 261888; b = 4211178; };
+  add_vectors-else-vector_infinity_norm_exceeds-ghosts = λ _. record { a = 4473066; b = 4211178; };
+}
+
+abbrev pub ml_dsa_generic-verify_internal {𝓁} : ml_dsa_generic-verify_internal-given {𝓁, _}
+ml_dsa_generic-verify_internal = record {
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.deserialized_signer_response now.i;
+}

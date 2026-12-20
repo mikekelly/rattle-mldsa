@@ -1,0 +1,253 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/hash_functions.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Rattle: only the portable implementations are ported, and libcrux's traits over them
+//! (`shake128::XofX4`, `shake256::DsaXof`, `shake256::XofX4`, `shake256::Xof`) are not: the code
+//! calls these types' methods directly. They are built on rattle-sha3's `KeccakState`, whose
+//! `append` absorbs and whose `extract(out, false)` squeezes, so an absorb then a squeeze of
+//! five blocks and then of one block at a time reads the same bytes as libcrux's
+//! `absorb_final`, `squeeze_first_five_blocks` and `squeeze_next_block`. A `const` output length
+//! is a slice's length here.
+
+#![allow(non_snake_case)]
+
+/// Abstraction and platform multiplexing for SHAKE 256
+pub(crate) mod shake256 {
+    pub(crate) const BLOCK_SIZE: usize = 136;
+}
+
+/// Abstraction and platform multiplexing for SHAKE 128
+pub(crate) mod shake128 {
+    pub(crate) const BLOCK_SIZE: usize = 168;
+    pub(crate) const FIVE_BLOCKS_SIZE: usize = BLOCK_SIZE * 5;
+}
+
+/// A portable implementation of [`shake128::Xof`] and [`shake256::Xof`].
+pub(crate) mod portable {
+    use super::{shake128, shake256};
+    use sha3::KeccakState;
+
+    /// Portable SHAKE 128 x4 state.
+    ///
+    /// We're using a portable implementation so this is actually sequential.
+    #[derive(Drop)]
+    pub(crate) struct Shake128X4 {
+        state0: KeccakState,
+        state1: KeccakState,
+        state2: KeccakState,
+        state3: KeccakState,
+    }
+
+    impl Shake128X4 {
+        #[inline(always)]
+        pub(crate) fn init_absorb(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake128X4 {
+            let mut state0 = KeccakState::shake128();
+            state0.append(input0);
+
+            let mut state1 = KeccakState::shake128();
+            state1.append(input1);
+
+            let mut state2 = KeccakState::shake128();
+            state2.append(input2);
+
+            let mut state3 = KeccakState::shake128();
+            state3.append(input3);
+
+            Shake128X4 {
+                state0,
+                state1,
+                state2,
+                state3,
+            }
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_first_five_blocks(
+            &mut self,
+            out0: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+            out1: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+            out2: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+            out3: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
+        ) {
+            self.state0.extract(out0, false);
+            self.state1.extract(out1, false);
+            self.state2.extract(out2, false);
+            self.state3.extract(out3, false);
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_next_block(
+            &mut self,
+        ) -> (
+            [u8; shake128::BLOCK_SIZE],
+            [u8; shake128::BLOCK_SIZE],
+            [u8; shake128::BLOCK_SIZE],
+            [u8; shake128::BLOCK_SIZE],
+        ) {
+            let mut out0 = [0u8; shake128::BLOCK_SIZE];
+            self.state0.extract(&mut out0, false);
+            let mut out1 = [0u8; shake128::BLOCK_SIZE];
+            self.state1.extract(&mut out1, false);
+            let mut out2 = [0u8; shake128::BLOCK_SIZE];
+            self.state2.extract(&mut out2, false);
+            let mut out3 = [0u8; shake128::BLOCK_SIZE];
+            self.state3.extract(&mut out3, false);
+
+            (out0, out1, out2, out3)
+        }
+    }
+
+    /// Portable SHAKE 256 state
+    #[derive(Drop)]
+    pub(crate) struct Shake256 {
+        state: KeccakState,
+    }
+
+    impl Shake256 {
+        #[inline(always)]
+        pub(crate) fn shake256(input: &[u8], out: &mut [u8]) {
+            sha3::shake256(input, out);
+        }
+
+        #[inline(always)]
+        pub(crate) fn init_absorb_final(input: &[u8]) -> Shake256 {
+            let mut state = KeccakState::shake256();
+            state.append(input);
+            Shake256 { state }
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_first_block(&mut self) -> [u8; shake256::BLOCK_SIZE] {
+            let mut out = [0u8; shake256::BLOCK_SIZE];
+            self.state.extract(&mut out, false);
+            out
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_next_block(&mut self) -> [u8; shake256::BLOCK_SIZE] {
+            let mut out = [0u8; shake256::BLOCK_SIZE];
+            self.state.extract(&mut out, false);
+            out
+        }
+    }
+
+    /// Portable SHAKE 256 x4 state.
+    ///
+    /// We're using a portable implementation so this is actually sequential.
+    #[derive(Drop)]
+    pub(crate) struct Shake256X4 {
+        state0: KeccakState,
+        state1: KeccakState,
+        state2: KeccakState,
+        state3: KeccakState,
+    }
+
+    impl Shake256X4 {
+        #[inline(always)]
+        pub(crate) fn init_absorb_x4(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake256X4 {
+            let mut state0 = KeccakState::shake256();
+            state0.append(input0);
+
+            let mut state1 = KeccakState::shake256();
+            state1.append(input1);
+
+            let mut state2 = KeccakState::shake256();
+            state2.append(input2);
+
+            let mut state3 = KeccakState::shake256();
+            state3.append(input3);
+
+            Shake256X4 {
+                state0,
+                state1,
+                state2,
+                state3,
+            }
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_first_block_x4(
+            &mut self,
+        ) -> (
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+        ) {
+            let mut out0 = [0u8; shake256::BLOCK_SIZE];
+            self.state0.extract(&mut out0, false);
+            let mut out1 = [0u8; shake256::BLOCK_SIZE];
+            self.state1.extract(&mut out1, false);
+            let mut out2 = [0u8; shake256::BLOCK_SIZE];
+            self.state2.extract(&mut out2, false);
+            let mut out3 = [0u8; shake256::BLOCK_SIZE];
+            self.state3.extract(&mut out3, false);
+
+            (out0, out1, out2, out3)
+        }
+
+        #[inline(always)]
+        pub(crate) fn squeeze_next_block_x4(
+            &mut self,
+        ) -> (
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+            [u8; shake256::BLOCK_SIZE],
+        ) {
+            let mut out0 = [0u8; shake256::BLOCK_SIZE];
+            self.state0.extract(&mut out0, false);
+            let mut out1 = [0u8; shake256::BLOCK_SIZE];
+            self.state1.extract(&mut out1, false);
+            let mut out2 = [0u8; shake256::BLOCK_SIZE];
+            self.state2.extract(&mut out2, false);
+            let mut out3 = [0u8; shake256::BLOCK_SIZE];
+            self.state3.extract(&mut out3, false);
+
+            (out0, out1, out2, out3)
+        }
+
+        #[inline(always)]
+        pub(crate) fn shake256_x4(
+            input0: &[u8],
+            input1: &[u8],
+            input2: &[u8],
+            input3: &[u8],
+            out0: &mut [u8],
+            out1: &mut [u8],
+            out2: &mut [u8],
+            out3: &mut [u8],
+        ) {
+            Shake256::shake256(input0, out0);
+            Shake256::shake256(input1, out1);
+            Shake256::shake256(input2, out2);
+            Shake256::shake256(input3, out3);
+        }
+    }
+
+    #[derive(Drop)]
+    pub(crate) struct Shake256Xof {
+        state: KeccakState,
+    }
+
+    impl Shake256Xof {
+        pub(crate) fn init() -> Shake256Xof {
+            Shake256Xof {
+                state: KeccakState::shake256(),
+            }
+        }
+
+        pub(crate) fn absorb(&mut self, input: &[u8]) {
+            self.state.append(input);
+        }
+
+        pub(crate) fn absorb_final(&mut self, input: &[u8]) {
+            self.state.append(input);
+        }
+
+        pub(crate) fn squeeze(&mut self, out: &mut [u8]) {
+            self.state.extract(out, false)
+        }
+    }
+}

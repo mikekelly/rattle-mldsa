@@ -1,0 +1,176 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sampling ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/sample.rt and src/samplex4.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set
+from Rattle.mldsa.crate.proofs.Lemmas use
+    ranged-lend-from, bounded-lend-from, rows_ranged-set, units_ranged-from-array, units_bounded-of-ranged,
+    polys_bounded-set, at-replicated, at-unwritten, changed_below-new, ranged-zeros, rows-zeros4
+from Rattle.mldsa.specs use ranged, bounded, kept_or_in, units_ranged
+from RattleIntegers.Integer use neg_ℤ
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, replicate
+from Rattle.mldsa.crate.needs use
+    sample-rejection_sample_less_than_field_modulus-loop-i-preserved-goal,
+    sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved-goal,
+    sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved-goal,
+    sample-sample_up_to_four_ring_elements_flat-loop-k-preserved-goal,
+    sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done0-requires-goal,
+    sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done1-requires-goal,
+    sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requires-goal,
+    sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires-goal,
+    sample-sample_four_error_ring_elements-loop-i-preserved-goal,
+    sample-sample_mask_vector-returns-clause-unnamed-2-goal,
+    sample-sample_challenge_ring_element-inside_out_shuffle-done-requires-goal,
+    samplex4-matrix_flat-loop-start_index-init-goal,
+    sample-sample_challenge_ring_element-returns-goal
+
+pub sample-rejection_sample_less_than_field_modulus-loop-i-preserved {𝓁} : sample-rejection_sample_less_than_field_modulus-loop-i-preserved-goal {𝓁}
+sample-rejection_sample_less_than_field_modulus-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  elim known.if-not-done.branch [
+    inl way ↦
+      let s = known.loop-i.sampled_coefficients in
+      let lend = way.index.ensures.value in
+      let call = way.rejection_sample_less_than_field_modulus-sampled.ensures.value in
+      let kept : kept_or_in (pos 0) (pos 8380416) (drop s known.loop-i.out) way.borrow.new = rw (← lend.0) call.1 in
+      let out_is : known.if-not-done.out ≡ take s known.loop-i.out ++ way.borrow.new =
+        way.out-is ∙ lend.1 ∙ ap (λ x. take s known.loop-i.out ++ x) way.end-value in
+      let few : way.rejection_sample_less_than_field_modulus-sampled.result ≤ 8 = grind (call.0, known.index-random_bytes.ensures.value, lengths) in
+      ( λ not_done. elim way.if-sampled_coefficients-ge256.branch [
+          inl full ↦ absurd (grind (not_done, way.done-is, full.done-is))
+        | inr short ↦ omega (way.sampled_coefficients-is, short.if-sampled_coefficients-ge256.is)
+        ]
+      , omega (way.sampled_coefficients-is, few, inv.0 way.if-not-done.is)
+      , rw out_is (ranged-lend-from (pos 0) (pos 8380416) known.loop-i.out way.borrow.new s inv.2 kept)
+      )
+  | inr way ↦
+      ( λ not_done. omega (inv.0 (grind (not_done, way.done-is)), way.sampled_coefficients-is)
+      , rw way.sampled_coefficients-is inv.1
+      , rw way.out-is inv.2
+      )
+  ]
+
+pub sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved {𝓁} : sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved-goal {𝓁}
+sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  elim known.if-not-done.branch [
+    inl way ↦
+      let s = known.loop-i.sampled_coefficients in
+      let lend = way.index.ensures.value in
+      let call = way.rejection_sample_less_than_eta_equals_2-sampled.ensures.value in
+      let kept : kept_or_in (neg_ℤ (pos 2)) (pos 2) (drop s known.loop-i.out) way.borrow.new = rw (← lend.0) call.1 in
+      let out_is : known.if-not-done.out ≡ take s known.loop-i.out ++ way.borrow.new =
+        way.out-is ∙ lend.1 ∙ ap (λ x. take s known.loop-i.out ++ x) way.end-value in
+      let few : way.rejection_sample_less_than_eta_equals_2-sampled.result ≤ 8 = grind (call.0, known.index-random_bytes.ensures.value, lengths) in
+      ( λ not_done. elim way.if-sampled_coefficients-ge256.branch [
+          inl full ↦ absurd (grind (not_done, way.done-is, full.done-is))
+        | inr short ↦ omega (way.sampled_coefficients-is, short.if-sampled_coefficients-ge256.is)
+        ]
+      , omega (way.sampled_coefficients-is, few, inv.0 way.if-not-done.is)
+      , rw out_is (bounded-lend-from 2 known.loop-i.out way.borrow.new s inv.2 kept)
+      )
+  | inr way ↦
+      ( λ not_done. omega (inv.0 (grind (not_done, way.done-is)), way.sampled_coefficients-is)
+      , rw way.sampled_coefficients-is inv.1
+      , rw way.out-is inv.2
+      )
+  ]
+
+pub sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved {𝓁} : sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved-goal {𝓁}
+sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  elim known.if-not-done.branch [
+    inl way ↦
+      let s = known.loop-i.sampled_coefficients in
+      let lend = way.index.ensures.value in
+      let call = way.rejection_sample_less_than_eta_equals_4-sampled.ensures.value in
+      let kept : kept_or_in (neg_ℤ (pos 4)) (pos 4) (drop s known.loop-i.out) way.borrow.new = rw (← lend.0) call.1 in
+      let out_is : known.if-not-done.out ≡ take s known.loop-i.out ++ way.borrow.new =
+        way.out-is ∙ lend.1 ∙ ap (λ x. take s known.loop-i.out ++ x) way.end-value in
+      let few : way.rejection_sample_less_than_eta_equals_4-sampled.result ≤ 8 = grind (call.0, known.index-random_bytes.ensures.value, lengths) in
+      ( λ not_done. elim way.if-sampled_coefficients-ge256.branch [
+          inl full ↦ absurd (grind (not_done, way.done-is, full.done-is))
+        | inr short ↦ omega (way.sampled_coefficients-is, short.if-sampled_coefficients-ge256.is)
+        ]
+      , omega (way.sampled_coefficients-is, few, inv.0 way.if-not-done.is)
+      , rw out_is (bounded-lend-from 4 known.loop-i.out way.borrow.new s inv.2 kept)
+      )
+  | inr way ↦
+      ( λ not_done. omega (inv.0 (grind (not_done, way.done-is)), way.sampled_coefficients-is)
+      , rw way.sampled_coefficients-is inv.1
+      , rw way.out-is inv.2
+      )
+  ]
+
+pub sample-sample_up_to_four_ring_elements_flat-loop-k-preserved {𝓁} : sample-sample_up_to_four_ring_elements_flat-loop-k-preserved-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-loop-k-preserved known =
+  let inv = known.loop-k.invariant in
+  let row_ok : ranged (pos 0) (pos 8380416) known.element-tmp_stack-5.value =
+    known.loop-done0.invariant.5 known.loop-k.k known.element-tmp_stack-5.value known.element-tmp_stack-5.is in
+  let units = units_ranged-from-array (pos 0) (pos 8380416) known.element-tmp_stack-5.value known.borrow-from_i32_array.new.simd_units
+    row_ok known.from_i32_array.ensures.value in
+  let b = units_bounded-of-ranged (pos 0) (pos 8380416) 8380416 _ (grind) (grind) units in
+  ( grind (lengths, inv.0)
+  , polys_bounded-set 8380416 known.loop-k.matrix (known.args.start_index + known.loop-k.k) _ inv.1 b
+  )
+
+zero-out : (b k : ℕ) (r : List ℤ) → get_elem? (replicate 4 (replicate 263 (pos 0))) k ≡ Some r → bounded b r
+zero-out b k r at_r = rw (at-replicated 4 k (replicate 263 (pos 0)) r at_r) (ranged-zeros (neg_ℤ (pos b)) (pos b) 263 (grind) (grind))
+
+pub sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done0-requires {𝓁} : sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done0-requires-goal {𝓁}
+sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done0-requires known =
+  (omega, zero-out _ 0 _ known.element-out.is)
+
+pub sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done1-requires {𝓁} : sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done1-requires-goal {𝓁}
+sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done1-requires known =
+  (omega, zero-out _ 1 _ (at-unwritten _ 0 1 _ (omega) known.element-out-2.is))
+
+pub sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requires {𝓁} : sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requires-goal {𝓁}
+sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requires known =
+  (omega, zero-out _ 2 _ (at-unwritten _ 0 2 _ (omega) (at-unwritten _ 1 2 _ (omega) known.element-out-3.is)))
+
+pub sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires {𝓁} : sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires-goal {𝓁}
+sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires known =
+  (omega, zero-out _ 3 _ (at-unwritten _ 0 3 _ (omega) (at-unwritten _ 1 3 _ (omega) (at-unwritten _ 2 3 _ (omega) known.element-out-4.is))))
+
+pub sample-sample_four_error_ring_elements-loop-i-preserved {𝓁} : sample-sample_four_error_ring_elements-loop-i-preserved-goal {𝓁}
+sample-sample_four_error_ring_elements-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let b = known.args.eta in
+  let row_ok = known.loop-done0.invariant.5 (known.loop-i.i % 4) known.element-out-5.value known.element-out-5.is in
+  let units = units_ranged-from-array _ _ known.element-out-5.value known.borrow-from_i32_array.new.simd_units
+    row_ok known.from_i32_array.ensures.value in
+  ( grind (lengths, inv.0)
+  , polys_bounded-set _ known.loop-i.re known.loop-i.i _ inv.1 units
+  )
+
+pub sample-sample_mask_vector-returns-clause-unnamed-2 {𝓁} : sample-sample_mask_vector-returns-clause-unnamed-2-goal {𝓁}
+sample-sample_mask_vector-returns-clause-unnamed-2 known =
+  let inv = known.loop-i.invariant in
+  rw known.end-mask (λ k p at_p. inv.2 k p (omega (at_bound known.loop-i.mask k at_p, inv.1, known.loop-i-test.is)) at_p)
+
+pub sample-sample_challenge_ring_element-inside_out_shuffle-done-requires {𝓁} : sample-sample_challenge_ring_element-inside_out_shuffle-done-requires-goal {𝓁}
+sample-sample_challenge_ring_element-inside_out_shuffle-done-requires known =
+  ( omega (known.out_index.is, known.len.ensures.value, known.requires, lengths)
+  , ranged-zeros (neg_ℤ (pos 1)) (pos 1) 256 (grind) (grind)
+  )
+
+
+pub samplex4-matrix_flat-loop-start_index-init {𝓁} : samplex4-matrix_flat-loop-start_index-init-goal {𝓁}
+samplex4-matrix_flat-loop-start_index-init known =
+  ( refl
+  , known.requires.4
+  , refl
+  , rows-zeros4 (pos 0) (pos 8380416) 263 (grind) (grind)
+  )
+
+pub sample-sample_challenge_ring_element-returns {𝓁} : sample-sample_challenge_ring_element-returns-goal {𝓁}
+sample-sample_challenge_ring_element-returns known =
+  units_ranged-from-array (neg_ℤ (pos 1)) (pos 1) known.loop-done.result _ known.loop-done.invariant.2 known.from_i32_array.ensures.value

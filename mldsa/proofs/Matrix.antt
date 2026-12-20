@@ -1,0 +1,179 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Matrix ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/matrix.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use
+    at-written, polys_progress-set, polys_progress-done, polys_progress-all, polys_bounded-set, row_progress-set,
+    row_progress-at, row_progress-finish, units_bounded-add, units_bounded-sub, units_bounded-mono
+from Rattle.mldsa.specs use units_bounded, polys_bounded
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, set-set
+from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.needs use
+    matrix-compute_as1_plus_s2-loop-j-preserved-goal,
+    matrix-compute_as1_plus_s2-loop-i-2-preserved-goal,
+    matrix-compute_as1_plus_s2-returns-goal,
+    matrix-compute_matrix_x_mask-loop-j-preserved-goal,
+    matrix-compute_matrix_x_mask-loop-i-preserved-goal,
+    matrix-vector_times_ring_element-loop-i-preserved-goal,
+    matrix-vector_times_ring_element-returns-goal,
+    matrix-add_vectors-loop-i-preserved-goal,
+    matrix-subtract_vectors-loop-i-preserved-goal,
+    matrix-compute_w_approx-loop-j-preserved-goal,
+    matrix-compute_w_approx-barrett_reduce-requires-goal,
+    matrix-compute_w_approx-loop-i-preserved-goal
+
+pub matrix-compute_as1_plus_s2-loop-j-preserved {𝓁} : matrix-compute_as1_plus_s2-loop-j-preserved-goal {𝓁}
+matrix-compute_as1_plus_s2-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let j = known.loop-j.j in
+  let idx = i * known.args.columns_in_a + j in
+  let FM : ℕ = 8380416 in
+  let e2 : known.element-a_as_ntt-2.value ≡ known.borrow-ntt_multiply_montgomery.new =
+    at-written _ idx _ _ (omega (at_bound known.loop-j.a_as_ntt idx known.element-a_as_ntt.is)) known.element-a_as_ntt-2.is in
+  let b_out : units_bounded (j * FM) known.element-output.value.simd_units = row_progress-at _ _ _ _ i _ inv.3 known.element-output.is in
+  let b_rhs : units_bounded FM known.element-a_as_ntt-2.value.simd_units = rw e2 known.ntt_multiply_montgomery.ensures.value in
+  let sum = units_bounded-add (j * FM) FM _ _ known.borrow-add.new.simd_units known.add.ensures.value b_out b_rhs in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.requires.unnamed-1.1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , grind (lengths, inv.1)
+    , polys_bounded-set FM known.loop-j.a_as_ntt idx _ inv.2 known.ntt_multiply_montgomery.ensures.value
+    , row_progress-set _ _ (j * FM) ((j + 1) * FM) known.loop-j.output i _ inv.3 (units_bounded-mono _ _ _ (omega) sum)
+    )
+
+pub matrix-compute_as1_plus_s2-loop-i-2-preserved {𝓁} : matrix-compute_as1_plus_s2-loop-i-2-preserved-goal {𝓁}
+matrix-compute_as1_plus_s2-loop-i-2-preserved known =
+  let inv = known.loop-i-2.invariant in
+  let i = known.loop-i-2.i in
+  let out = known.loop-i-2.output in
+  let small : i < length out = omega (known.loop-i-2-test.is, known.len.ensures.value, known.loop-i-2.output-keeps_length) in
+  let e3 : known.element-output-3.value ≡ known.borrow-invert_ntt_montgomery.new =
+    at-written _ i _ _ (grind (lengths, small)) known.element-output-3.is in
+  let b3 : units_bounded 4211178 known.element-output-3.value.simd_units = rw e3 known.invert_ntt_montgomery.ensures.value in
+  let b_s : units_bounded 4 known.element-s1_s2.value.simd_units = known.requires.unnamed-4.0 _ known.element-s1_s2.value known.element-s1_s2.is in
+  let sum = units_bounded-add 4211178 4 _ _ known.borrow-add-2.new.simd_units known.add-2.ensures.value b3 b_s in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i-2.i, known.loop-i-2-test.is, known.len.range, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next, set-set, set-set)
+    ( grind (lengths, inv.0)
+    , polys_progress-set _ _ out i _ inv.1 sum
+    )
+
+pub matrix-compute_as1_plus_s2-returns {𝓁} : matrix-compute_as1_plus_s2-returns-goal {𝓁}
+matrix-compute_as1_plus_s2-returns known =
+  let inv = known.loop-i-2.invariant in
+  rw known.end-output (polys_progress-done _ _ known.loop-i-2.output known.loop-i-2.i inv.1
+    (omega (known.loop-i-2-test.is, known.len.ensures.value, known.loop-i-2.output-keeps_length)))
+
+pub matrix-compute_matrix_x_mask-loop-j-preserved {𝓁} : matrix-compute_matrix_x_mask-loop-j-preserved-goal {𝓁}
+matrix-compute_matrix_x_mask-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let j = known.loop-j.j in
+  let FM : ℕ = 8380416 in
+  let b_out : units_bounded (j * FM) known.element-output.value.simd_units = row_progress-at _ _ _ _ i _ inv.1 known.element-output.is in
+  let sum = units_bounded-add (j * FM) FM _ _ known.borrow-add.new.simd_units known.add.ensures.value b_out known.ntt_multiply_montgomery.ensures.value in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.requires.unnamed-1.1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , row_progress-set _ _ (j * FM) ((j + 1) * FM) known.loop-j.output i _ inv.1 (units_bounded-mono _ _ _ (omega) sum)
+    )
+
+pub matrix-compute_matrix_x_mask-loop-i-preserved {𝓁} : matrix-compute_matrix_x_mask-loop-i-preserved-goal {𝓁}
+matrix-compute_matrix_x_mask-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1.0, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next, set-set)
+    ( grind (lengths, inv.0)
+    , row_progress-finish _ _ _ known.loop-j.output i _ inv.1 known.invert_ntt_montgomery.ensures.value
+    )
+
+pub matrix-vector_times_ring_element-loop-i-preserved {𝓁} : matrix-vector_times_ring_element-loop-i-preserved-goal {𝓁}
+matrix-vector_times_ring_element-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.range, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next, set-set)
+    ( grind (lengths, inv.0)
+    , polys_progress-set _ _ known.loop-i.vector i _ inv.1 known.invert_ntt_montgomery.ensures.value
+    )
+
+pub matrix-vector_times_ring_element-returns {𝓁} : matrix-vector_times_ring_element-returns-goal {𝓁}
+matrix-vector_times_ring_element-returns known =
+  let inv = known.loop-i.invariant in
+  rw known.end-vector (polys_progress-done _ _ known.loop-i.vector known.loop-i.i inv.1
+    (omega (known.loop-i-test.is, known.len.ensures.value, inv.0)))
+
+pub matrix-add_vectors-loop-i-preserved {𝓁} : matrix-add_vectors-loop-i-preserved-goal {𝓁}
+matrix-add_vectors-loop-i-preserved ghosts known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let b_l = (inv.1 i known.element-lhs.value known.element-lhs.is).1 (omega) in
+  let b_r = known.requires.unnamed-2.1 i known.element-rhs.value known.element-rhs.is in
+  let sum = units_bounded-add _ _ _ _ known.borrow-add.new.simd_units known.add.ensures.value b_l b_r in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.ranges.dimension, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , polys_progress-set _ _ known.loop-i.lhs i _ inv.1 sum
+    )
+
+pub matrix-subtract_vectors-loop-i-preserved {𝓁} : matrix-subtract_vectors-loop-i-preserved-goal {𝓁}
+matrix-subtract_vectors-loop-i-preserved ghosts known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let b_l = (inv.1 i known.element-lhs.value known.element-lhs.is).1 (omega) in
+  let b_r = known.requires.unnamed-2.1 i known.element-rhs.value known.element-rhs.is in
+  let diff = units_bounded-sub _ _ _ _ known.borrow-subtract.new.simd_units known.subtract.ensures.value b_l b_r in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.ranges.dimension, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , polys_progress-set _ _ known.loop-i.lhs i _ inv.1 diff
+    )
+
+pub matrix-compute_w_approx-loop-j-preserved {𝓁} : matrix-compute_w_approx-loop-j-preserved-goal {𝓁}
+matrix-compute_w_approx-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let FM : ℕ = 8380416 in
+  let sum = units_bounded-add (j * FM) FM _ _ known.borrow-add.new.simd_units known.add.ensures.value inv.2 known.ntt_multiply_montgomery.ensures.value in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.requires.unnamed-1.1, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0
+    , inv.1
+    , units_bounded-mono _ _ _ (omega) sum
+    )
+
+pub matrix-compute_w_approx-barrett_reduce-requires {𝓁} : matrix-compute_w_approx-barrett_reduce-requires-goal {𝓁}
+matrix-compute_w_approx-barrett_reduce-requires known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let FM : ℕ = 8380416 in
+  let small : i < length known.loop-i.t1 = omega (known.loop-i-test.is, known.requires.unnamed-2.1, known.loop-i.t1-keeps_length) in
+  let e4 : known.element-t1-4.value ≡ known.borrow-ntt_multiply_montgomery-2.new = at-written _ i _ _ (grind (lengths, small)) known.element-t1-4.is in
+  let e5 : known.element-t1-5.value ≡ known.borrow-subtract.new = at-written _ i _ _ (grind (lengths, small)) known.element-t1-5.is in
+  let b4 : units_bounded FM known.element-t1-4.value.simd_units = rw e4 known.ntt_multiply_montgomery-2.ensures.value in
+  let diff = units_bounded-sub (known.loop-j.j * FM) FM _ _ known.borrow-subtract.new.simd_units known.subtract.ensures.value inv.2 b4 in
+  rw e5 (units_bounded-mono _ _ _ (omega (known.loop-j.is-between, known.requires.unnamed-1.1)) diff)
+
+pub matrix-compute_w_approx-loop-i-preserved {𝓁} : matrix-compute_w_approx-loop-i-preserved-goal {𝓁}
+matrix-compute_w_approx-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let t1 = known.loop-i.t1 in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1.0, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next, set-set, set-set, set-set, set-set, set-set)
+    ( grind (lengths, inv.0)
+    , λ k p at_p. elim (at_set t1 i k known.borrow-invert_ntt_montgomery.new at_p) [
+        inl same ↦ (λ _. rw same.1 known.invert_ntt_montgomery.ensures.value, λ later. absurd (omega (later, same.0)))
+      | inr other ↦ let old = inv.1 k p other.1 in (λ below. old.0 (omega (below, other.0)), λ later. old.1 (omega later))
+      ]
+    )

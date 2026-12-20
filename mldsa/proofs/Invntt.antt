@@ -1,0 +1,83 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Invntt ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/simd/portable/invntt.rt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use
+    progress-set, progress-done, outer_progress-step, bounded-add_post, bounded-sub_post, bounded-mono,
+    at-written, at-unwritten, bounded-41978
+from Rattle.mldsa.specs use within, bounded, inv_layer_bound_factor
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, set-set
+from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.needs use
+    simd-portable-invntt-invert_ntt_at_layer_0_round-returns-goal,
+    simd-portable-invntt-invert_ntt_at_layer_1_round-returns-goal,
+    simd-portable-invntt-invert_ntt_at_layer_2_round-returns-goal,
+    simd-portable-invntt-outer_3_plus-loop-j-preserved-goal,
+    simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved-goal,
+    simd-portable-invntt-invert_ntt_montgomery-returns-goal
+
+pub simd-portable-invntt-invert_ntt_at_layer_0_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_0_round-returns-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_0_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_0.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_0.ensures.value)
+
+pub simd-portable-invntt-invert_ntt_at_layer_1_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_1_round-returns-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_1_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_1.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_1.ensures.value)
+
+pub simd-portable-invntt-invert_ntt_at_layer_2_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_2_round-returns-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_2_round-returns known =
+  rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_2.new
+    known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_2.ensures.value)
+
+pub simd-portable-invntt-outer_3_plus-loop-j-preserved {𝓁} : simd-portable-invntt-outer_3_plus-loop-j-preserved-goal {𝓁}
+simd-portable-invntt-outer_3_plus-loop-j-preserved known =
+  let inv = known.loop-j.invariant in
+  let j = known.loop-j.j in
+  let s = known.args.step_by in
+  let B = inv_layer_bound_factor s * 8380416 in
+  let H = 2 * inv_layer_bound_factor s * 8380416 in
+  let lengths_ok : j + s < length known.loop-j.re = omega (known.loop-j-test.is, known.requires.unnamed-1, known.ranges-loop-j.re-length) in
+  let b0 : bounded B known.element-re.value.values = (inv.2 j known.element-re.value known.element-re.is).1 (omega) (inl (omega (known.loop-j-test.is))) in
+  let b1 : bounded B known.element-re-2.value.values = (inv.2 (j + s) known.element-re-2.value known.element-re-2.is).1 (omega) (inr (omega)) in
+  let sum = bounded-add_post B B known.element-re.value.values known.element-re-2.value.values known.borrow-add.new.values
+    b0 b1 known.add.ensures.value in
+  let mont = bounded-mono 8380416 H known.borrow-montgomery_multiply_by_constant.new.values (grind (known.requires.unnamed-1))
+    known.montgomery_multiply_by_constant.ensures.value in
+  let step = outer_progress-step B H known.loop-j.re known.args.offset s j known.borrow-add.new known.borrow-montgomery_multiply_by_constant.new
+    inv.2 inv.0 known.loop-j-test.is lengths_ok (bounded-mono (B + B) H _ (omega) sum) mont in
+  let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j-end, known.loop-j-test.is, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next, set-set)
+    ( omega (inv.0)
+    , omega (known.loop-j-test.is)
+    , step
+    )
+
+pub simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved {𝓁} : simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved-goal {𝓁}
+simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let small : i < length known.loop-i.re = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length) in
+  let old : bounded (256 * 8380416) known.element-re.value.values = (inv.1 i known.element-re.value known.element-re.is).1 (omega) in
+  let new = bounded-41978 known.element-re.value.values known.borrow-montgomery_multiply_by_constant.new.values known.montgomery_multiply_by_constant.ensures.len old
+    known.montgomery_multiply_by_constant.ensures.each in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)) in
+  rw (known.wide_words.address_space, next)
+    ( omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)
+    , progress-set _ _ known.loop-i.re i known.borrow-montgomery_multiply_by_constant.new inv.1 small new
+    )
+
+pub simd-portable-invntt-invert_ntt_montgomery-returns {𝓁} : simd-portable-invntt-invert_ntt_montgomery-returns-goal {𝓁}
+simd-portable-invntt-invert_ntt_montgomery-returns known =
+  let inv = known.loop-i.invariant in
+  rw known.end-re (progress-done _ _ known.loop-i.re known.loop-i.i inv.1
+    (omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)))

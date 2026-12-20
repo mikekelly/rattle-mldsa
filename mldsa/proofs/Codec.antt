@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Codec ⦃this_target : ThisTarget⦄ where
+
+-- Answers for src/encoding/.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.mldsa.crate.proofs.Lemmas use changed_below-new, hint-room, hint-row, sums-take-next
+from Rattle.mldsa.specs use sums, sum, rows_ranged
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use get_elem?, set, lengths, take_of_length-le
+from Rattle.mldsa.crate.needs use
+    encoding-error-deserialize-returns-goal,
+    encoding-gamma1-deserialize-returns-goal,
+    encoding-t0-deserialize-returns-goal,
+    encoding-t1-deserialize-returns-goal,
+    encoding-verification_key-deserialize-returns-goal,
+    encoding-signature-deserialize-returns-goal,
+    encoding-signature-serialize-overflow_add-offset-then-hint-eq1-goal,
+    encoding-signature-serialize-in_bounds-signature-goal,
+    encoding-signature-serialize-overflow_add-true_hints_seen-goal,
+    encoding-signature-serialize-cast-signature-2-goal,
+    encoding-signature-serialize-loop-i-2-preserved-goal
+
+pub encoding-error-deserialize-returns {𝓁} : encoding-error-deserialize-returns-goal {𝓁}
+encoding-error-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub encoding-gamma1-deserialize-returns {𝓁} : encoding-gamma1-deserialize-returns-goal {𝓁}
+encoding-gamma1-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub encoding-t0-deserialize-returns {𝓁} : encoding-t0-deserialize-returns-goal {𝓁}
+encoding-t0-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub encoding-t1-deserialize-returns {𝓁} : encoding-t1-deserialize-returns-goal {𝓁}
+encoding-t1-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+-- ---- signature::serialize: the hint's ones fit their section.
+
+pub encoding-signature-serialize-in_bounds-signature {𝓁} : encoding-signature-serialize-in_bounds-signature-goal {𝓁}
+encoding-signature-serialize-in_bounds-signature known =
+  let inv = known.loop-j.invariant in
+  let one : get_elem? known.element-hint.value known.loop-j.j ≡ Some (pos 1) = rw (← known.if-hint-eq1.is) known.element-hint-2.is in
+  let room = hint-room known.args.hint.now known.args.rows_in_a known.loop-i-2.i known.loop-j.j known.element-hint.value
+    known.requires.unnamed-5.0 known.loop-i-2-test.is known.element-hint.is one in
+  let count = inv.1 known.element-hint.value known.element-hint.is in
+  let le : known.loop-j.true_hints_seen + 1 ≤ known.args.max_ones_in_hint = grind (signed, room, count, known.requires.unnamed-5.1) in
+  omega (le, known.requires.unnamed-3, inv.0, known.loop-j.signature-keeps_length,
+    known.loop-i-2.signature-keeps_length, known.loop-i.signature-keeps_length, known.borrow-index.length, known.loop-i-test.is)
+
+pub encoding-signature-serialize-overflow_add-offset-then-hint-eq1 {𝓁} : encoding-signature-serialize-overflow_add-offset-then-hint-eq1-goal {𝓁}
+encoding-signature-serialize-overflow_add-offset-then-hint-eq1 known =
+  let fits = encoding-signature-serialize-in_bounds-signature known in
+  omega (fits, known.ranges-loop-j.signature-length, known.wide_words.address_space)
+
+pub encoding-signature-serialize-overflow_add-true_hints_seen {𝓁} : encoding-signature-serialize-overflow_add-true_hints_seen-goal {𝓁}
+encoding-signature-serialize-overflow_add-true_hints_seen known =
+  let inv = known.loop-j.invariant in
+  let one : get_elem? known.element-hint.value known.loop-j.j ≡ Some (pos 1) = rw (← known.if-hint-eq1.is) known.element-hint-2.is in
+  let room = hint-room known.args.hint.now known.args.rows_in_a known.loop-i-2.i known.loop-j.j known.element-hint.value
+    known.requires.unnamed-5.0 known.loop-i-2-test.is known.element-hint.is one in
+  let count = inv.1 known.element-hint.value known.element-hint.is in
+  let le : known.loop-j.true_hints_seen + 1 ≤ known.args.max_ones_in_hint = grind (signed, room, count, known.requires.unnamed-5.1) in
+  omega (le, known.requires.unnamed-2, known.wide_words.address_space)
+
+pub encoding-signature-serialize-cast-signature-2 {𝓁} : encoding-signature-serialize-cast-signature-2-goal {𝓁}
+encoding-signature-serialize-cast-signature-2 known =
+  let inv = known.loop-j.invariant in
+  let r = known.element-hint.value in
+  let whole : take known.loop-j.j r ≡ r = take_of_length-le r (omega (known.loop-j-test.is, known.len.ensures.value)) in
+  let count : pos known.loop-j.true_hints_seen ≡ sums (take known.loop-i-2.i known.args.hint.now) +ℤ sum r =
+    rw (← whole) (inv.1 r known.element-hint.is) in
+  let row = hint-row known.args.hint.now known.args.rows_in_a known.loop-i-2.i r known.requires.unnamed-5.0 known.loop-i-2-test.is known.element-hint.is in
+  let le : known.loop-j.true_hints_seen ≤ known.args.max_ones_in_hint = grind (signed, row, count, known.requires.unnamed-5.1) in
+  omega (le, known.requires.unnamed-2)
+
+pub encoding-signature-serialize-loop-i-2-preserved {𝓁} : encoding-signature-serialize-loop-i-2-preserved-goal {𝓁}
+encoding-signature-serialize-loop-i-2-preserved known =
+  let inv = known.loop-j.invariant in
+  let r = known.element-hint.value in
+  let whole : take known.loop-j.j r ≡ r = take_of_length-le r (omega (known.loop-j-test.is, known.len.ensures.value)) in
+  let count : pos known.loop-j.true_hints_seen ≡ sums (take known.loop-i-2.i known.args.hint.now) +ℤ sum r =
+    rw (← whole) (inv.1 r known.element-hint.is) in
+  let next = sums-take-next known.args.hint.now known.loop-i-2.i r known.element-hint.is in
+  ( inv.0
+  , grind (count, next, known.ranges-loop-i-2.i, known.loop-i-2-test.is, known.wide_words.address_space, known.requires.unnamed-2)
+  )
+
+pub encoding-verification_key-deserialize-returns {𝓁} : encoding-verification_key-deserialize-returns-goal {𝓁}
+encoding-verification_key-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.t1.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.requires.unnamed-1.0) in
+  rw known.end-t1 (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2)
+
+pub encoding-signature-deserialize-returns {𝓁} : encoding-signature-deserialize-returns-goal {𝓁}
+encoding-signature-deserialize-returns known =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.out_signer_response.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.requires.unnamed-3.1) in
+  let hint_ok : rows_ranged (pos 0) (pos 1) known.after-loop-i-2.out_hint =
+    elim known.after-loop-i-2.branch [
+      inl first ↦ rw first.out_hint-is known.loop-i-2.invariant.1
+    | inr rest ↦ elim rest [
+        inl second ↦ rw second.out_hint-is second.loop-j.invariant.1
+      | inr third ↦ rw third.out_hint-is known.loop-i-2.invariant.1
+      ]
+    ] in
+  rw (known.end-out_signer_response, known.end-out_hint)
+    ( λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2
+    , hint_ok
+    )

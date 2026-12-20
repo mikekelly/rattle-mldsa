@@ -1,0 +1,31 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/ntt.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{polynomial::PolynomialRingElement, simd::portable};
+
+#[inline(always)]
+pub(crate) fn ntt(re: &mut PolynomialRingElement)
+    requires { specs.units_bounded (specs.ntt_bound 0) re.old.simd_units }
+    ensures { specs.units_bounded (specs.ntt_bound 8) re.new.simd_units }
+{
+    portable::ntt::ntt(&mut re.simd_units);
+}
+
+#[inline(always)]
+pub(crate) fn invert_ntt_montgomery(re: &mut PolynomialRingElement)
+    requires { specs.units_bounded 8380416 re.old.simd_units }
+    ensures { specs.units_bounded 4211178 re.new.simd_units }
+{
+    portable::invntt::invert_ntt_montgomery(&mut re.simd_units);
+}
+
+#[inline(always)]
+pub(crate) fn ntt_multiply_montgomery(lhs: &mut PolynomialRingElement, rhs: &PolynomialRingElement)
+    requires { specs.units_products_within (8380416 * 2 ^ 31) lhs.old.simd_units rhs.now.simd_units }
+    ensures { specs.units_bounded 8380416 lhs.new.simd_units }
+{
+    for i in 0..lhs.simd_units.len() {
+        portable::arithmetic::montgomery_multiply(&mut lhs.simd_units[i], &rhs.simd_units[i]);
+    }
+}

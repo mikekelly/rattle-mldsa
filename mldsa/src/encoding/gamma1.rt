@@ -1,0 +1,43 @@
+// Ported from Cryspen libcrux, libcrux-ml-dsa/src/encoding/gamma1.rs (ba253df469d8).
+// Copyright Cryspen. Licensed under the Apache License, Version 2.0.
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+use crate::{polynomial::PolynomialRingElement, simd::portable::encoding::gamma1};
+
+ghost { from RattleIntegers.Integer use neg_ℤ };
+
+#[inline(always)]
+pub(crate) fn serialize(
+    re: &PolynomialRingElement,
+    serialized: &mut [u8], // OUTPUT_BYTES
+    gamma1_exponent: usize,
+)
+    requires { (gamma1_exponent ≡ 19) × (length serialized.old ≡ 640) }
+    requires { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) re.now.simd_units }
+    ensures { length serialized.new ≡ length serialized.old }
+{
+    // Rattle: libcrux's `cloop!` over `re.simd_units.iter().enumerate()`, in its index form.
+    for i in 0..re.simd_units.len() {
+        let simd_unit = &re.simd_units[i];
+        gamma1::serialize(
+            simd_unit,
+            &mut serialized[i * (gamma1_exponent + 1)..(i + 1) * (gamma1_exponent + 1)],
+            gamma1_exponent,
+        );
+    }
+}
+
+// Rattle: libcrux's parameter `result` is `output`.
+#[inline(always)]
+pub(crate) fn deserialize(gamma1_exponent: usize, serialized: &[u8], output: &mut PolynomialRingElement)
+    requires { (gamma1_exponent ≡ 19) × (length serialized.now ≡ 640) }
+    ensures { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) output.new.simd_units }
+{
+    for i in 0..output.simd_units.len() {
+        gamma1::deserialize(
+            &serialized[i * (gamma1_exponent + 1)..(i + 1) * (gamma1_exponent + 1)],
+            &mut output.simd_units[i],
+            gamma1_exponent,
+        );
+    }
+}
