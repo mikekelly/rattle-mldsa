@@ -2,12 +2,14 @@
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
 and every function except the three rejection samplers and their callers is proved total. On top
-of that, the arithmetic, rounding and hint, norm-check and encoding kernels have functional
-contracts that cite the FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
+of that, the arithmetic, rounding and hint, norm-check and encoding kernels, and the encodings of
+public keys and signatures and the decoding of s₁ and s₂, have functional contracts that cite the
+FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
 as `fips`), as rattle-mlkem's kernels cite the FIPS 203 twin. Each is proved for every input that
 its `requires` admits, and the build checks every proof; nothing here is `proved = False`,
 `unproved` or an axiom, and no step limit is raised. The proofs are in `mldsa/proofs/`, and the
-`specs.X` names in `mldsa/specs/Lib.antt`.
+`specs.X` names in `mldsa/specs/Lib.antt` (those that only invariants use, such as `units_bytes`,
+`hint_after_row` and `hint_unpack_row`, need not be trusted).
 
 ## How the code's values are read as the twin's
 
@@ -199,32 +201,38 @@ signature::set_hint(out_hint, i, j)
     ensures exact { out_hint.new ≡ set out_hint.old i (set (get_or out_hint.old i []) j (pos 1)) }
 ```
 
-s₁'s and s₂'s decoding as skDecode (Algorithm 25) reads them, of_fn over their polynomials of
-BitUnpack(·, η, η); w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
-pkDecode's t₁ (Algorithm 23) from the bytes after ρ, the whole of sigEncode (Algorithm 26),
-hint section (HintBitPack, Algorithm 20) included, and sigDecode's c̃ and z (Algorithm 27), whether
-the hint then decodes or not. The decoder's result is `Ok` exactly when the twin's HintBitUnpack
-(Algorithm 21) gives a hint, which is then the code's, and `MalformedHintError` exactly when it
-gives ⊥: FIPS 204's refusals of a count that decreases or exceeds ω, of indices that do not
-increase within a row, and of non-zero padding (`hint` clause, for a hint buffer that is zeros on
-entry, as HintBitUnpack starts from zeros).
-sigEncode's contract asks that the hint section be zeros on entry, as HintBitPack starts from
-0^(ω + k) and writes only the positions that it uses; `sign` clears the signature before signing.
-For HintBitPack, the loops' invariants say that what is left of the twin's recursion
+In FIPS 204's terms:
+
+- s₁'s and s₂'s decoding, as skDecode (Algorithm 25) reads them: of_fn over their polynomials of
+  BitUnpack(·, η, η);
+- w1Encode (Algorithm 28) of the commitment;
+- pkEncode (Algorithm 22) of the public key, and pkDecode's t₁ (Algorithm 23) from the bytes
+  after ρ;
+- the whole of sigEncode (Algorithm 26), its hint section HintBitPack (Algorithm 20) included. The
+  contract asks that the hint section be zeros on entry, as HintBitPack starts from 0^(ω + k) and
+  writes only the positions that it uses; `sign` clears the signature before signing;
+- sigDecode (Algorithm 27): c̃ and z, whether or not the hint then decodes; and the hint itself.
+  The decoder returns `Ok` exactly when the twin's HintBitUnpack (Algorithm 21) gives a hint, which
+  is then the one decoded, and `MalformedHintError` exactly when it gives ⊥: FIPS 204's refusals
+  of a count that decreases or exceeds ω, of indices that do not increase within a row, and of
+  non-zero padding. The `hint` clause asks that the hint buffer be zeros on entry, as
+  HintBitUnpack starts from zeros.
+
+How: `lend-step-g` and `lend-step-a` (as `lend-step`, a polynomial at a time, and after ρ for
+pkEncode), `map-indices` and `of_fn-map` (of_fn over a vector's indices is a map over it), and,
+for pkDecode, that the twin's `slice pk (32 + 320 i) 320` is the code's
+`serialized[320 i..320 (i + 1)]` when `serialized = pk[32..]`. For HintBitPack
+(`proofs/SigCodec.antt`), the loops' invariants say that what is left of the twin's recursion
 (`HintBitPack_i`, and `hint_after_row` inside a row), run from the code's Index and hint section,
-gives the twin's HintBitPack: each step of the code is one step of the twin's
-(`hint-step-0`, `hint-step-1`, `hint-row-done`), and a write at `offset + x` is a write at x of the
-section (`drop-set`) that leaves what is before it (`take-set-hi`). HintBitUnpack is proved the
-same way (`proofs/HintCodec.antt`): the invariants of the decoder's three loops say that what is
-left of the twin's recursion (`HintBitUnpack_i`, `hint_unpack_row` inside a row, and
+gives the twin's HintBitPack: each step of the code is one step of the twin's (`hint-step-0`,
+`hint-step-1`, `hint-row-done`), and a write at `offset + x` of the signature is a write at x of
+its hint section (`drop-set`) that leaves what is before it (`take-set-hi`). HintBitUnpack
+(`proofs/HintCodec.antt`) is proved the same way: the invariants of the decoder's three loops say
+that what is left of the twin's recursion (`HintBitUnpack_i`, `hint_unpack_row` inside a row, and
 `HintBitUnpack_rest`), from the code's state, gives the twin's result, and, once the code has set
 `malformed_hint`, that the twin's result is ⊥; each refusal of the code is one of the twin's
 (`row-refuse`, `row-bad`, `rest-bad`), and each accepted step one of its steps (`row-start`,
-`row-step`, `row-done`, `rest-step`). `set_hint` gains an exact contract for this. How: `lend-step-g` and `lend-step-a` (the
-same as `lend-step`, one polynomial a step, after ρ for pkEncode), `map-indices` and `of_fn-map`
-(of_fn over a vector's indices is a map over it), and, for pkDecode, that the twin's
-`slice pk (32 + 320 i) 320` is the code's `serialized[320 i..320 (i + 1)]` when
-`serialized = pk[32..]`.
+`row-step`, `row-done`, `rest-step`). `set_hint` gains an exact contract for this.
 
 ## Bugs planted to show that the contracts can fail
 

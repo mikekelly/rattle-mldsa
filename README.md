@@ -219,7 +219,7 @@ To believe the proved claims, read:
   `rows_ranged`, `ntt_bound`, `mont_of`, `sums`), and the representation, which says how the
   code's integers, SIMD units and polynomials are read as the twin's elements of ℤ_q, bit
   strings and polynomials (`zq`, `MONT_R_INV`, `power2rounded`, `decomposed`, `norm_below`,
-  `unit_bits_of`, `unit_bits`, `unit_bitpack`, `units_bytes`, `flatten`, `poly`);
+  `unit_bits_of`, `unit_bits`, `unit_bitpack`, `flatten`, `poly`);
 - the twin, `fips204/specs/Fips204.antt`, against FIPS 204
   ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) is our reading of it), and the FIPS 202 twin of
   rattle-sha3 that it builds on;
