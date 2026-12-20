@@ -39,15 +39,14 @@ twin's `BitUnpack_i` reads); contracts on a polynomial cite the twin's functions
 | Function | Contract (added to the bounds it already ensured) | In FIPS 204 terms |
 |---|---|---|
 | `montgomery_reduce_element(value)` | `ensures residue { specs.zq result ≡ fips.mul_q (specs.zq value) specs.MONT_R_INV }` | value · 2⁻³² in ℤ_q |
-| `montgomery_multiply_fe_by_fer(fe, fer)` | `ensures residue { specs.zq result ≡ fips.mul_q (specs.zq (fe *ℤ fer)) specs.MONT_R_INV }` | fe · fer · 2⁻³² |
-| `montgomery_multiply_by_constant(u, c)`, `montgomery_multiply(lhs, rhs)` | for each coefficient a (and b) and its new value: `specs.zq b ≡ fips.mul_q (specs.zq (a *ℤ c)) specs.MONT_R_INV` | coefficientwise a · c · 2⁻³² |
+| `montgomery_multiply_fe_by_fer(fe, fer)` | `ensures residue { specs.zq result ≡ fips.mul_q (fips.mul_q (specs.zq fe) (specs.zq fer)) specs.MONT_R_INV }` | fe · fer · 2⁻³² |
+| `montgomery_multiply_by_constant(u, c)`, `montgomery_multiply(lhs, rhs)` | for each coefficient a (and c, or b) and its new value: `specs.zq b ≡ fips.mul_q (fips.mul_q (specs.zq a) (specs.zq c)) specs.MONT_R_INV` | coefficientwise a · c · 2⁻³² |
 | `barrett_reduce_element(fe)`, `barrett_reduce_simd_unit` | `ensures residue { specs.zq result ≡ specs.zq fe }` (and per coefficient) | the same element of ℤ_q (its exact value was already stated) |
 | `add`, `subtract` | per coefficient: `specs.zq c ≡ fips.add_q (specs.zq a) (specs.zq b)` (`sub_q`) | a + b, a − b in ℤ_q (the integer sums were already exact) |
 | `shift_left_then_reduce` | per coefficient: `specs.zq b ≡ fips.mul_q (specs.zq a) (2 ^ fips.d)` | t₁ · 2^d in ℤ_q |
 
-The Montgomery contracts state the residue of the integer product, `zq (a *ℤ b)`, rather than the
-product of residues; the two are equal mod q, but that general lemma (with signs) is not proved
-here. The results keep the bounds that the contracts already gave, so they need not be reduced:
+The residue of an integer product is the product of the residues (`zq-mul`, from Rattle's
+`modulo-mul`). The results keep the bounds that the contracts already gave, so they need not be reduced:
 a residue clause says which element of ℤ_q a result stands for.
 
 How: the default tactic proves `montgomery_reduce_element`'s residue from its body (that

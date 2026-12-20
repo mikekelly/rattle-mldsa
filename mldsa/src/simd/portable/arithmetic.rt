@@ -87,7 +87,7 @@ pub(crate) fn montgomery_multiply_fe_by_fer(
 ) -> FieldElement
     requires { specs.within 4190208 fer }
     ensures { specs.within 8380416 result }
-    ensures residue { specs.zq result ≡ fips.mul_q (specs.zq (fe *ℤ fer)) specs.MONT_R_INV }
+    ensures residue { specs.zq result ≡ fips.mul_q (fips.mul_q (specs.zq fe) (specs.zq fer)) specs.MONT_R_INV }
 {
     montgomery_reduce_element((fe as i64) * (fer as i64))
 }
@@ -100,7 +100,7 @@ pub(crate) fn montgomery_multiply_by_constant(simd_unit: &mut Coefficients, c: i
     ensures len { length simd_unit.new.values ≡ length simd_unit.old.values }
     ensures residue {
         (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b
-            → specs.zq b ≡ fips.mul_q (specs.zq (a *ℤ c)) specs.MONT_R_INV
+            → specs.zq b ≡ fips.mul_q (fips.mul_q (specs.zq a) (specs.zq c)) specs.MONT_R_INV
     }
 {
     for i in 0..simd_unit.values.len() {
@@ -114,7 +114,7 @@ pub(crate) fn montgomery_multiply(lhs: &mut Coefficients, rhs: &Coefficients)
     ensures { specs.bounded 8380416 lhs.new.values }
     ensures residue {
         (i : ℕ) (a b c : ℤ) → get_elem? lhs.old.values i ≡ Some a → get_elem? rhs.now.values i ≡ Some b
-            → get_elem? lhs.new.values i ≡ Some c → specs.zq c ≡ fips.mul_q (specs.zq (a *ℤ b)) specs.MONT_R_INV
+            → get_elem? lhs.new.values i ≡ Some c → specs.zq c ≡ fips.mul_q (fips.mul_q (specs.zq a) (specs.zq b)) specs.MONT_R_INV
     }
 {
     for i in 0..lhs.values.len() {

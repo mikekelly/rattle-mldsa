@@ -34,8 +34,11 @@ from Rattle.mldsa.crate.needs use
     simd-portable-arithmetic-decompose_element-returns-clause-twin-goal,
     simd-portable-arithmetic-use_one_hint-returns-clause-twin-goal,
     simd-portable-arithmetic-use_hint-returns-clause-twin-goal,
-    simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin-goal
-from Rattle.mldsa.crate.proofs.Twin use decompose-γ, usehint-γ, decompose-low, decompose-top, and15-mod, abs_q-range
+    simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin-goal,
+    simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-clause-residue-goal,
+    simd-portable-arithmetic-montgomery_multiply_by_constant-returns-clause-residue-goal,
+    simd-portable-arithmetic-montgomery_multiply-returns-clause-residue-goal
+from Rattle.mldsa.crate.proofs.Twin use decompose-γ, usehint-γ, decompose-low, decompose-top, and15-mod, abs_q-range, zq-mul
 from Rattle.mldsa.crate.proofs.Lemmas use same-at
 from Rattle.mldsa.specs use zq, in_range
 from Rattle.fips204.specs.Fips204 use ML_DSA_65
@@ -252,3 +255,23 @@ simd-portable-arithmetic-infinity_norm_exceeds-returns-clause-twin known b be bd
       let zero : r ≡ 0 = inv.2 up in
       grind (zero)
   )
+
+pub simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-clause-residue {𝓁} : simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-clause-residue-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply_fe_by_fer-returns-clause-residue known =
+  grind (known.montgomery_reduce_element.ensures.residue, zq-mul known.args.fe known.args.fer)
+
+pub simd-portable-arithmetic-montgomery_multiply_by_constant-returns-clause-residue {𝓁} : simd-portable-arithmetic-montgomery_multiply_by_constant-returns-clause-residue-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply_by_constant-returns-clause-residue known k a b at_a at_b =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.simd_unit.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c = changed_below-old _ _ _ _ inv.1 long k a at_a in
+  let same : b ≡ c.0 = grind (known.end-simd_unit, at_b, c.1) in
+  grind (c.2.2, same, zq-mul a known.args.c)
+
+pub simd-portable-arithmetic-montgomery_multiply-returns-clause-residue {𝓁} : simd-portable-arithmetic-montgomery_multiply-returns-clause-residue-goal {𝓁}
+simd-portable-arithmetic-montgomery_multiply-returns-clause-residue known k a b d at_a at_b at_d =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.lhs.old.values ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c = changed_below-old _ _ _ _ inv.1 long k a at_a in
+  let same : d ≡ c.0 = grind (known.end-lhs, at_d, c.1) in
+  grind (c.2.1 b at_b, same, zq-mul a b)
