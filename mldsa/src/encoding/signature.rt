@@ -9,6 +9,8 @@ use crate::{
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { from native.List use take };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 /// Rattle: the hint's rows are zeros and ones, and the ones in the first `rows_in_a` rows number
 /// at most `max_ones_in_hint`, so each write of an index stays in the signature's hint section.
@@ -85,6 +87,11 @@ pub(crate) fn deserialize(
     requires { specs.rows_ranged (pos 0) (pos 1) out_hint.old }
     ensures { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) out_signer_response.new × specs.rows_ranged (pos 0) (pos 1) out_hint.new }
     ensures { (length out_commitment_hash.new ≡ length out_commitment_hash.old) × (length out_hint.new ≡ length out_hint.old) }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
+            → (take commitment_hash_size out_commitment_hash.new ≡ (fips.sigDecode p serialized.now).0)
+              × (map specs.poly out_signer_response.new ≡ (fips.sigDecode p serialized.now).1)
+    }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == signature_size)` is a `requires`.
 

@@ -18,9 +18,9 @@ from Rattle.mldsa.crate.proofs.Compose use lend-step-g, lend-step-a, map-indices
 from Rattle.mldsa.crate.proofs.Lemmas use changed_below-new
 from Rattle.fips204.specs.Fips204 use SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, w1Encode, γ₂, k, vec_at, ML_DSA_44, ML_DSA_65, ML_DSA_87
 from Rattle.fips202.specs.Fips202 use of_fn, indices
-from Rattle.fips204.specs.Fips204 use pkEncode, pkDecode, slice, SimpleBitUnpack
+from Rattle.fips204.specs.Fips204 use pkEncode, pkDecode, slice, SimpleBitUnpack, sigDecode, BitUnpack, γ₁, ℓ, λ_
 from std.List use append_assoc, append-nil
-from native.List use drop-take, drop-drop
+from native.List use drop-take, drop-drop, take-take
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.specs use poly
 from Rattle.core.specs.Sequences.Slice use between
@@ -50,7 +50,8 @@ from Rattle.mldsa.crate.needs use
     encoding-verification_key-generate_serialized-loop-i-init-goal,
     encoding-verification_key-generate_serialized-loop-i-preserved-goal,
     encoding-verification_key-generate_serialized-returns-clause-twin-goal,
-    encoding-verification_key-deserialize-returns-clause-twin-goal
+    encoding-verification_key-deserialize-returns-clause-twin-goal,
+    encoding-signature-deserialize-returns-clause-twin-goal
 
 pub encoding-t1-serialize-loop-i-preserved {𝓁} : encoding-t1-serialize-loop-i-preserved-goal {𝓁}
 encoding-t1-serialize-loop-i-preserved known =
@@ -422,3 +423,51 @@ encoding-verification_key-deserialize-returns-clause-twin known p pk kp ser =
       grind (cc.2.1, sl) in
   let m = map-indices poly (λ i. SimpleBitUnpack (slice pk (32 + 320 * i) 320) 1023) ts 0 (k p) (grind (lt)) each in
   rw (known.end-t1, pk-decode-is p pk) (grind (m))
+
+sig-decode-z : (p : FipsParameterSet) → γ₁ p ≡ 524288 → (σ : List ℕ)
+  → (sigDecode p σ).1 ≡ of_fn (ℓ p) (λ i. BitUnpack (slice σ (λ_ p / 4 + 640 * i) 640) 524287 524288)
+unfolding sigDecode
+sig-decode-z ML_DSA_44 g σ = absurd (grind (g))
+sig-decode-z ML_DSA_65 g σ = refl
+sig-decode-z ML_DSA_87 g σ = refl
+
+sig-decode-c : (p : FipsParameterSet) (σ : List ℕ) → (sigDecode p σ).0 ≡ slice σ 0 (λ_ p / 4)
+unfolding sigDecode
+sig-decode-c p σ = refl
+
+pub encoding-signature-deserialize-returns-clause-twin {𝓁} : encoding-signature-deserialize-returns-clause-twin-goal {𝓁}
+encoding-signature-deserialize-returns-clause-twin known p lp chs g1 =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.out_signer_response.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.requires.unnamed-3.1) in
+  let σ = known.args.serialized.now in
+  let C = known.args.commitment_hash_size in
+  let front = known.split_at-commitment_hash.ensures.front in
+  let rest = known.split_at-commitment_hash.ensures.rest in
+  let srs = known.split_at-signer_response_serialized.ensures.front in
+  let lends = known.index.ensures.value in
+  let cp = known.copy_from_slice.ensures.value in
+  let lσ : C ≤ length σ = grind (known.requires) in
+  let lpart : length known.index.result.new ≡ C = grind (cp, front, lengths, lσ) in
+  let ns : known.borrow-index.new ≡ (take 0 (take (0 + C) known.args.out_commitment_hash.old) ++ known.index.result.new)
+      ++ drop (0 + C) known.args.out_commitment_hash.old = grind (lends.1) in
+  let st = lend-step-a known.args.out_commitment_hash.old known.index.result.new known.borrow-index.new [] (take C σ) 0 C lpart
+    (grind (known.requires)) ns (grind) (cp ∙ front) in
+  let cpart : take C known.args.out_commitment_hash.new ≡ take C σ = rw known.end-out_commitment_hash (grind (st)) in
+  let ts = known.loop-i.out_signer_response in
+  let lt : length ts ≡ ℓ p = grind (known.loop-i.out_signer_response-keeps_length, known.requires, lp) in
+  let each : (i : ℕ) (b : _) → get_elem? ts i ≡ Some b → poly b ≡ BitUnpack (slice σ (λ_ p / 4 + 640 * i) 640) 524287 524288 =
+    λ i b at.
+      let cc = changed_below-new _ _ _ _ inv.1 long i b at in
+      let below : i < known.args.columns_in_a = grind (at_bound ts i at, lt, lp) in
+      let tt = take-take ((i + 1) * 640) (640 * known.args.columns_in_a) (drop C σ) in
+      let dt = drop-take (i * 640) ((i + 1) * 640) (drop C σ) in
+      let dd = drop-drop (i * 640) C σ in
+      let e1 : min ((i + 1) * 640) (640 * known.args.columns_in_a) ≡ (i + 1) * 640 = grind (below) in
+      let e2 : (i + 1) * 640 - i * 640 ≡ 640 = omega in
+      let e3 : C + i * 640 ≡ λ_ p / 4 + 640 * i = grind (chs) in
+      grind (cc.2.1, srs, rest, tt, dt, dd, e1, e2, e3, known.requires)
+  in
+  let m = map-indices poly (λ i. BitUnpack (slice σ (λ_ p / 4 + 640 * i) 640) 524287 524288) ts 0 (ℓ p) (grind (lt)) each in
+  ( grind (cpart, sig-decode-c p σ, chs)
+  , rw (known.end-out_signer_response, sig-decode-z p g1 σ) (grind (m))
+  )

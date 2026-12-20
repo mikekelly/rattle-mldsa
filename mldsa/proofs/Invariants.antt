@@ -56,7 +56,7 @@ from Rattle.mldsa.specs use
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use zq, mont_mul_q, power2rounded, decomposed, units_bytes, poly
-from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack
+from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 
@@ -534,7 +534,9 @@ encoding-signature-serialize = record {
 abbrev pub encoding-signature-deserialize {𝓁} : encoding-signature-deserialize-given {𝓁, _}
 encoding-signature-deserialize = record {
   loop-i = λ now. (length now.out_signer_response.old ≡ now.args.columns_in_a)
-    × changed_below (λ k a b. units_ranged (neg_ℤ (pos 524287)) (pos 524288) b.simd_units)
+    × changed_below (λ k a b. units_ranged (neg_ℤ (pos 524287)) (pos 524288) b.simd_units
+        × (poly b ≡ BitUnpack (between now.signer_response_serialized.now (k * now.args.gamma1_ring_element_size)
+            ((k + 1) * now.args.gamma1_ring_element_size)) 524287 524288))
         now.args.out_signer_response.old now.out_signer_response.old now.i;
   loop-i-2 = λ now. (length now.out_hint.old ≡ now.args.rows_in_a) × rows_ranged (pos 0) (pos 1) now.out_hint.old
     × (now.previous_true_hints_seen ≤ now.args.max_ones_in_hint);

@@ -173,10 +173,15 @@ verification_key::generate_serialized(ρ, t1, pk)
 verification_key::deserialize(k, size, s, t1)
     ensures twin { (p : fips.ParameterSet) (pk : List ℕ) → fips.k p ≡ rows_in_a → serialized.now ≡ drop 32 pk
                    → map specs.poly t1.new ≡ (fips.pkDecode p pk).1 }
+signature::deserialize(…, serialized, out_commitment_hash, out_signer_response, out_hint) -> Result
+    ensures twin { (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288
+                   → (take commitment_hash_size out_commitment_hash.new ≡ (fips.sigDecode p serialized.now).0)
+                     × (map specs.poly out_signer_response.new ≡ (fips.sigDecode p serialized.now).1) }
 ```
 
-w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key, and
-pkDecode's t₁ (Algorithm 23) from the bytes after ρ. How: `lend-step-g` and `lend-step-a` (the
+w1Encode (Algorithm 28) of the commitment, pkEncode (Algorithm 22) of the public key,
+pkDecode's t₁ (Algorithm 23) from the bytes after ρ, and sigDecode's c̃ and z (Algorithm 27), whether
+the hint then decodes or not (its decoding, HintBitUnpack, has no functional contract). How: `lend-step-g` and `lend-step-a` (the
 same as `lend-step`, one polynomial a step, after ρ for pkEncode), `map-indices` and `of_fn-map`
 (of_fn over a vector's indices is a map over it), and, for pkDecode, that the twin's
 `slice pk (32 + 320 i) 320` is the code's `serialized[320 i..320 (i + 1)]` when
@@ -208,6 +213,7 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | a polynomial's t1 encoding taking the units in reverse; the commitment's always unit 0 | both refused |
 | t0's polynomial decoder reading the chunks in reverse | the loop's invariant refused |
 | pkEncode always encoding t1[0] | refused |
+| sigDecode reading every z[i] from the first 640 bytes | the loop's invariant refused |
 
 ## What is not proved
 
@@ -219,8 +225,8 @@ state the code's own byte expressions, so a changed expression no longer fits th
   bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
   units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
   with the factor 2³² explicit.
-- **The signature's encoding and decoding**, whose hint section is HintBitPack and HintBitUnpack
-  with its refusals (Algorithms 20, 21); **skEncode and skDecode**, which also hash pk; and the
+- **The signature's encoding, and the hint of its decoding**: HintBitPack and HintBitUnpack, with
+  HintBitUnpack's refusals (Algorithms 20, 21), and so sigEncode and sigDecode's h; **skEncode and skDecode**, which also hash pk; and the
   samplers, hashing, key generation, signing and verification end to end: tested only.
 - Vector-level Power2Round, Decompose and UseHint (`arithmetic::power2round_vector` and the like)
   have their per-coefficient contracts through the unit functions, but no contract in terms of the

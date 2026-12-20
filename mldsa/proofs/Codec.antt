@@ -121,6 +121,6 @@ encoding-signature-deserialize-returns known =
       ]
     ] in
   rw (known.end-out_signer_response, known.end-out_hint)
-    ( λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2
+    ( λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2.0
     , hint_ok
     )
