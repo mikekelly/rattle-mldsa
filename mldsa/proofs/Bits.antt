@@ -19,7 +19,8 @@ from RattleIntegers.Integer use positive_part, floor_div
 from RattleLanguage.Operators use bitwise, wrap
 from RattleLanguage.Syntax use i32
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
-from Rattle.mldsa.crate.proofs.Lemmas use and-pos
+from Rattle.mldsa.crate.proofs.Lemmas use and-pos, or-pos
+from Rattle.mldsa.crate.proofs.Twin use zq-sub
 
 -- IntegerToBits(x, c) ‖ IntegerToBits(y, m) is IntegerToBits(x + 2^c · y, c + m), for x < 2^c.
 pub itb-append : (c x y m : ℕ) → x < 2 ^ c → IntegerToBits x c ++ IntegerToBits y m ≡ IntegerToBits (x + 2 ^ c * y) (c + m)
@@ -276,3 +277,73 @@ t0-unpack M =
     (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192)))
     (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192)))
     (ap (sub_q 4096) (bti13 (M / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 / 8192)))
+
+pub bti3 : (x : ℕ) → BitsToInteger (IntegerToBits x 3) 3 ≡ x % 8
+bti3 x =
+  let d0 : x / 2 ^ 0 ≡ 2 * (x / 2 ^ 1) + (x / 2 ^ 0) % 2 = omega in
+  let d1 : x / 2 ^ 1 ≡ 2 * (x / 2 ^ 2) + (x / 2 ^ 1) % 2 = omega in
+  let d2 : x / 2 ^ 2 ≡ 2 * (x / 2 ^ 3) + (x / 2 ^ 2) % 2 = omega in
+  let whole : x ≡ 8 * (x / 2 ^ 3) + x % 8 = omega in
+  grind (bit-at x 3 0 (omega), bit-at x 3 1 (omega), bit-at x 3 2 (omega), d0, d1, d2, whole)
+
+-- η = 2's decoding of 3 bytes, whose number is M: eight 3-bit values, 2 − each in ℤ_q.
+pub eta2-unpack : (M : ℕ) → unpack_list 8 2 3 M ≡ sub_q 2 (M % 8) ∷ sub_q 2 (M / 8 % 8) ∷ sub_q 2 (M / 8 / 8 % 8) ∷ sub_q 2 (M / 8 / 8 / 8 % 8) ∷ sub_q 2 (M / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 (M / 8 / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 (M / 8 / 8 / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 (M / 8 / 8 / 8 / 8 / 8 / 8 / 8 % 8) ∷ []
+eta2-unpack M =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (ap (sub_q 2) (bti3 (M)))
+    (ap (sub_q 2) (bti3 (M / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8 / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8 / 8 / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8 / 8 / 8 / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8 / 8 / 8 / 8 / 8)))
+    (ap (sub_q 2) (bti3 (M / 8 / 8 / 8 / 8 / 8 / 8 / 8)))
+
+-- Two bit fields in one byte, the high one first.
+pub or-hl : (k hi lo : ℕ) → lo < 2 ^ k → hi % 2 ^ k ≡ 0 → bit_or hi lo ≡ hi + lo
+or-hl k hi lo small mult = bit_or_comm hi lo ∙ or-disjoint k lo hi small mult ∙ omega
+
+pub cons3 : {A : Type 0} (a0 a1 a2 b0 b1 b2 : A) → a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a0 ∷ a1 ∷ a2 ∷ [] ≡ b0 ∷ b1 ∷ b2 ∷ []
+cons3 a0 a1 a2 b0 b1 b2 e0 e1 e2 = grind (e0, e1, e2)
+
+pub three : (xs : List ℕ) (a0 a1 a2 : ℕ) → length xs ≡ 3 → get_elem? xs 0 ≡ Some a0 → get_elem? xs 1 ≡ Some a1 → get_elem? xs 2 ≡ Some a2
+  → xs ≡ a0 ∷ a1 ∷ a2 ∷ []
+three [] a0 a1 a2 l e0 e1 e2 = absurd (grind (l))
+three (b0 ∷ []) a0 a1 a2 l e0 e1 e2 = absurd (grind (l))
+three (b0 ∷ b1 ∷ []) a0 a1 a2 l e0 e1 e2 = absurd (grind (l))
+three (b0 ∷ b1 ∷ b2 ∷ []) a0 a1 a2 l e0 e1 e2 = grind (e0, e1, e2)
+three (b0 ∷ b1 ∷ b2 ∷ b3 ∷ rest) a0 a1 a2 l e0 e1 e2 = absurd (grind (l))
+
+pub set3 : (l : List ℕ) (a0 a1 a2 : ℕ) → length l ≡ 3 → set (set (set l 0 a0) 1 a1) 2 a2 ≡ a0 ∷ a1 ∷ a2 ∷ []
+set3 [] a0 a1 a2 l = absurd (grind (l))
+set3 (o0 ∷ []) a0 a1 a2 l = absurd (grind (l))
+set3 (o0 ∷ o1 ∷ []) a0 a1 a2 l = absurd (grind (l))
+set3 (o0 ∷ o1 ∷ o2 ∷ []) a0 a1 a2 l = refl
+set3 (o0 ∷ o1 ∷ o2 ∷ o3 ∷ rest) a0 a1 a2 l = absurd (grind (l))
+
+-- η = 2's encoding of eight 3-bit values c_i, byte by byte as the code computes it.
+pub eta2-bytes : (c0 c1 c2 c3 c4 c5 c6 c7 : ℕ) → c0 ≤ 4 → c1 ≤ 4 → c2 ≤ 4 → c3 ≤ 4 → c4 ≤ 4 → c5 ≤ 4 → c6 ≤ 4 → c7 ≤ 4
+  → (bit_or (bit_or ((c2 * 2 ^ 6) % 2 ^ 8) ((c1 * 2 ^ 3) % 2 ^ 8)) c0) ∷ (bit_or (bit_or (bit_or ((c5 * 2 ^ 7) % 2 ^ 8) ((c4 * 2 ^ 4) % 2 ^ 8)) ((c3 * 2 ^ 1) % 2 ^ 8)) (c2 / 2 ^ 2)) ∷ (bit_or (bit_or ((c7 * 2 ^ 5) % 2 ^ 8) ((c6 * 2 ^ 2) % 2 ^ 8)) (c5 / 2 ^ 1)) ∷ [] ≡ IntegerToBytes (c0 + 8 * (c1 + 8 * (c2 + 8 * (c3 + 8 * (c4 + 8 * (c5 + 8 * (c6 + 8 * (c7 + 8 * 0)))))))) 3
+eta2-bytes c0 c1 c2 c3 c4 c5 c6 c7 s0 s1 s2 s3 s4 s5 s6 s7 =
+  let x0 = or-hl 6 ((c2 * 2 ^ 6) % 2 ^ 8) ((c1 * 2 ^ 3) % 2 ^ 8) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega) in
+  let y0 = or-hl 3 (((c2 * 2 ^ 6) % 2 ^ 8) + ((c1 * 2 ^ 3) % 2 ^ 8)) c0 (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) in
+  let x1 = or-hl 7 ((c5 * 2 ^ 7) % 2 ^ 8) ((c4 * 2 ^ 4) % 2 ^ 8) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega) in
+  let y1 = or-hl 4 (((c5 * 2 ^ 7) % 2 ^ 8) + ((c4 * 2 ^ 4) % 2 ^ 8)) ((c3 * 2 ^ 1) % 2 ^ 8) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) in
+  let z1 = or-hl 1 (((c5 * 2 ^ 7) % 2 ^ 8) + ((c4 * 2 ^ 4) % 2 ^ 8) + ((c3 * 2 ^ 1) % 2 ^ 8)) (c2 / 2 ^ 2) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) in
+  let x2 = or-hl 5 ((c7 * 2 ^ 5) % 2 ^ 8) ((c6 * 2 ^ 2) % 2 ^ 8) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega) in
+  let y2 = or-hl 2 (((c7 * 2 ^ 5) % 2 ^ 8) + ((c6 * 2 ^ 2) % 2 ^ 8)) (c5 / 2 ^ 1) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) (omega (s0, s1, s2, s3, s4, s5, s6, s7)) in
+  cons3 _ _ _ _ _ _ (grind (x0, y0, s0, s1, s2, s3, s4, s5, s6, s7)) (grind (x1, y1, z1, s0, s1, s2, s3, s4, s5, s6, s7)) (grind (x2, y2, s0, s1, s2, s3, s4, s5, s6, s7))
+
+-- η = 2's decoding, coefficient by coefficient as the code computes it from bytes B0, B1, B2.
+pub eta2-decode : (B0 B1 B2 : ℕ) → B0 < 256 → B1 < 256 → B2 < 256
+  → map zq (((pos 2) -ℤ (bitwise bit_and i32 (pos B0) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (floor_div (pos B0) (2 ^ 3)) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (bitwise bit_or i32 (floor_div (pos B0) (2 ^ 6)) (wrap i32 ((pos B1) *ℤ (pos (2 ^ 2))))) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (floor_div (pos B1) (2 ^ 1)) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (floor_div (pos B1) (2 ^ 4)) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (bitwise bit_or i32 (floor_div (pos B1) (2 ^ 7)) (wrap i32 ((pos B2) *ℤ (pos (2 ^ 1))))) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (floor_div (pos B2) (2 ^ 2)) (pos 7))) ∷ ((pos 2) -ℤ (bitwise bit_and i32 (floor_div (pos B2) (2 ^ 5)) (pos 7))) ∷ []) ≡ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 % 8) ∷ sub_q 2 ((B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 / 8 % 8) ∷ []
+eta2-decode B0 B1 B2 s0 s1 s2 =
+  cons8 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (let a : (B0) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) % 8 = omega (s0, s1, s2) in grind (a, and-pos (B0) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B0), zq-sub 2 ((B0) % 8) (omega) (omega)))
+    (let a : (B0 / 2 ^ 3) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B0 / 2 ^ 3) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B0 / 2 ^ 3), zq-sub 2 ((B0 / 2 ^ 3) % 8) (omega) (omega)))
+    (let a : ((B0 / 2 ^ 6) + B1 * 2 ^ 2) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, wrap-pos (B1 * 2 ^ 2) (omega (s0, s1, s2)), or-pos (B0 / 2 ^ 6) (B1 * 2 ^ 2) (omega (s0, s1, s2)) (omega (s0, s1, s2)), or-disjoint 2 (B0 / 2 ^ 6) (B1 * 2 ^ 2) (omega (s0, s1, s2)) (omega), and-pos ((B0 / 2 ^ 6) + B1 * 2 ^ 2) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 ((B0 / 2 ^ 6) + B1 * 2 ^ 2), zq-sub 2 (((B0 / 2 ^ 6) + B1 * 2 ^ 2) % 8) (omega) (omega)))
+    (let a : (B1 / 2 ^ 1) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B1 / 2 ^ 1) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B1 / 2 ^ 1), zq-sub 2 ((B1 / 2 ^ 1) % 8) (omega) (omega)))
+    (let a : (B1 / 2 ^ 4) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B1 / 2 ^ 4) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B1 / 2 ^ 4), zq-sub 2 ((B1 / 2 ^ 4) % 8) (omega) (omega)))
+    (let a : ((B1 / 2 ^ 7) + B2 * 2 ^ 1) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, wrap-pos (B2 * 2 ^ 1) (omega (s0, s1, s2)), or-pos (B1 / 2 ^ 7) (B2 * 2 ^ 1) (omega (s0, s1, s2)) (omega (s0, s1, s2)), or-disjoint 1 (B1 / 2 ^ 7) (B2 * 2 ^ 1) (omega (s0, s1, s2)) (omega), and-pos ((B1 / 2 ^ 7) + B2 * 2 ^ 1) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 ((B1 / 2 ^ 7) + B2 * 2 ^ 1), zq-sub 2 (((B1 / 2 ^ 7) + B2 * 2 ^ 1) % 8) (omega) (omega)))
+    (let a : (B2 / 2 ^ 2) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B2 / 2 ^ 2) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B2 / 2 ^ 2), zq-sub 2 ((B2 / 2 ^ 2) % 8) (omega) (omega)))
+    (let a : (B2 / 2 ^ 5) % 8 ≡ (B0 + 256 * (B1 + 256 * (B2 + 256 * 0))) / 8 / 8 / 8 / 8 / 8 / 8 / 8 % 8 = omega (s0, s1, s2) in grind (a, and-pos (B2 / 2 ^ 5) 7 (omega (s0, s1, s2)) (omega), bit_and-two-pow-sub-one 3 (B2 / 2 ^ 5), zq-sub 2 ((B2 / 2 ^ 5) % 8) (omega) (omega)))

@@ -5,11 +5,14 @@
 use crate::{constants::Eta, simd::portable::vector_type::Coefficients};
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 #[inline(always)]
 fn serialize_when_eta_is_2(simd_unit: &Coefficients, serialized: &mut [u8])
     requires { (length serialized.old ≡ 3) × specs.bounded 2 simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin { serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 3 2 simd_unit.now.values) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 3)` is a `requires`.
 
@@ -51,6 +54,7 @@ fn serialize_when_eta_is_4(simd_unit: &Coefficients, serialized: &mut [u8])
 pub(crate) fn serialize(eta: Eta, simd_unit: &Coefficients, serialized: &mut [u8])
     requires { length serialized.old ≡ specs.eta_chunk eta × specs.bounded (specs.eta_value eta) simd_unit.now.values }
     ensures { length serialized.new ≡ length serialized.old }
+    ensures twin2 { eta ≡ types.constants-Eta.Two → serialized.new ≡ fips.BitsToBytes (specs.unit_bitpack 3 2 simd_unit.now.values) }
 {
     // [eurydice] injects an unused variable here in the C code for some reason.
     match eta {
@@ -63,6 +67,7 @@ pub(crate) fn serialize(eta: Eta, simd_unit: &Coefficients, serialized: &mut [u8
 fn deserialize_when_eta_is_2(serialized: &[u8], simd_unit: &mut Coefficients)
     requires { length serialized.now ≡ 3 }
     ensures { specs.ranged (neg_ℤ (pos 5)) (pos 2) simd_unit.new.values }
+    ensures twin { map specs.zq simd_unit.new.values ≡ fips.BitUnpack_i 8 2 3 (fips.BytesToBits serialized.now) }
 {
     // Rattle: libcrux's `debug_assert!(serialized.len() == 3)` is a `requires`.
 
@@ -103,6 +108,7 @@ fn deserialize_when_eta_is_4(serialized: &[u8], simd_units: &mut Coefficients)
 pub(crate) fn deserialize(eta: Eta, serialized: &[u8], out: &mut Coefficients)
     requires { length serialized.now ≡ specs.eta_chunk eta }
     ensures { specs.bounded 11 out.new.values }
+    ensures twin2 { eta ≡ types.constants-Eta.Two → map specs.zq out.new.values ≡ fips.BitUnpack_i 8 2 3 (fips.BytesToBits serialized.now) }
 {
     // [eurydice] injects an unused variable here in the C code for some reason.
     //            That's why we don't match here.

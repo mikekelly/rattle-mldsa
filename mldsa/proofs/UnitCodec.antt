@@ -15,14 +15,17 @@ from RattleIntegers.Integer use positive_part
 from Rattle.mldsa.specs use zq, unit_bits, unit_bitpack, unit_bits_of, unit_num_of, ranged
 from Rattle.mldsa.crate.proofs.Twin use sub_q-int, zq-sub
 from Rattle.mldsa.crate.proofs.Bits use unit_bits-num, BitsToBytes-itb, eight, set4, set13, t0-bytes,
-    or-disjoint, wrap-pos, bytes_num, BytesToBits-num, BitUnpack-itb, bti13, thirteen, set8, cons8, t0-unpack
+    or-disjoint, wrap-pos, bytes_num, BytesToBits-num, BitUnpack-itb, bti13, thirteen, set8, cons8, t0-unpack,
+    eta2-bytes, eta2-decode, eta2-unpack, three, set3
 from Rattle.mldsa.crate.proofs.Lemmas use and-pos, or-pos
 from native.Bits use bit_and-two-pow-sub-one
 from Rattle.fips204.specs.Fips204 use IntegerToBits, IntegerToBytes, BitsToBytes, sub_q
 from Rattle.mldsa.crate.needs use
     simd-portable-encoding-commitment-serialize_4-returns-clause-twin-goal,
     simd-portable-encoding-t0-serialize-returns-clause-twin-goal,
-    simd-portable-encoding-t0-deserialize-returns-clause-twin-goal
+    simd-portable-encoding-t0-deserialize-returns-clause-twin-goal,
+    simd-portable-encoding-error-serialize_when_eta_is_2-returns-clause-twin-goal,
+    simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin-goal
 
 -- Two 4-bit coefficients in one byte: (c1 << 4) | c0 as a u8.
 nibbles : (c0 c1 : ℕ) → c0 < 16 → c1 < 16 → bit_or ((c1 * 2 ^ 4) % 2 ^ 8) c0 ≡ c0 + 16 * c1
@@ -177,3 +180,64 @@ simd-portable-encoding-t0-deserialize-returns-clause-twin known =
     (let a : ((known.element-serialized-9.value / 2 ^ 1) + known.element-serialized-10.value * 2 ^ 7) % 8192 ≡ (known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * (known.element-serialized-4.value + 256 * (known.element-serialized-5.value + 256 * (known.element-serialized-6.value + 256 * (known.element-serialized-7.value + 256 * (known.element-serialized-8.value + 256 * (known.element-serialized-9.value + 256 * (known.element-serialized-10.value + 256 * (known.element-serialized-11.value + 256 * (known.element-serialized-12.value + 256 * (known.element-serialized-13.value + 256 * 0))))))))))))) / 8192 / 8192 / 8192 / 8192 / 8192 % 8192 = omega (known.ranges-serialized.value, known.ranges-serialized-2.value, known.ranges-serialized-3.value, known.ranges-serialized-4.value, known.ranges-serialized-5.value, known.ranges-serialized-6.value, known.ranges-serialized-7.value, known.ranges-serialized-8.value, known.ranges-serialized-9.value, known.ranges-serialized-10.value, known.ranges-serialized-11.value, known.ranges-serialized-12.value, known.ranges-serialized-13.value) in grind (w5, a))
     (let a : (((known.element-serialized-10.value / 2 ^ 6) + known.element-serialized-11.value * 2 ^ 2) + known.element-serialized-12.value * 2 ^ 10) % 8192 ≡ (known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * (known.element-serialized-4.value + 256 * (known.element-serialized-5.value + 256 * (known.element-serialized-6.value + 256 * (known.element-serialized-7.value + 256 * (known.element-serialized-8.value + 256 * (known.element-serialized-9.value + 256 * (known.element-serialized-10.value + 256 * (known.element-serialized-11.value + 256 * (known.element-serialized-12.value + 256 * (known.element-serialized-13.value + 256 * 0))))))))))))) / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 % 8192 = omega (known.ranges-serialized.value, known.ranges-serialized-2.value, known.ranges-serialized-3.value, known.ranges-serialized-4.value, known.ranges-serialized-5.value, known.ranges-serialized-6.value, known.ranges-serialized-7.value, known.ranges-serialized-8.value, known.ranges-serialized-9.value, known.ranges-serialized-10.value, known.ranges-serialized-11.value, known.ranges-serialized-12.value, known.ranges-serialized-13.value) in grind (w6, a))
     (let a : ((known.element-serialized-12.value / 2 ^ 3) + known.element-serialized-13.value * 2 ^ 5) % 8192 ≡ (known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * (known.element-serialized-4.value + 256 * (known.element-serialized-5.value + 256 * (known.element-serialized-6.value + 256 * (known.element-serialized-7.value + 256 * (known.element-serialized-8.value + 256 * (known.element-serialized-9.value + 256 * (known.element-serialized-10.value + 256 * (known.element-serialized-11.value + 256 * (known.element-serialized-12.value + 256 * (known.element-serialized-13.value + 256 * 0))))))))))))) / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 / 8192 % 8192 = omega (known.ranges-serialized.value, known.ranges-serialized-2.value, known.ranges-serialized-3.value, known.ranges-serialized-4.value, known.ranges-serialized-5.value, known.ranges-serialized-6.value, known.ranges-serialized-7.value, known.ranges-serialized-8.value, known.ranges-serialized-9.value, known.ranges-serialized-10.value, known.ranges-serialized-11.value, known.ranges-serialized-12.value, known.ranges-serialized-13.value) in grind (w7, a)))
+
+pub simd-portable-encoding-error-serialize_when_eta_is_2-returns-clause-twin {𝓁} : simd-portable-encoding-error-serialize_when_eta_is_2-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-error-serialize_when_eta_is_2-returns-clause-twin known =
+  let values = known.args.simd_unit.now.values in
+  let r = known.requires.1 in
+  let small : (i : ℕ) (x : ℤ) → get_elem? values i ≡ Some x → sub_q 2 (zq x) < 2 ^ 3 = λ i x at. grind (r i x at) in
+  let bits = unit_bits-num (λ x. sub_q 2 (zq x)) 3 values small in
+  let len : 3 * length values ≡ 8 * 3 = grind (known.ranges.simd_unit-values-length) in
+  let bytes = BitsToBytes-itb 3 (unit_num_of (λ x. sub_q 2 (zq x)) 3 values) in
+  let xs = eight values _ _ _ _ _ _ _ _ known.ranges.simd_unit-values-length
+    known.element-simd_unit-values.is
+    known.element-simd_unit-values-2.is
+    known.element-simd_unit-values-3.is
+    known.element-simd_unit-values-4.is
+    known.element-simd_unit-values-5.is
+    known.element-simd_unit-values-6.is
+    known.element-simd_unit-values-7.is
+    known.element-simd_unit-values-8.is in
+  let c0 : known.coefficient0.result ≡ sub_q 2 (zq known.element-simd_unit-values.value) =
+    let rr = r 0 known.element-simd_unit-values.value known.element-simd_unit-values.is in known.coefficient0.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values.value (omega) (grind (rr)) (grind (rr)))) in
+  let s0 : known.coefficient0.result ≤ 4 = grind (c0, r 0 known.element-simd_unit-values.value known.element-simd_unit-values.is) in
+  let c1 : known.coefficient1.result ≡ sub_q 2 (zq known.element-simd_unit-values-2.value) =
+    let rr = r 1 known.element-simd_unit-values-2.value known.element-simd_unit-values-2.is in known.coefficient1.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-2.value (omega) (grind (rr)) (grind (rr)))) in
+  let s1 : known.coefficient1.result ≤ 4 = grind (c1, r 1 known.element-simd_unit-values-2.value known.element-simd_unit-values-2.is) in
+  let c2 : known.coefficient2.result ≡ sub_q 2 (zq known.element-simd_unit-values-3.value) =
+    let rr = r 2 known.element-simd_unit-values-3.value known.element-simd_unit-values-3.is in known.coefficient2.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-3.value (omega) (grind (rr)) (grind (rr)))) in
+  let s2 : known.coefficient2.result ≤ 4 = grind (c2, r 2 known.element-simd_unit-values-3.value known.element-simd_unit-values-3.is) in
+  let c3 : known.coefficient3.result ≡ sub_q 2 (zq known.element-simd_unit-values-4.value) =
+    let rr = r 3 known.element-simd_unit-values-4.value known.element-simd_unit-values-4.is in known.coefficient3.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-4.value (omega) (grind (rr)) (grind (rr)))) in
+  let s3 : known.coefficient3.result ≤ 4 = grind (c3, r 3 known.element-simd_unit-values-4.value known.element-simd_unit-values-4.is) in
+  let c4 : known.coefficient4.result ≡ sub_q 2 (zq known.element-simd_unit-values-5.value) =
+    let rr = r 4 known.element-simd_unit-values-5.value known.element-simd_unit-values-5.is in known.coefficient4.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-5.value (omega) (grind (rr)) (grind (rr)))) in
+  let s4 : known.coefficient4.result ≤ 4 = grind (c4, r 4 known.element-simd_unit-values-5.value known.element-simd_unit-values-5.is) in
+  let c5 : known.coefficient5.result ≡ sub_q 2 (zq known.element-simd_unit-values-6.value) =
+    let rr = r 5 known.element-simd_unit-values-6.value known.element-simd_unit-values-6.is in known.coefficient5.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-6.value (omega) (grind (rr)) (grind (rr)))) in
+  let s5 : known.coefficient5.result ≤ 4 = grind (c5, r 5 known.element-simd_unit-values-6.value known.element-simd_unit-values-6.is) in
+  let c6 : known.coefficient6.result ≡ sub_q 2 (zq known.element-simd_unit-values-7.value) =
+    let rr = r 6 known.element-simd_unit-values-7.value known.element-simd_unit-values-7.is in known.coefficient6.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-7.value (omega) (grind (rr)) (grind (rr)))) in
+  let s6 : known.coefficient6.result ≤ 4 = grind (c6, r 6 known.element-simd_unit-values-7.value known.element-simd_unit-values-7.is) in
+  let c7 : known.coefficient7.result ≡ sub_q 2 (zq known.element-simd_unit-values-8.value) =
+    let rr = r 7 known.element-simd_unit-values-8.value known.element-simd_unit-values-8.is in known.coefficient7.is ∙ ap positive_part (sym (sub_q-int 2 known.element-simd_unit-values-8.value (omega) (grind (rr)) (grind (rr)))) in
+  let s7 : known.coefficient7.result ≤ 4 = grind (c7, r 7 known.element-simd_unit-values-8.value known.element-simd_unit-values-8.is) in
+  let out = set3 known.args.serialized.old _ _ _ known.requires.0 in
+  let num : unit_num_of (λ x. sub_q 2 (zq x)) 3 values ≡ sub_q 2 (zq known.element-simd_unit-values.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-2.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-3.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-4.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-5.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-6.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-7.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-8.value) + 8 * 0))))))) = grind (xs) in
+  let numc : known.coefficient0.result + 8 * (known.coefficient1.result + 8 * (known.coefficient2.result + 8 * (known.coefficient3.result + 8 * (known.coefficient4.result + 8 * (known.coefficient5.result + 8 * (known.coefficient6.result + 8 * (known.coefficient7.result + 8 * 0))))))) ≡ sub_q 2 (zq known.element-simd_unit-values.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-2.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-3.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-4.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-5.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-6.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-7.value) + 8 * (sub_q 2 (zq known.element-simd_unit-values-8.value) + 8 * 0))))))) = grind (c0, c1, c2, c3, c4, c5, c6, c7) in
+  let mid = eta2-bytes known.coefficient0.result known.coefficient1.result known.coefficient2.result known.coefficient3.result
+    known.coefficient4.result known.coefficient5.result known.coefficient6.result known.coefficient7.result s0 s1 s2 s3 s4 s5 s6 s7 in
+  let rhs : BitsToBytes (unit_bitpack 3 2 values) ≡ IntegerToBytes (unit_num_of (λ x. sub_q 2 (zq x)) 3 values) 3 =
+    ap BitsToBytes (bits ∙ ap (λ n. IntegerToBits (unit_num_of (λ x. sub_q 2 (zq x)) 3 values) n) len) ∙ bytes in
+  known.end-serialized ∙ out ∙ mid ∙ ap (λ n. IntegerToBytes n 3) (numc ∙ sym num) ∙ sym rhs
+
+pub simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin {𝓁} : simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin-goal {𝓁}
+simd-portable-encoding-error-deserialize_when_eta_is_2-returns-clause-twin known =
+  let bs = three known.args.serialized.now _ _ _ known.requires known.element-serialized.is known.element-serialized-2.is known.element-serialized-3.is in
+  let bits = BytesToBits-num known.args.serialized.now (λ i x at. grind (known.ranges.serialized-items, at)) in
+  let len : 8 * length known.args.serialized.now ≡ 3 * 8 = grind (known.requires) in
+  let un = BitUnpack-itb 8 2 3 (bytes_num known.args.serialized.now) in
+  let out = ap (λ u. u.values) known.end-simd_unit ∙ set8 known.args.simd_unit.old.values _ _ _ _ _ _ _ _ known.ranges.simd_unit-values-length in
+  let num : bytes_num known.args.serialized.now ≡ known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * 0)) = grind (bs) in
+  rw (out, bits, len, un, num, eta2-unpack (known.element-serialized.value + 256 * (known.element-serialized-2.value + 256 * (known.element-serialized-3.value + 256 * 0))), known.byte0.is, known.byte1.is, known.byte2.is)
+    (eta2-decode known.element-serialized.value known.element-serialized-2.value known.element-serialized-3.value known.ranges-serialized.value known.ranges-serialized-2.value known.ranges-serialized-3.value)
