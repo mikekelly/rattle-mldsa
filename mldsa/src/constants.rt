@@ -32,6 +32,12 @@ pub(crate) const MASK_SEED_SIZE: usize = 64;
 
 pub(crate) const REJECTION_SAMPLE_BOUND_SIGN: usize = 814;
 
+// Rattle: not in libcrux. The bounds of the samplers' loops in the FIPS 204 twin (its departure 1:
+// a loop that FIPS 204 does not bound stops after 2^64 passes there). The samplers stop at the
+// same pass, so that each computes the twin's function on every input, and terminates.
+// SampleInBall: after 2^64 rejected bytes for one position, the next byte is taken.
+pub(crate) const SAMPLE_IN_BALL_REJECTION_BOUND: u128 = 1 << 64;
+
 /// The length of `context` is serialized to a single `u8`.
 pub(crate) const CONTEXT_MAX_LEN: usize = 255;
 

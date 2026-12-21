@@ -22,6 +22,10 @@ from native.List use replicate
 from native.List use get_or
 from Rattle.sha3.types use sponge-KeccakState as KeccakState
 from Rattle.sha3.specs.State use Absorbed, Holds
+from Rattle.sha3.specs.Sponge use absorbed, iterate
+from Rattle.fips202.specs.Fips202 use Trunc
+from Rattle.fips204.specs.Fips204 use XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ
+from native.Bits use test_bit
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
     polynomial-PolynomialRingElement as PolynomialRingElement, ml_dsa_generic-ParameterSet as ParameterSet
@@ -420,3 +424,45 @@ abbrev pub w_row : ℕ → ℕ → List PolynomialRingElement → List Polynomia
 w_row rows cols matrix z c k t =
     NTTInv (zip_with sub_q (rowacc (matrix_of rows cols matrix) (map poly z) k cols)
       (MultiplyNTT (NTT (map (λ x. mul_q x 8192) t)) (poly c)))
+
+-- ---- The samplers (FIPS 204, Algorithms 29 and 30), for the contracts of their steps
+
+-- The bits of the first t blocks of r bits squeezed from the state S0.
+abbrev pub zbits : ℕ → List Bool → ℕ → List Bool
+zbits r S0 zero = []
+zbits r S0 (suc t) = zbits r S0 t ++ Trunc r (iterate t S0)
+
+-- The twin's XOF state (§3.7) with t blocks appended to Z and x bits given.
+abbrev pub xof_st : ℕ → List Bool → ℕ → ℕ → XOF_State
+xof_st r S0 t x = record { S = iterate t S0; Z = zbits r S0 t; x = x }
+
+-- The XOF state at R bytes a block (136: H, 168: G) once the bytes m are absorbed and j bytes
+-- squeezed. proofs/Shake.antt shows that XOF_Absorb and XOF_Squeeze reach exactly these, and
+-- give SHAKE's stream.
+abbrev pub xof_state : ℕ → List ℕ → ℕ → XOF_State
+xof_state R m j = xof_st (8 * R) (absorbed R 31 m) ((j - 1) / R) (8 * j)
+
+-- Byte q of H's stream on ρ (SHAKE256).
+abbrev pub H_byte : List ℕ → ℕ → ℕ
+H_byte ρ q = get_or (H ρ (q + 1)) q 0
+
+-- SampleInBall (Algorithm 29) at position i of c, with the next byte of H's stream on ρ at q and
+-- t bytes already rejected for position i: the rest of the inner while loop (fuel − t passes
+-- left), then position i set and the positions after it.
+abbrev pub sib_rest : FipsParameterSet → List ℕ → List Bool → ℕ → ℕ → ℕ → List ℕ → List ℕ
+sib_rest p ρ h i q t c =
+    let w = SampleInBall_while (fuel - t) i (xof_state 136 ρ (q + 1)) (H_byte ρ q) in
+    SampleInBall_i (255 - i) p (suc i) h w.0
+      (set (set c i (get_or c w.1 0)) w.1 (cond (get_or h (i + τ p - 256) false) 8380416 1))
+
+-- The state of the code's SampleInBall, as the twin's: while position i is unfilled, what is left
+-- of the twin's computation gives T, and the sign bits still to use are h's from position i on;
+-- once all are filled, the coefficients R are T.
+abbrev pub sib_inv : FipsParameterSet → List ℕ → List Bool → List ℕ → ℕ → ℕ → ℕ → ℕ → List ℤ → Type 0
+sib_inv p ρ h T q i t S R =
+    ((i < 256) → (sib_rest p ρ h i q t (map zq R) ≡ T) × ((k : ℕ) → test_bit S k ≡ get_or h (i + k + τ p - 256) false))
+  × ((i ≡ 256) → map zq R ≡ T)
+
+-- What SampleInBall's loops decrease: positions left, then the rejections left for this one.
+abbrev pub sib_measure : ℕ → ℕ → ℕ
+sib_measure i t = (256 - i) * (2 ^ 64 + 1) + (2 ^ 64 - t)

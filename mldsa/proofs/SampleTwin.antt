@@ -1,0 +1,312 @@
+-- The twin's SampleInBall (FIPS 204, Algorithm 29) a byte at a time, as the code reads H's
+-- stream: specs.sib_rest is what is left of it with the next byte at stream position q, and each
+-- byte either is rejected (sib-reject) or fills position i (sib-accept).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_or, get_or-drop, set, replicate, get_or-append, get_or-append_right
+from native.Bits use test_bit, test_bit-mul-two-pow-add_of_lt, test_bit-mul-two-pow-add_of_le, test_bit_of_lt-two-pow, zero-test_bit
+from Rattle.fips202.specs.Fips202 use indices
+from Rattle.sha3.specs.Sponge use output
+from Rattle.sha3.specs.Lemmas.Output use output-at, get_or-indices
+from Rattle.fips204.specs.Fips204 use XOF_State
+from Rattle.sha3.specs.Lemmas.Output use length-map-indices
+from native.List use get_elem?, length, get_or-take, length-take_of_le, ext_get_or, length-drop, length-take, length-map, map-drop, map-take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.mldsa.specs use flatten, zq_at
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.crate.proofs.NttCode use upto8, coeffs-at, coeffs-length
+from Rattle.fips204.specs.Fips204 use
+    SampleInBall, SampleInBall_i, SampleInBall_while, XOF_Squeeze, XOF_Absorb, XOF_Init, H_rate, H, fuel, τ, BytesToBits,
+    IntegerToBits, ParameterSet
+from Rattle.fips204.specs.Conversions use IntegerToBits-test_bit
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.mldsa.specs use xof_state, H_byte, sib_rest, sib_inv, zq
+from Rattle.mldsa.crate.proofs.NttCode use zq_at-of
+from native.List use map-set
+from native.Bits use bit_and-two-pow-sub-one, test_bit-zero, test_bit-div-two-pow
+from Rattle.mldsa.crate.proofs.Shake use xof-squeeze, xof-absorb, output-H
+from Rattle.sha3.specs.Lemmas.Output use output-prefix
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from Rattle.mldsa.specs use H_from
+
+-- Byte k of H(ρ, N) is byte k of the stream, for k < N.
+pub H-at : (ρ : List ℕ) (N k : ℕ) → k < N → get_or (H ρ N) k 0 ≡ H_byte ρ k
+H-at ρ N k lt =
+  sym (ap (λ L. get_or L k 0) (output-H ρ N)) ∙ output-at 136 31 ρ N k (omega) (omega) (omega) (inr refl) lt
+    ∙ sym (output-at 136 31 ρ (k + 1) k (omega) (omega) (omega) (inr refl) (omega))
+    ∙ ap (λ L. get_or L k 0) (output-H ρ (k + 1))
+
+-- One byte squeezed from H's XOF at position q.
+pub squeeze1 : (ρ : List ℕ) (q : ℕ)
+  → XOF_Squeeze H_rate (xof_state 136 ρ q) 1 ≡ (xof_state 136 ρ (q + 1), drop q (output 136 31 ρ (q + 1)))
+squeeze1 ρ q = xof-squeeze 136 ρ q 1 (omega) (omega) (omega)
+
+pub byte1 : (ρ : List ℕ) (q : ℕ) → get_or (drop q (output 136 31 ρ (q + 1))) 0 0 ≡ H_byte ρ q
+byte1 ρ q = get_or-drop q (output 136 31 ρ (q + 1)) 0 0 ∙ ap (λ x. get_or (output 136 31 ρ (q + 1)) x 0) (omega)
+  ∙ ap (λ L. get_or L q 0) (output-H ρ (q + 1))
+
+-- What sib_rest does after the inner loop gives w: fill position i, then the positions after it.
+pub sib_cont : ParameterSet → List Bool → ℕ → List ℕ → XOF_State × ℕ → List ℕ
+sib_cont p h i c w = SampleInBall_i (255 - i) p (suc i) h w.0 (set (set c i (get_or c w.1 0)) w.1 (cond (get_or h (i + τ p - 256) false) 8380416 1))
+
+pub sib-rest-eq : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (i q t : ℕ) (c : List ℕ)
+  → sib_rest p ρ h i q t c ≡ sib_cont p h i c (SampleInBall_while (fuel - t) i (xof_state 136 ρ (q + 1)) (H_byte ρ q))
+unfolding sib_cont
+sib-rest-eq p ρ h i q t c = refl
+
+-- The start of position i: squeeze its first byte.
+pub sib-start : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (n i q : ℕ) (c : List ℕ) → 256 - i ≡ suc n
+  → SampleInBall_i (suc n) p i h (xof_state 136 ρ q) c ≡ sib_rest p ρ h i q 0 c
+unfolding sib_cont
+sib-start p ρ h n i q c e =
+  let k : n ≡ 255 - i = omega e in
+  let f0 : fuel ≡ fuel - 0 = omega in
+  let F : XOF_State × List ℕ → List ℕ = λ r.
+      let w = SampleInBall_while fuel i r.0 (get_or r.1 0 0) in
+      SampleInBall_i n p (suc i) h w.0 (set (set c i (get_or c w.1 0)) w.1 (cond (get_or h (i + τ p - 256) false) 8380416 1)) in
+  ap F (squeeze1 ρ q)
+    ∙ ap (λ j. SampleInBall_i n p (suc i) h (SampleInBall_while fuel i (xof_state 136 ρ (q + 1)) j).0
+               (set (set c i (get_or c (SampleInBall_while fuel i (xof_state 136 ρ (q + 1)) j).1 0))
+                 (SampleInBall_while fuel i (xof_state 136 ρ (q + 1)) j).1 (cond (get_or h (i + τ p - 256) false) 8380416 1)))
+        (byte1 ρ q)
+    ∙ ap₂ (λ m f. sib_cont' m f) k f0
+  where
+    sib_cont' : ℕ → ℕ → List ℕ
+    sib_cont' m f =
+      SampleInBall_i m p (suc i) h (SampleInBall_while f i (xof_state 136 ρ (q + 1)) (H_byte ρ q)).0
+        (set (set c i (get_or c (SampleInBall_while f i (xof_state 136 ρ (q + 1)) (H_byte ρ q)).1 0))
+          (SampleInBall_while f i (xof_state 136 ρ (q + 1)) (H_byte ρ q)).1 (cond (get_or h (i + τ p - 256) false) 8380416 1))
+
+-- A byte past position i is rejected, and the next one read.
+pub sib-reject : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (i q t : ℕ) (c : List ℕ) → i < H_byte ρ q → t < fuel
+  → sib_rest p ρ h i q t c ≡ sib_rest p ρ h i (q + 1) (t + 1) c
+sib-reject p ρ h i q t c lt lf =
+  let m = fuel - (t + 1) in
+  let e1 : fuel - t ≡ suc m = omega lf in
+  let c1 : ltb i (H_byte ρ q) ≡ true = grind lt in
+  let step : SampleInBall_while (suc m) i (xof_state 136 ρ (q + 1)) (H_byte ρ q)
+      ≡ SampleInBall_while m i (xof_state 136 ρ (q + 1 + 1)) (H_byte ρ (q + 1)) =
+    rw c1 (ap (λ r. SampleInBall_while m i r.0 (get_or r.1 0 0)) (squeeze1 ρ (q + 1))
+      ∙ ap (SampleInBall_while m i (xof_state 136 ρ (q + 1 + 1))) (byte1 ρ (q + 1))) in
+  sib-rest-eq p ρ h i q t c
+    ∙ ap (sib_cont p h i c) (ap (λ f. SampleInBall_while f i (xof_state 136 ρ (q + 1)) (H_byte ρ q)) e1 ∙ step)
+    ∙ sym (sib-rest-eq p ρ h i (q + 1) (t + 1) c)
+
+-- A byte at most i, or one past the bound, fills position i.
+pub sib-accept : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (i q t : ℕ) (c : List ℕ)
+  → ((H_byte ρ q ≤ i) ⊎ (fuel ≤ t))
+  → sib_rest p ρ h i q t c ≡ sib_cont p h i c (xof_state 136 ρ (q + 1), H_byte ρ q)
+sib-accept p ρ h i q t c why =
+  let X = xof_state 136 ρ (q + 1) in
+  let b = H_byte ρ q in
+  let cases : (fuel - t ≡ 0) ⊎ ((b ≤ i) × (fuel - t ≡ suc (fuel - t - 1))) =
+    let d : (fuel ≤ t) ⊎ (t < fuel) = omega in
+    elim why [ inl le ↦ elim d [ inl a ↦ inl (omega a) | inr a ↦ inr (le, omega a) ] | inr ge ↦ inl (omega ge) ] in
+  let done : SampleInBall_while (fuel - t) i X b ≡ (X, b) =
+    elim cases [
+      | inl z ↦ ap (λ f. SampleInBall_while f i X b) z
+      | inr s ↦
+          let c1 : ltb i b ≡ false = grind s.0 in
+          ap (λ f. SampleInBall_while f i X b) s.1 ∙ rw c1 refl
+    ] in
+  sib-rest-eq p ρ h i q t c ∙ ap (sib_cont p h i c) done
+
+-- The twin's SampleInBall starts at position 256 − τ with H's stream at byte 8.
+pub sib-init : (p : ParameterSet) (ρ : List ℕ)
+  → SampleInBall p ρ ≡ SampleInBall_i (τ p) p (256 - τ p) (BytesToBits (H ρ 8)) (xof_state 136 ρ 8) (replicate 256 0)
+unfolding SampleInBall
+sib-init p ρ =
+  let G : XOF_State × List ℕ → List ℕ = λ r. SampleInBall_i (τ p) p (256 - τ p) (BytesToBits r.1) r.0 (replicate 256 0) in
+  ap (λ ctx. G (XOF_Squeeze H_rate ctx 8)) (xof-absorb 136 ρ (omega))
+    ∙ ap G (xof-squeeze 136 ρ 0 8 (omega) (omega) (omega))
+    ∙ ap (λ L. SampleInBall_i (τ p) p (256 - τ p) (BytesToBits L) (xof_state 136 ρ 8) (replicate 256 0)) (output-H ρ 8)
+
+-- ---- The sign bits: a little-endian integer's bits are BytesToBits of its bytes.
+
+pub le-bits : (bs : List ℕ) → ((k : ℕ) (b : ℕ) → get_elem? bs k ≡ Some b → b < 256)
+  → (k : ℕ) → test_bit (of_little_endian bs) k ≡ get_or (BytesToBits bs) k false
+unfolding BytesToBits
+le-bits [] small k = zero-test_bit k
+le-bits (b ∷ rest) small k =
+  let lb : b < 256 = small 0 b refl in
+  let L = of_little_endian rest in
+  let e : b + 256 * L ≡ L * 2 ^ 8 + b = omega in
+  let A = IntegerToBits b 8 in
+  let lA : length A ≡ 8 = ap length (IntegerToBits-test_bit b 8) ∙ length-map-indices (test_bit b) 0 8 in
+  let cases : (k < 8) ⊎ (8 ≤ k) = omega in
+  elim cases [
+    | inl lo ↦
+        ap (λ x. test_bit x k) e ∙ test_bit-mul-two-pow-add_of_lt 8 L b k lo
+          ∙ sym (get_or-append A (BytesToBits rest) false k (omega (lA, lo))
+            ∙ ap (λ X. get_or X k false) (IntegerToBits-test_bit b 8) ∙ get_or-indices (test_bit b) 0 8 k false lo ∙ ap (test_bit b) (omega))
+    | inr hi ↦
+        ap (λ x. test_bit x k) e ∙ test_bit-mul-two-pow-add_of_le 8 L b k (omega lb) hi
+          ∙ le-bits rest (λ k' b' at. small (suc k') b' at) (k - 8)
+          ∙ sym (get_or-append_right A (BytesToBits rest) false k (omega (lA, hi)) ∙ ap (λ x. get_or (BytesToBits rest) x false) (omega lA))
+  ]
+
+-- ---- One byte of the code's inside_out_shuffle, against specs.sib_inv
+
+pub sign-zq : (S : ℕ) → zq (pos 1 -ℤ pos 2 *ℤ pos (bit_and S 1)) ≡ cond (test_bit S 0) 8380416 1
+sign-zq S =
+  let b : bit_and S 1 ≡ S % 2 = bit_and-two-pow-sub-one 1 S in
+  let tb : test_bit S 0 ≡ eqb (S % 2) 1 = test_bit-zero S in
+  let c : (S % 2 ≡ 0) ⊎ (S % 2 ≡ 1) = omega in
+  elim c [
+    | inl e ↦ ap (λ x. zq (pos 1 -ℤ pos 2 *ℤ pos x)) (b ∙ e) ∙ sym (ap (λ x. cond x 8380416 1) (tb ∙ ap (λ x. eqb x 1) e))
+    | inr e ↦ ap (λ x. zq (pos 1 -ℤ pos 2 *ℤ pos x)) (b ∙ e) ∙ sym (ap (λ x. cond x 8380416 1) (tb ∙ ap (λ x. eqb x 1) e))
+  ]
+
+pub shuffle-accept : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (T : List ℕ) (q oi t S : ℕ) (R : List ℤ) (v : ℤ)
+  → oi < 256 → H_byte ρ q < 256 → ((H_byte ρ q ≤ oi) ⊎ (t ≡ 2 ^ 64)) → get_elem? R (H_byte ρ q) ≡ Some v
+  → sib_inv p ρ h T q oi t S R
+  → sib_inv p ρ h T (q + 1) (oi + 1) 0 (S / 2 ^ 1)
+      (set (set R oi v) (H_byte ρ q) (pos 1 -ℤ pos 2 *ℤ pos (bit_and S 1)))
+unfolding sib_cont
+shuffle-accept p ρ h T q oi t S R v lo lb why atv inv =
+  let b = H_byte ρ q in
+  let c = map zq R in
+  let sign = pos 1 -ℤ pos 2 *ℤ pos (bit_and S 1) in
+  let pre = inv.0 lo in
+  let why' : (b ≤ oi) ⊎ (fuel ≤ t) = elim why [ inl a ↦ inl a | inr e ↦ inr (omega e) ] in
+  let acc = sib-accept p ρ h oi q t c why' in
+  let sg : zq sign ≡ cond (get_or h (oi + τ p - 256) false) 8380416 1 =
+    sign-zq S ∙ ap (λ x. cond x 8380416 1) (pre.1 0 ∙ ap (λ k. get_or h k false) (omega)) in
+  let zv : zq v ≡ get_or c b 0 = sym (zq_at-of R b v atv) in
+  let c2 = set (set c oi (get_or c b 0)) b (cond (get_or h (oi + τ p - 256) false) 8380416 1) in
+  let m : map zq (set (set R oi v) b sign) ≡ c2 =
+    map-set zq (set R oi v) b sign ∙ ap (λ L. set L b (zq sign)) (map-set zq R oi v) ∙ ap₂ (λ x y. set (set c oi x) b y) zv sg in
+  let T_is : T ≡ SampleInBall_i (255 - oi) p (suc oi) h (xof_state 136 ρ (q + 1)) c2 = sym pre.0 ∙ acc in
+  let cases : (oi + 1 < 256) ⊎ (oi + 1 ≡ 256) = omega lo in
+  elim cases [
+    | inl lt ↦
+        let n = 254 - oi in
+        let en : 255 - oi ≡ suc n = omega lt in
+        let es : oi + 1 ≡ suc oi = omega in
+        let r : sib_rest p ρ h (oi + 1) (q + 1) 0 c2 ≡ T =
+          sym (sib-start p ρ h n (oi + 1) (q + 1) c2 (omega lt))
+            ∙ ap (λ i. SampleInBall_i (suc n) p i h (xof_state 136 ρ (q + 1)) c2) es
+            ∙ ap (λ mm. SampleInBall_i mm p (suc oi) h (xof_state 136 ρ (q + 1)) c2) (sym en) ∙ sym T_is in
+        ( λ _. (ap (sib_rest p ρ h (oi + 1) (q + 1) 0) m ∙ r,
+                λ k. test_bit-div-two-pow 1 S k ∙ pre.1 (1 + k) ∙ ap (λ x. get_or h x false) (omega))
+        , λ e. absurd (omega (e, lt)) )
+    | inr e ↦
+        let z : 255 - oi ≡ 0 = omega e in
+        ( λ lt'. absurd (omega (lt', e))
+        , λ _. m ∙ sym (T_is ∙ ap (λ mm. SampleInBall_i mm p (suc oi) h (xof_state 136 ρ (q + 1)) c2) z) )
+  ]
+
+pub shuffle-reject : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (T : List ℕ) (q oi t S : ℕ) (R : List ℤ)
+  → oi < H_byte ρ q → t ≤ 2 ^ 64 → ((t ≡ 2 ^ 64) → ⊥)
+  → sib_inv p ρ h T q oi t S R → sib_inv p ρ h T (q + 1) oi (t + 1) S R
+shuffle-reject p ρ h T q oi t S R lt lt64 ne inv =
+  let d : (t < 2 ^ 64) ⊎ (t ≡ 2 ^ 64) = omega lt64 in
+  let tf : t < fuel = elim d [ inl a ↦ omega a | inr e ↦ absurd (ne e) ] in
+  ( λ lo. let pre = inv.0 lo in (sym (sib-reject p ρ h oi q t (map zq R) lt tf) ∙ pre.0, pre.1)
+  , inv.1 )
+
+pub shuffle-done : (p : ParameterSet) (ρ : List ℕ) (h : List Bool) (T : List ℕ) (q oi t S : ℕ) (R : List ℤ)
+  → oi ≡ 256 → sib_inv p ρ h T q oi t S R → sib_inv p ρ h T (q + 1) oi t S R
+shuffle-done p ρ h T q oi t S R e inv = (λ lo. absurd (omega (lo, e)), inv.1)
+
+-- An element of a list is its get_or.
+pub get_or-of-elem : (l : List ℕ) (i v : ℕ) → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+get_or-of-elem [] i v at = absurd (grind_qf only (at))
+get_or-of-elem (x ∷ l) zero v at = grind_qf only (at)
+get_or-of-elem (x ∷ l) (suc i) v at = get_or-of-elem l i v at
+
+-- Byte i of a block read from H's stream at q is the stream's byte q + i.
+pub block-byte : (ρ : List ℕ) (q n i b : ℕ) (blk : List ℕ) → blk ≡ drop q (H ρ (q + n)) → i < n → get_elem? blk i ≡ Some b
+  → b ≡ H_byte ρ (q + i)
+block-byte ρ q n i b blk e lt at =
+  sym (get_or-of-elem blk i b at) ∙ ap (λ L. get_or L i 0) e ∙ get_or-drop q (H ρ (q + n)) i 0 ∙ H-at ρ (q + n) (q + i) (omega lt)
+
+-- ---- Putting SampleInBall's code together
+
+pub zeros-zq : (n : ℕ) → map zq (replicate n (pos 0)) ≡ replicate n 0
+unfolding replicate
+zeros-zq zero = refl
+zeros-zq (suc n) = ap (λ t. 0 ∷ t) (zeros-zq n)
+
+-- The first 8 bytes of a list, from their elements.
+pub take8 : (L : List ℕ) (b0 b1 b2 b3 b4 b5 b6 b7 : ℕ)
+  → get_elem? L 0 ≡ Some b0 → get_elem? L 1 ≡ Some b1 → get_elem? L 2 ≡ Some b2 → get_elem? L 3 ≡ Some b3
+  → get_elem? L 4 ≡ Some b4 → get_elem? L 5 ≡ Some b5 → get_elem? L 6 ≡ Some b6 → get_elem? L 7 ≡ Some b7
+  → take 8 L ≡ [ b0, b1, b2, b3, b4, b5, b6, b7 ]
+take8 L b0 b1 b2 b3 b4 b5 b6 b7 e0 e1 e2 e3 e4 e5 e6 e7 =
+  let l8 : 7 < length L = at_bound L 7 e7 in
+  let g = λ (k : ℕ) (b : ℕ) (e : get_elem? L k ≡ Some b) (lt : k < 8). get_or-take 8 L k 0 lt ∙ get_or-of-elem L k b e in
+  ext_get_or 0 (take 8 L) [ b0, b1, b2, b3, b4, b5, b6, b7 ] (length-take_of_le 8 L (omega l8))
+    (λ k hk.
+      upto8 (λ k. k < length (take 8 L) → get_or (take 8 L) k 0 ≡ get_or [ b0, b1, b2, b3, b4, b5, b6, b7 ] k 0)
+        (λ lt. g 0 b0 e0 (omega)) (λ lt. g 1 b1 e1 (omega)) (λ lt. g 2 b2 e2 (omega)) (λ lt. g 3 b3 e3 (omega))
+        (λ lt. g 4 b4 e4 (omega)) (λ lt. g 5 b5 e5 (omega)) (λ lt. g 6 b6 e6 (omega)) (λ lt. g 7 b7 e7 (omega))
+        k (omega (hk, length-take_of_le 8 L (omega l8))) hk)
+
+-- A polynomial read from an array of 256 coefficients, 8 a unit, has the array's residues.
+pub poly-of-array : (us : List Coefficients) (arr : List ℤ) → length us ≡ 32 → length arr ≡ 256
+  → ((j : ℕ) (u : Coefficients) → get_elem? us j ≡ Some u → u.values ≡ between arr (8 * j) (8 * j + 8))
+  → map zq (flatten us) ≡ map zq arr
+poly-of-array us arr l32 la each =
+  let lens : (k : ℕ) (u : Coefficients) → get_elem? us k ≡ Some u → length u.values ≡ 8 =
+    λ k u at. let lk : k < 32 = omega (at_bound us k at, l32) in
+      ap length (each k u at) ∙ length-drop (8 * k) (take (8 * k + 8) arr) ∙ ap (λ x. x - 8 * k) (length-take (8 * k + 8) arr) ∙ omega (la, lk) in
+  ext_get_or 0 (map zq (flatten us)) (map zq arr) (coeffs-length us lens ∙ omega (l32) ∙ sym (length-map arr zq ∙ la))
+    (λ i hi.
+      let lt : i < 256 = omega (hi, coeffs-length us lens, l32) in
+      let J = i / 8 in
+      let t = i % 8 in
+      let ei : i ≡ 8 * J + t = omega in
+      let aJ = has_some us J (omega (l32, lt)) in
+      ap (λ x. get_or (map zq (flatten us)) x 0) ei
+        ∙ coeffs-at us J t aJ.0 lens aJ.1 (omega)
+        ∙ ap (λ v. zq_at v t) (each J aJ.0 aJ.1)
+        ∙ ap (λ L. get_or L t 0) (map-drop zq (8 * J) (take (8 * J + 8) arr) ∙ ap (drop (8 * J)) (map-take zq (8 * J + 8) arr))
+        ∙ get_or-drop (8 * J) (take (8 * J + 8) (map zq arr)) t 0
+        ∙ get_or-take (8 * J + 8) (map zq arr) (8 * J + t) 0 (omega)
+        ∙ ap (λ x. get_or (map zq arr) x 0) (sym ei))
+
+-- The first 8 bytes of H's first block are H(ρ, 8).
+pub take-H8 : (ρ : List ℕ) → take 8 (H_from ρ 0 136) ≡ H ρ 8
+take-H8 ρ = sym (ap (take 8) (output-H ρ 136)) ∙ output-prefix 136 31 ρ 8 128 (omega) (omega) (omega) (inr refl) ∙ output-H ρ 8
+
+-- The sign bits: the first 8 bytes of H's first block, read little-endian, have the bits of BytesToBits (H(ρ, 8)).
+pub first-bits : (ρ rnd : List ℕ) (S b0 b1 b2 b3 b4 b5 b6 b7 : ℕ) → rnd ≡ H_from ρ 0 136
+  → ((k b : ℕ) → get_elem? rnd k ≡ Some b → b < 256)
+  → get_elem? rnd 0 ≡ Some b0 → get_elem? rnd 1 ≡ Some b1 → get_elem? rnd 2 ≡ Some b2 → get_elem? rnd 3 ≡ Some b3
+  → get_elem? rnd 4 ≡ Some b4 → get_elem? rnd 5 ≡ Some b5 → get_elem? rnd 6 ≡ Some b6 → get_elem? rnd 7 ≡ Some b7
+  → S ≡ of_little_endian [ b0, b1, b2, b3, b4, b5, b6, b7 ]
+  → (k : ℕ) → test_bit S k ≡ get_or (BytesToBits (H ρ 8)) k false
+first-bits ρ rnd S b0 b1 b2 b3 b4 b5 b6 b7 e small e0 e1 e2 e3 e4 e5 e6 e7 eS k =
+  let t8 : take 8 rnd ≡ [ b0, b1, b2, b3, b4, b5, b6, b7 ] = take8 rnd b0 b1 b2 b3 b4 b5 b6 b7 e0 e1 e2 e3 e4 e5 e6 e7 in
+  let l8 : length (take 8 rnd) ≡ 8 = length-take_of_le 8 rnd (omega (at_bound rnd 7 e7)) in
+  let small8 : (j b : ℕ) → get_elem? (take 8 rnd) j ≡ Some b → b < 256 =
+    λ j b at. let lt : j < 8 = omega (at_bound (take 8 rnd) j at, l8) in small j b (sym (at_take rnd 8 j lt) ∙ at) in
+  ap (λ x. test_bit x k) (eS ∙ ap of_little_endian (sym t8))
+    ∙ le-bits (take 8 rnd) small8 k
+    ∙ ap (λ L. get_or (BytesToBits L) k false) (ap (take 8) e ∙ take-H8 ρ)
+
+-- SampleInBall's state when the code's shuffle starts: position 256 − τ, H's stream at byte 8,
+-- no byte rejected, the sign bits those of H(ρ, 8), and every coefficient 0.
+pub sib-first : (p : ParameterSet) (ρ : List ℕ) (n S : ℕ) → τ p ≡ n → 0 < n → n ≤ 256
+  → ((k : ℕ) → test_bit S k ≡ get_or (BytesToBits (H ρ 8)) k false)
+  → sib_inv p ρ (BytesToBits (H ρ 8)) (SampleInBall p ρ) 8 (256 - n) 0 S (replicate 256 (pos 0))
+sib-first p ρ n S e lo hi bits =
+  let h = BytesToBits (H ρ 8) in
+  let m = n - 1 in
+  let em : n ≡ suc m = omega lo in
+  let start : SampleInBall p ρ ≡ sib_rest p ρ h (256 - n) 8 0 (map zq (replicate 256 (pos 0))) =
+    sib-init p ρ
+      ∙ ap (λ k. SampleInBall_i k p (256 - k) h (xof_state 136 ρ 8) (replicate 256 0)) e
+      ∙ ap (λ k. SampleInBall_i k p (256 - n) h (xof_state 136 ρ 8) (replicate 256 0)) em
+      ∙ sib-start p ρ h m (256 - n) 8 (replicate 256 0) (omega (lo, hi))
+      ∙ ap (sib_rest p ρ h (256 - n) 8 0) (sym (zeros-zq 256)) in
+  ( λ lt. (sym start, λ k. let ek : k ≡ 256 - n + k + τ p - 256 = omega (e, hi) in bits k ∙ ap (λ x. get_or h x false) ek)
+  , λ eq. absurd (omega (eq, lo)) )

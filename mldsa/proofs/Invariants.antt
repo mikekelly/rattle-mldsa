@@ -310,7 +310,9 @@ from Rattle.mldsa.specs use
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
-from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q
+from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
@@ -1678,14 +1680,27 @@ sample-sample_mask_vector = record {
 
 abbrev pub sample-inside_out_shuffle {𝓁} : sample-inside_out_shuffle-given {𝓁, _}
 sample-inside_out_shuffle = record {
-  loop-i = λ now. (now.out_index.old ≤ 256) × (now.done ≡ false → now.out_index.old < 256)
-    × ranged (neg_ℤ (pos 1)) (pos 1) now.result_.old;
+  loop-i = λ now. (now.out_index.old ≤ 256) × (now.done ≡ false → now.out_index.old < 256) × (now.done ≡ true → now.out_index.old ≡ 256)
+    × (now.rejections.old ≤ 2 ^ 64) × ranged (neg_ℤ (pos 1)) (pos 1) now.result_.old
+    × (sib_measure now.out_index.old now.rejections.old ≤ sib_measure now.args.out_index.old now.args.rejections.old)
+    × ((0 < now.i) → sib_measure now.out_index.old now.rejections.old < sib_measure now.args.out_index.old now.args.rejections.old)
+    × (now.done ≡ true → 0 < now.i)
+    × ((p : FipsParameterSet) (ρ : List ℕ) (h : List Bool) (T : List ℕ) (q : ℕ)
+        → now.args.randomness.now ≡ H_from ρ q (length now.args.randomness.now)
+        → sib_inv p ρ h T q now.args.out_index.old now.args.rejections.old now.args.signs.old now.args.result_.old
+        → sib_inv p ρ h T (q + now.i) now.out_index.old now.rejections.old now.signs.old now.result_.old);
 }
 
+-- SampleInBall's stream position q is the bytes squeezed so far; the measure is sib_measure.
 abbrev pub sample-sample_challenge_ring_element {𝓁} : sample-sample_challenge_ring_element-given {𝓁, _}
 sample-sample_challenge_ring_element = record {
-  loop-done = λ now. (now.out_index ≤ 256) × (now.done ≡ false → now.out_index < 256)
-    × ranged (neg_ℤ (pos 1)) (pos 1) now.result;
+  loop-done = λ now. (now.out_index ≤ 256) × (now.done ≡ false → now.out_index < 256) × (now.done ≡ true → now.out_index ≡ 256)
+    × (now.rejections ≤ 2 ^ 64) × ranged (neg_ℤ (pos 1)) (pos 1) now.result
+    × ((p : FipsParameterSet) → τ p ≡ now.args.number_of_ones
+        → (q : ℕ) × ((now.done ≡ false) → shake_at 136 now.state.state now.args.seed.now q)
+          × sib_inv p now.args.seed.now (BytesToBits (H now.args.seed.now 8)) (SampleInBall p now.args.seed.now) q now.out_index
+              now.rejections now.signs now.result);
+  loop-done-measure = λ now. sib_measure now.out_index now.rejections;
 }
 
 abbrev pub samplex4-matrix_flat {𝓁} : samplex4-matrix_flat-given {𝓁, _}

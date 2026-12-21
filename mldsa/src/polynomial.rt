@@ -67,6 +67,7 @@ impl PolynomialRingElement {
             (j : ℕ) (u : types.simd-portable-vector_type-Coefficients) → get_elem? output.new.simd_units j ≡ Some u
             → u.values ≡ between array.now (8 * j) (8 * j + 8)
         }
+        ensures len { length output.new.simd_units ≡ 32 }
     {
         for i in 0..SIMD_UNITS_IN_RING_ELEMENT {
             vector_type::from_coefficient_array(

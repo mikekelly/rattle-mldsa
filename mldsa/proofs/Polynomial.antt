@@ -29,6 +29,7 @@ from Rattle.mldsa.crate.needs use
     polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved-goal,
     polynomial-impl-PolynomialRingElement-to_i32_array-returns-goal,
     polynomial-impl-PolynomialRingElement-from_i32_array-returns-goal,
+    polynomial-impl-PolynomialRingElement-from_i32_array-returns-clause-len-goal,
     polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns-goal,
     polynomial-impl-PolynomialRingElement-add-returns-goal,
     polynomial-impl-PolynomialRingElement-subtract-returns-goal,
@@ -79,6 +80,10 @@ polynomial-impl-PolynomialRingElement-from_i32_array-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.output.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.ranges.output-simd_units-length) in
   rw known.end-output (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+
+pub polynomial-impl-PolynomialRingElement-from_i32_array-returns-clause-len {𝓁} : polynomial-impl-PolynomialRingElement-from_i32_array-returns-clause-len-goal {𝓁}
+polynomial-impl-PolynomialRingElement-from_i32_array-returns-clause-len known =
+  rw known.end-output known.loop-i.invariant.0
 
 pub polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns {𝓁} : polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns-goal {𝓁}
 polynomial-impl-PolynomialRingElement-infinity_norm_exceeds-returns known f j u at_u =

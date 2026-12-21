@@ -28,6 +28,7 @@ from Rattle.fips204.specs.Fips204 use
     H, H_bits, G, BitsToBytes, BytesToBits, XOF_State, XOF_Init, XOF_Absorb, XOF_Squeeze, XOF_squeeze_bits,
     H_rate, G_rate
 from Rattle.fips204.specs.Conversions use BytesToBits-eq, BitsToBytes-eq
+from Rattle.mldsa.specs use zbits, xof_st, xof_state
 
 -- ---- H and G are rattle-sha3's output stream
 
@@ -64,19 +65,6 @@ output-G m n =
   ∙ sym (BitsToBytes-eq X l8)
 
 -- ---- The XOF's states
-
--- The bits of the first t blocks of r bits squeezed from S0.
-abbrev pub zbits : ℕ → List Bool → ℕ → List Bool
-zbits r S0 zero = []
-zbits r S0 (suc t) = zbits r S0 t ++ Trunc r (iterate t S0)
-
--- The state with t blocks appended to Z and x bits given.
-abbrev pub xof_st : ℕ → List Bool → ℕ → ℕ → XOF_State
-xof_st r S0 t x = record { S = iterate t S0; Z = zbits r S0 t; x = x }
-
--- The XOF state at R bytes a block with the bytes m absorbed and j bytes given.
-abbrev pub xof_state : ℕ → List ℕ → ℕ → XOF_State
-xof_state R m j = xof_st (8 * R) (absorbed R 31 m) ((j - 1) / R) (8 * j)
 
 pub length-zbits : (r : ℕ) (S0 : List Bool) (t : ℕ) → r ≤ 1600 → length S0 ≡ 1600 → length (zbits r S0 t) ≡ t * r
 length-zbits r S0 zero rl hS = omega

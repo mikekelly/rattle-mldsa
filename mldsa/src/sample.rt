@@ -4,17 +4,18 @@
 
 //! Rejection sampling (RejNTTPoly, RejBoundedPoly, SampleInBall) and the mask (ExpandMask).
 //!
-//! The rejection loops of RejNTTPoly, RejBoundedPoly and SampleInBall squeeze SHAKE until they
-//! have enough samples, with no bound on the number of squeezes; nothing here proves that they
-//! end. So `sample_up_to_four_ring_elements_flat`, `sample_four_error_ring_elements` and
-//! `sample_challenge_ring_element` are `#[partial]`, and `#[never_panics]`: they never panic,
-//! but that they terminate is not proved. Everything else here is total.
+//! The rejection loops of RejNTTPoly and RejBoundedPoly squeeze SHAKE until they have enough
+//! samples, with no bound on the number of squeezes; nothing here proves that they end. So
+//! `sample_up_to_four_ring_elements_flat` and `sample_four_error_ring_elements` are
+//! `#[partial]`, and `#[never_panics]`: they never panic, but that they terminate is not proved.
+//! SampleInBall's loop takes the twin's bound (the byte after 2^64 rejected for one position is
+//! taken), so `sample_challenge_ring_element` is total. Everything else here is total.
 //!
 //! Rattle: libcrux's `cloop!` over `chunks_exact(n)` is in its index form, and libcrux's
 //! nested helper `xy` is beside its caller.
 
 use crate::{
-    constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT},
+    constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT, SAMPLE_IN_BALL_REJECTION_BOUND},
     encoding,
     hash_functions::portable::{Shake128X4, Shake256, Shake256X4},
     hash_functions::shake128,
@@ -23,6 +24,7 @@ use crate::{
 };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 #[inline(always)]
 fn rejection_sample_less_than_field_modulus(
@@ -377,15 +379,32 @@ pub(crate) fn sample_mask_vector(
     }
 }
 
+/// Rattle: libcrux's loop, with the twin's bound (FIPS 204 twin, departure 1): `rejections`
+/// counts the bytes rejected for the position `out_index`, and the byte after 2^64 of them is
+/// taken, as the twin's SampleInBall takes it. No input comes near that many.
 #[inline(always)]
 fn inside_out_shuffle(
     randomness: &[u8],
     out_index: &mut usize,
     signs: &mut u64,
+    rejections: &mut u128,
     result_: &mut [i32; 256],
 ) -> bool
-    requires { (out_index.old < 256) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.old }
-    ensures { (out_index.new ≤ 256) × (result ≡ false → out_index.new < 256) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.new }
+    requires { (out_index.old < 256) × (rejections.old ≤ 2 ^ 64) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.old }
+    ensures {
+        (out_index.new ≤ 256) × (result ≡ false → out_index.new < 256) × (result ≡ true → out_index.new ≡ 256)
+            × (rejections.new ≤ 2 ^ 64) × specs.ranged (neg_ℤ (pos 1)) (pos 1) result_.new
+    }
+    ensures progress {
+        0 < length randomness.now
+            → specs.sib_measure out_index.new rejections.new < specs.sib_measure out_index.old rejections.old
+    }
+    ensures twin {
+        (p : fips.ParameterSet) (ρ : List ℕ) (h : List Bool) (T : List ℕ) (q : ℕ)
+            → randomness.now ≡ specs.H_from ρ q (length randomness.now)
+            → specs.sib_inv p ρ h T q out_index.old rejections.old signs.old result_.old
+            → specs.sib_inv p ρ h T (q + length randomness.now) out_index.new rejections.new signs.new result_.new
+    }
 {
     // Rattle: libcrux's parameter `result` is `result_`, since `result` is the return value in
     // a clause.
@@ -395,12 +414,15 @@ fn inside_out_shuffle(
         let byte = randomness[i];
         if !done {
             let sample_at = byte as usize;
-            if sample_at <= *out_index {
+            if sample_at <= *out_index || *rejections == SAMPLE_IN_BALL_REJECTION_BOUND {
                 result_[*out_index] = result_[sample_at];
                 *out_index += 1;
 
                 result_[sample_at] = 1 - 2 * ((*signs & 1) as i32);
                 *signs >>= 1;
+                *rejections = 0;
+            } else {
+                *rejections += 1;
             }
 
             done = *out_index == result_.len();
@@ -410,12 +432,13 @@ fn inside_out_shuffle(
     done
 }
 
-#[partial]
-#[never_panics]
+/// Rattle: SampleInBall's loops end, since each byte either fills a position or adds to the
+/// count of bytes rejected for it, which the twin's bound caps (see `inside_out_shuffle`).
 #[inline(always)]
 pub(crate) fn sample_challenge_ring_element(seed: &[u8], number_of_ones: usize, re: &mut PolynomialRingElement)
     requires { (0 < number_of_ones) × (number_of_ones ≤ 256) }
     ensures { specs.units_ranged (neg_ℤ (pos 1)) (pos 1) re.new.simd_units }
+    ensures twin { (p : fips.ParameterSet) → fips.τ p ≡ number_of_ones → specs.poly re.new ≡ fips.SampleInBall p seed.now }
 {
     let mut state = Shake256::init_absorb_final(seed);
     let randomness = state.squeeze_first_block();
@@ -429,11 +452,12 @@ pub(crate) fn sample_challenge_ring_element(seed: &[u8], number_of_ones: usize, 
     let mut result = [0i32; 256];
 
     let mut out_index = result.len() - number_of_ones;
-    let mut done = inside_out_shuffle(&randomness[8..], &mut out_index, &mut signs, &mut result);
+    let mut rejections: u128 = 0;
+    let mut done = inside_out_shuffle(&randomness[8..], &mut out_index, &mut signs, &mut rejections, &mut result);
 
     while !done {
         let randomness = state.squeeze_next_block();
-        done = inside_out_shuffle(&randomness, &mut out_index, &mut signs, &mut result);
+        done = inside_out_shuffle(&randomness, &mut out_index, &mut signs, &mut rejections, &mut result);
     }
 
     PolynomialRingElement::from_i32_array(&result, re);

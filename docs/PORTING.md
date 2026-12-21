@@ -61,6 +61,7 @@ gone and the generic code calls the portable functions directly:
 | `value as u64` of an `i64`, and `… as i32` of the low 32 bits (`montgomery_reduce_element`) | `value.cast_unsigned()`, and `(… as u32).cast_signed()` | The same reinterpreting casts, written so that Rattle's `as` keeps the value. |
 | `(t0.values[i], t1.values[i]) = power2round_element(…)`, and the same in `decompose` | `let (t0_i, t1_i) = power2round_element(…);` and two assignments | A destructuring assignment is written as a `let` and the same two stores. |
 | `u64::from_le_bytes(randomness[0..8].try_into().unwrap())` (`sample_challenge_ring_element`) | `u64::from_le_bytes([randomness[0], …, randomness[7]])` | The same eight bytes, with no `unwrap` to prove away. |
+| SampleInBall's inner loop (`inside_out_shuffle`) rejects a byte past the position being filled, with no bound on how many | A counter, `rejections` (a `u128`), of the bytes rejected for that position; after `SAMPLE_IN_BALL_REJECTION_BOUND` = 2^64 of them the next byte is taken whatever it is | The FIPS 204 twin bounds the loop at 2^64 passes (its departure 1) and takes the byte after them. With the same bound the code computes the twin's SampleInBall on every input, proved, and terminates. The two differ from libcrux only on a seed that rejects 2^64 bytes in a row for one position, which no input comes near (a byte is accepted with probability at least 197/256, since τ ≤ 60 for ML-DSA-65 and ML-DSA-87). |
 | `PolynomialRingElement::add(&mut a_as_ntt[…], …)`'s right operand passed as `&mut` (`compute_as1_plus_s2`) | Passed as `&` | `add` takes a `&`. |
 | Parameters named `result` | `output` (or `result_` in `inside_out_shuffle`) | `result` is the return value in a clause. |
 | `pub(super)`, `pub(in …)` | `pub(crate)` | One rule for crate-private items; nothing outside the crate sees more. |
@@ -165,14 +166,15 @@ contracts, which are bounds rather than functional equations:
 
 ### What is `#[partial]`, and why
 
-RejNTTPoly, RejBoundedPoly and SampleInBall squeeze SHAKE until they have enough samples, with
-no bound on the number of squeezes (FIPS 204 bounds none either). Nothing here proves that
-they end, so these functions are `#[partial]` and `#[never_panics]`: proved never to panic,
-with every index in bounds and no overflow, but not proved to terminate.
+RejNTTPoly and RejBoundedPoly squeeze SHAKE until they have enough samples, with no bound on
+the number of squeezes (FIPS 204 bounds none either). Nothing here proves that they end, so
+these functions are `#[partial]` and `#[never_panics]`: proved never to panic, with every index
+in bounds and no overflow, but not proved to terminate.
 
-- The samplers: `sample::sample_up_to_four_ring_elements_flat` (RejNTTPoly),
-  `sample::sample_four_error_ring_elements` (RejBoundedPoly) and
-  `sample::sample_challenge_ring_element` (SampleInBall).
+- The samplers: `sample::sample_up_to_four_ring_elements_flat` (RejNTTPoly) and
+  `sample::sample_four_error_ring_elements` (RejBoundedPoly). SampleInBall
+  (`sample::sample_challenge_ring_element`) is total: it takes the twin's bound (above), and its
+  loop decreases `specs.sib_measure`, the positions left and then the rejections left for one.
 - Their callers: `samplex4::matrix_flat` and `samplex4::sample_s1_and_s2`;
   `ml_dsa_generic::generate_key_pair`, `sign_internal`, `verify_internal`, `sign_mut` and
   `verify`; and the eight public functions of `ml_dsa_65` and `ml_dsa_87`.
