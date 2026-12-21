@@ -11,6 +11,7 @@ use crate::{
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from std.List use map };
+ghost { from native.List use get_elem? };
 
 /// CAUTION: This function must only be called with inputs for
 /// which it is safe to leak the index of a violating coefficient.
@@ -130,6 +131,12 @@ pub(crate) fn use_hint(
     requires { (gamma2 ≡ pos 261888) × (length hint.now ≡ length re_vector.old) × (length re_vector.old ≤ 8) }
     requires { specs.rows_ranged (pos 0) (pos 1) hint.now × specs.polys_bounded 8380416 re_vector.old }
     ensures { specs.polys_ranged (pos 0) (pos 15) re_vector.new }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → (i : ℕ) (a b : types.polynomial-PolynomialRingElement) (h : List ℤ)
+            → get_elem? re_vector.old i ≡ Some a → get_elem? hint.now i ≡ Some h → get_elem? re_vector.new i ≡ Some b
+            → specs.poly b ≡ fips.zip_with (fips.UseHint p) (map specs.zq h) (specs.poly a)
+    }
+    ensures len { length re_vector.new ≡ length re_vector.old }
 {
     for i in 0..re_vector.len() {
         let mut tmp = PolynomialRingElement::zero();

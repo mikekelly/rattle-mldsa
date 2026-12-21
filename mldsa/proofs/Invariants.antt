@@ -307,13 +307,14 @@ from Rattle.mldsa.specs use
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
     add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value,
     eta_chunk
-from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.specs use uh_poly
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
-from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly
+from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
@@ -1449,11 +1450,16 @@ arithmetic-make_hint = record {
 abbrev pub arithmetic-use_hint {𝓁} : arithmetic-use_hint-given {𝓁, _}
 arithmetic-use_hint = record {
   loop-i = λ now. (length now.re_vector.old ≡ length now.args.re_vector.old)
-    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units) now.args.re_vector.old now.re_vector.old now.i;
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units × uh_poly now.args.hint.now k a b) now.args.re_vector.old now.re_vector.old now.i;
   loop-j = λ now. (length now.re_vector.old ≡ length now.args.re_vector.old)
-    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units) now.args.re_vector.old now.re_vector.old now.i
+    × changed_below (λ k a b. units_ranged (pos 0) (pos 15) b.simd_units × uh_poly now.args.hint.now k a b) now.args.re_vector.old now.re_vector.old now.i
     × (length now.tmp.simd_units ≡ 32)
-    × unit_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ranged (pos 0) (pos 1) u.values) now.tmp.simd_units now.j;
+    × unit_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ranged (pos 0) (pos 1) u.values) now.tmp.simd_units now.j
+    × ((l : ℕ) → now.j ≤ l → get_elem? now.tmp.simd_units l ≡ get_elem? now.tmp-initial.simd_units l)
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888 → (l : ℕ) (a : PolynomialRingElement) (u v w : Coefficients) → l < now.j
+        → get_elem? now.re_vector.old now.i ≡ Some a
+        → get_elem? now.tmp-initial.simd_units l ≡ Some u → get_elem? a.simd_units l ≡ Some v → get_elem? now.tmp.simd_units l ≡ Some w
+        → (length u.values ≡ length v.values) × (map zq w.values ≡ zip_with (UseHint p) (map zq u.values) (map zq v.values)));
 }
 
 -- ---- matrix.rt: a matrix product's rows are summed in order (row_progress), and then reduced
@@ -1766,7 +1772,8 @@ ml_dsa_generic-sign_internal = record {
 
 abbrev pub ml_dsa_generic-verify_internal {𝓁} : ml_dsa_generic-verify_internal-given {𝓁, _}
 ml_dsa_generic-verify_internal = record {
-  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.deserialized_signer_response now.i;
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.deserialized_signer_response now.i
+    × changed_below (λ k a b. poly b ≡ NTT (poly a)) now.deserialized_signer_response-initial now.deserialized_signer_response now.i;
 }
 
 -- The polynomials before i are transformed.

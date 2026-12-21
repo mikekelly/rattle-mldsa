@@ -285,6 +285,18 @@ that what is left of the twin's recursion (`HintBitUnpack_i`, `hint_unpack_row` 
 (`row-refuse`, `row-bad`, `rest-bad`), and each accepted step one of its steps (`row-start`,
 `row-step`, `row-done`, `rest-step`). `set_hint` gains an exact contract for this.
 
+### Hashing, transforms, samplers and Verify's steps
+
+Proved since the sections above (the contracts are in the `.rt` files; the proofs in
+`proofs/Shake.antt`, `Hash.antt`, `NttTwin.antt`, `NttCode.antt`, `MatrixTwin.antt`,
+`SampleTwin.antt`, `RejTwin.antt`, `RejCode.antt`, `HintTwin.antt`, `VerifyCode.antt`):
+`Shake256::shake256` and the X4 and XOF squeezes are the twin's H and G; `ntt` is NTT and
+`invert_ntt_montgomery` is NTT⁻¹ times 2^32; `compute_w_approx` is Verify's step 9;
+`sample_challenge_ring_element` is SampleInBall and `matrix_flat` is ExpandA (each with the twin's
+2^64 bound, PORTING.md); `arithmetic::use_hint` is UseHint per polynomial; and
+`derive_message_representative` is μ = H(BytesToBits(tr) ‖ M′, 64). Not proved: `verify_internal`,
+`verify`, KeyGen and Sign as wholes, RejBoundedPoly, ExpandMask and MakeHint.
+
 ## Bugs planted to show that the contracts can fail
 
 Each change below was made by hand, checked with `bazel run //mldsa:mldsa.dev -- --only …`, refused,

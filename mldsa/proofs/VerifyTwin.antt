@@ -1,0 +1,307 @@
+-- ML-DSA.Verify (FIPS 204, Algorithms 3 and 8) from its parts: lemmas for the answers in
+-- proofs/VerifyCode.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map, append_assoc, append-nil, foldl
+from std.Option use some, none
+from native.List use get_elem?, get_or, ext_get_or, lengths, replicate, take-replicate, take_left, length-drop, length-take_of_le, take_of_length-le
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.mldsa.crate.proofs.SampleTwin use zeros-zq
+from RattleIntegers.Integer use neg_ℤ
+from native.Nat use mod-eq_of_lt
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_front, at_back, at_take
+from Rattle.fips202.specs.Fips202 use of_fn, indices
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, ML_DSA_44, ML_DSA_65, ML_DSA_87, Verify_internal, Verify_core, Verify_hint, pkDecode, sigDecode,
+    pk_length, sig_length, H, H_bits, BytesToBits, IntegerToBytes, format_message, bytes_eq, vec_norm, poly_norm, abs_q,
+    ExpandA, RejNTTPoly, vec_UseHint, UseHint, zip_with, vec_at, k, ℓ, γ₁, β, λ_, w1Encode, vec_NTTInv, vec_sub,
+    MatrixVectorNTT, ScalarVectorNTT, NTT, SampleInBall, vec_NTT, vec_scale, d
+from Rattle.mldsa.specs use poly, zq, matrix_of, flatten, ranged, in_range, within, units_ranged, polys_ranged, changed_below
+from native.List use length-map
+from Rattle.mldsa.types use
+    polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.crate.proofs.Compose use BytesToBits-append, vec_at-map, map-indices
+from Rattle.mldsa.crate.proofs.Lemmas use ranged-flatten
+from Rattle.mldsa.crate.proofs.Twin use abs_q-range
+
+-- The bytes absorbed for μ: tr, then 0 and |ctx|, then ctx, then M.
+pub assoc-mu : (a : List ℕ) (x y : ℕ) (c M : List ℕ) → (((a ++ [ x ]) ++ [ y ]) ++ c) ++ M ≡ (a ++ (x ∷ y ∷ c)) ++ M
+assoc-mu [] x y c M = refl
+assoc-mu (z ∷ a) x y c M = ap (λ t. z ∷ t) (assoc-mu a x y c M)
+
+-- ---- Lists
+
+pub at-map : {A B : Type 0} (f : A → B) (l : List A) (i : ℕ) (a : A) → get_elem? l i ≡ Some a → get_elem? (map f l) i ≡ Some (f a)
+at-map f [] i a at = absurd (grind_qf only (at))
+at-map f (x ∷ l) zero a at = ap (λ y. Some (f y)) (grind_qf only (at))
+at-map f (x ∷ l) (suc i) a at = at-map f l i a at
+
+pub at-map-inv : {A B : Type 0} (f : A → B) (l : List A) (i : ℕ) (y : B) → get_elem? (map f l) i ≡ Some y
+  → (a : A) × (get_elem? l i ≡ Some a) × (y ≡ f a)
+at-map-inv f [] i y at = absurd (grind_qf only (at))
+at-map-inv f (x ∷ l) zero y at = (x, refl, grind_qf only (at))
+at-map-inv f (x ∷ l) (suc i) y at = at-map-inv f l i y at
+
+pub cons-cases : {A : Type 0} (y : A) (L : List A) (j : ℕ) (x : A) → get_elem? (y ∷ L) j ≡ Some x
+  → (x ≡ y) ⊎ ((j' : ℕ) × (get_elem? L j' ≡ Some x) × (j ≡ suc j'))
+cons-cases y L zero x at = inl (grind_qf only (at))
+cons-cases y L (suc j) x at = inr (j, at, refl)
+
+pub of_fn-ext' : {A : Type 0} (dv : A) (n : ℕ) (f g : ℕ → A) → ((i : ℕ) → i < n → f i ≡ g i) → of_fn n f ≡ of_fn n g
+of_fn-ext' dv n f g h =
+  ext_get_or dv (of_fn n f) (of_fn n g) (length-of_fn n f ∙ sym (length-of_fn n g))
+    (λ i hi. let lt : i < n = omega (hi, length-of_fn n f) in get_or-of_fn n f i dv lt ∙ h i lt ∙ sym (get_or-of_fn n g i dv lt))
+
+-- Array equality on bytes is the twin's bytes_eq.
+pub list_eq-bytes_eq : (xs ys : List ℕ) → list_eq eqb xs ys ≡ bytes_eq xs ys
+list_eq-bytes_eq [] [] = refl
+list_eq-bytes_eq [] (y ∷ ys) = refl
+list_eq-bytes_eq (x ∷ xs) [] = refl
+list_eq-bytes_eq (x ∷ xs) (y ∷ ys) = ap (λ b. eqb x y && b) (list_eq-bytes_eq xs ys)
+
+pub list_eq-self : (eqf : ℕ → ℕ → Bool) → ((x : ℕ) → eqf x x ≡ true) → (Z : List ℕ) → list_eq eqf Z Z ≡ true
+list_eq-self eqf r [] = refl
+list_eq-self eqf r (z ∷ Z) = grind (r z, list_eq-self eqf r Z)
+
+-- Equal tails do not change the comparison.
+pub list_eq-pad : (eqf : ℕ → ℕ → Bool) → ((x : ℕ) → eqf x x ≡ true) → (A B Z : List ℕ) → length A ≡ length B
+  → list_eq eqf (A ++ Z) (B ++ Z) ≡ list_eq eqf A B
+list_eq-pad eqf r [] [] Z l = list_eq-self eqf r Z
+list_eq-pad eqf r [] (b ∷ B) Z l = absurd (grind (l))
+list_eq-pad eqf r (a ∷ A) [] Z l = absurd (grind (l))
+list_eq-pad eqf r (a ∷ A) (b ∷ B) Z l = ap (λ t. eqf a b && t) (list_eq-pad eqf r A B Z (grind (l)))
+
+-- ---- The norm check: ‖z‖∞ < b is a bound on every coefficient.
+
+pub foldl-max : {A : Type 0} (g : A → ℕ) (L : List A) (acc b : ℕ)
+  → ((foldl (λ a x. max a (g x)) acc L < b) → (acc < b) × ((j : ℕ) (x : A) → get_elem? L j ≡ Some x → g x < b))
+  × ((acc < b) → ((j : ℕ) (x : A) → get_elem? L j ≡ Some x → g x < b) → foldl (λ a x. max a (g x)) acc L < b)
+foldl-max g [] acc b = (λ h. (h, λ j x at. absurd (grind_qf only (at))), λ h _. h)
+foldl-max g (y ∷ L) acc b =
+  let ih = foldl-max g L (max acc (g y)) b in
+  ( λ h. let r = ih.0 h in
+      ( omega r.0
+      , λ j x at. elim (cons-cases y L j x at) [
+          | inl e ↦ rw e (omega r.0)
+          | inr t ↦ r.1 t.0 x t.1
+        ] )
+  , λ ha hx. ih.1 (omega (ha, hx 0 y refl)) (λ j x at. hx (suc j) x at) )
+
+pub vec_norm-lt : (vs : List (List ℕ)) (b : ℕ) → 0 < b
+  → ((vec_norm vs < b) → (i : ℕ) (f : List ℕ) → get_elem? vs i ≡ Some f → (j : ℕ) (x : ℕ) → get_elem? f j ≡ Some x → abs_q x < b)
+  × (((i : ℕ) (f : List ℕ) → get_elem? vs i ≡ Some f → (j : ℕ) (x : ℕ) → get_elem? f j ≡ Some x → abs_q x < b) → vec_norm vs < b)
+vec_norm-lt vs b pb =
+  let outer = foldl-max poly_norm vs 0 b in
+  ( λ h i f at j x atx. ((foldl-max abs_q f 0 b).0 ((outer.0 h).1 i f at)).1 j x atx
+  , λ h. outer.1 pb (λ i f at. (foldl-max abs_q f 0 b).1 pb (h i f at)) )
+
+-- A coefficient of a unit is a coefficient of the flattened polynomial.
+pub flatten-at : (us : List Coefficients) (l t : ℕ) (u : Coefficients) (v : ℤ)
+  → ((j : ℕ) (w : Coefficients) → get_elem? us j ≡ Some w → length w.values ≡ 8)
+  → get_elem? us l ≡ Some u → get_elem? u.values t ≡ Some v → get_elem? (flatten us) (8 * l + t) ≡ Some v
+flatten-at [] l t u v lens au av = absurd (grind_qf only (au))
+flatten-at (w ∷ us) zero t u v lens au av =
+  let eu : u ≡ w = grind_qf only (au) in
+  let lw : length w.values ≡ 8 = lens 0 w refl in
+  let lt : t < 8 = omega (at_bound u.values t av, lw, ap (λ X. length X.values) eu) in
+  at_front w.values (flatten us) (8 * zero + t) (omega (lt, lw)) ∙ ap (λ i. get_elem? w.values i) (omega) ∙ subst (λ X. get_elem? X.values t ≡ Some v) eu av
+flatten-at (w ∷ us) (suc l) t u v lens au av =
+  let lw : length w.values ≡ 8 = lens 0 w refl in
+  at_back w.values (flatten us) (8 * suc l + t) (8 * l + t) (omega lw)
+    ∙ flatten-at us l t u v (λ j x at. lens (suc j) x at) au av
+
+-- ---- ML-DSA.Verify_internal (Algorithm 8): its decoding and its steps
+
+pub vi-some : (fp : ParameterSet) (pk : List ℕ) (M' : List Bool) (σ : List ℕ) (h : List (List ℕ))
+  → length pk ≡ pk_length fp → length σ ≡ sig_length fp → (sigDecode fp σ).2 ≡ some h
+  → Verify_internal fp pk M' σ ≡ Verify_core fp pk (pkDecode fp pk) (sigDecode fp σ).0 (sigDecode fp σ).1 h M'
+unfolding Verify_internal
+vi-some fp pk M' σ h lp ls e =
+  let c : (eqb (length pk) (pk_length fp) && eqb (length σ) (sig_length fp)) ≡ true = grind (lp, ls) in
+  rw c (ap (λ o. Verify_hint fp pk (pkDecode fp pk) (sigDecode fp σ).0 (sigDecode fp σ).1 o M') e)
+
+pub vi-none : (fp : ParameterSet) (pk : List ℕ) (M' : List Bool) (σ : List ℕ)
+  → length pk ≡ pk_length fp → length σ ≡ sig_length fp → (sigDecode fp σ).2 ≡ none
+  → Verify_internal fp pk M' σ ≡ false
+unfolding Verify_internal
+vi-none fp pk M' σ lp ls e =
+  let c : (eqb (length pk) (pk_length fp) && eqb (length σ) (sig_length fp)) ≡ true = grind (lp, ls) in
+  rw c (ap (λ o. Verify_hint fp pk (pkDecode fp pk) (sigDecode fp σ).0 (sigDecode fp σ).1 o M') e)
+
+-- Steps 5 to 13, from the code's values.
+pub verify-core : (fp : ParameterSet) (pk σ : List ℕ) (M' : List Bool) (h : List (List ℕ))
+    (sr t1d w w1 Mx : List PolynomialRingElement) (cN : PolynomialRingElement) (μ c' w1b : List ℕ) (rows cols : ℕ)
+  → k fp ≡ rows → ℓ fp ≡ cols
+  → matrix_of rows cols Mx ≡ ExpandA fp (pkDecode fp pk).0
+  → map poly sr ≡ vec_NTT (sigDecode fp σ).1
+  → poly cN ≡ NTT (SampleInBall fp (sigDecode fp σ).0)
+  → map poly t1d ≡ (pkDecode fp pk).1
+  → map poly w ≡ vec_NTTInv (vec_sub rows (MatrixVectorNTT rows cols (matrix_of rows cols Mx) (map poly sr))
+                  (ScalarVectorNTT rows (poly cN) (vec_NTT (vec_scale (2 ^ d) (map poly t1d)))))
+  → map poly w1 ≡ vec_UseHint fp h (map poly w)
+  → w1b ≡ w1Encode fp (map poly w1)
+  → μ ≡ H_bits (BytesToBits (H pk 64) ++ M') 64
+  → c' ≡ H (μ ++ w1b) (λ_ fp / 4)
+  → Verify_core fp pk (pkDecode fp pk) (sigDecode fp σ).0 (sigDecode fp σ).1 h M'
+    ≡ (ltb (vec_norm (sigDecode fp σ).1) (γ₁ fp - β fp) && bytes_eq (sigDecode fp σ).0 c')
+unfolding Verify_core
+verify-core fp pk σ M' h sr t1d w w1 Mx cN μ c' w1b rows cols er ec hM hsr hcN ht1 hw hw1 hw1b hμ hc =
+  let C : c' ≡ H (H_bits (BytesToBits (H pk 64) ++ M') 64 ++ w1Encode fp (vec_UseHint fp h (vec_NTTInv (vec_sub (k fp)
+      (MatrixVectorNTT (k fp) (ℓ fp) (ExpandA fp (pkDecode fp pk).0) (vec_NTT (sigDecode fp σ).1))
+      (ScalarVectorNTT (k fp) (NTT (SampleInBall fp (sigDecode fp σ).0)) (vec_NTT (vec_scale (2 ^ d) (pkDecode fp pk).1))))))) (λ_ fp / 4) =
+    rw (hc, hμ, hw1b, hw1, hw, hM, hsr, hcN, ht1, ← er, ← ec) refl in
+  ap (λ X. ltb (vec_norm (sigDecode fp σ).1) (γ₁ fp - β fp) && bytes_eq (sigDecode fp σ).0 X) (sym C)
+
+-- μ (step 7), with a context and without.
+pub mu-some : (vkh ctx M : List ℕ) → length ctx ≤ 255
+  → H ((vkh ++ (0 ∷ length ctx ∷ ctx)) ++ M) 64 ≡ H_bits (BytesToBits vkh ++ format_message ctx (BytesToBits M)) 64
+unfolding H
+mu-some vkh ctx M lc =
+  let e1 : (IntegerToBytes 0 1 ++ IntegerToBytes (length ctx) 1) ++ ctx ≡ 0 ∷ length ctx ∷ ctx =
+    ap (λ x. 0 ∷ x ∷ ctx) (mod-eq_of_lt (omega lc)) in
+  let E = 0 ∷ length ctx ∷ ctx in
+  ap (λ X. H_bits X 64)
+    (BytesToBits-append (vkh ++ E) M ∙ ap (λ X. X ++ BytesToBits M) (BytesToBits-append vkh E)
+      ∙ append_assoc (BytesToBits vkh) (BytesToBits E) (BytesToBits M)
+      ∙ ap (λ X. BytesToBits vkh ++ (BytesToBits X ++ BytesToBits M)) (sym e1))
+
+pub mu-none : (vkh M : List ℕ) → H ((vkh ++ []) ++ M) 64 ≡ H_bits (BytesToBits vkh ++ BytesToBits M) 64
+unfolding H
+mu-none vkh M = ap (λ X. H_bits (BytesToBits (X ++ M)) 64) (append-nil vkh) ∙ ap (λ X. H_bits X 64) (BytesToBits-append vkh M)
+
+-- Step 10 a polynomial at a time.
+pub uh-vec : (fp : ParameterSet) (n : ℕ) (bs xs : List PolynomialRingElement) (hs : List (List ℤ))
+  → length bs ≡ n → length xs ≡ n → length hs ≡ n → k fp ≡ n
+  → ((i : ℕ) (a b : PolynomialRingElement) (h : List ℤ) → get_elem? xs i ≡ Some a → get_elem? hs i ≡ Some h
+      → get_elem? bs i ≡ Some b → poly b ≡ zip_with (UseHint fp) (map zq h) (poly a))
+  → map poly bs ≡ vec_UseHint fp (map (map zq) hs) (map poly xs)
+uh-vec fp n bs xs hs lb la lh kn pw =
+  let F = λ (i : ℕ). zip_with (UseHint fp) (vec_at (map (map zq) hs) i) (vec_at (map poly xs) i) in
+  map-indices poly F bs 0 n (omega lb)
+    (λ i b at.
+      let li : i < n = omega (at_bound bs i at, lb) in
+      let A = has_some xs i (omega (li, la)) in
+      let Hh = has_some hs i (omega (li, lh)) in
+      pw i A.0 b Hh.0 A.1 Hh.1 at
+        ∙ sym (ap₂ (zip_with (UseHint fp)) (vec_at-map (map zq) hs i Hh.0 Hh.1) (vec_at-map poly xs i A.0 A.1)))
+    ∙ ap (λ m. map F (indices 0 m)) (sym kn)
+
+-- Step 5: the flat matrix is ExpandA's, read row by row.
+mat-eq : (fp : ParameterSet) (ρ : List ℕ) (rows cols : ℕ) (Mx : List PolynomialRingElement) → k fp ≡ rows → ℓ fp ≡ cols
+  → ((i j : ℕ) → i < rows → j < cols → (i * cols + j < rows * cols) × ((i * cols + j) % cols ≡ j) × ((i * cols + j) / cols ≡ i) × (j < 256) × (i < 256))
+  → length Mx ≡ rows * cols
+  → ((j : ℕ) (pe : PolynomialRingElement) → get_elem? Mx j ≡ Some pe → poly pe ≡ RejNTTPoly (ρ ++ [ j % cols, j / cols ]))
+  → matrix_of rows cols Mx ≡ ExpandA fp ρ
+unfolding ExpandA
+mat-eq fp ρ rows cols Mx er ec ar lM tw =
+  let G = λ (r : ℕ). of_fn cols (λ s. RejNTTPoly ((ρ ++ IntegerToBytes s 1) ++ IntegerToBytes r 1)) in
+  of_fn-ext' [] rows _ G
+    (λ i li. of_fn-ext' [] cols _ _
+      (λ j lj.
+        let a = ar i j li lj in
+        let P = has_some Mx (i * cols + j) (omega (a.0, lM)) in
+        vec_at-map poly Mx (i * cols + j) P.0 P.1 ∙ tw (i * cols + j) P.0 P.1
+          ∙ ap₂ (λ x y. RejNTTPoly (ρ ++ [ x, y ])) a.1 a.2
+          ∙ ap RejNTTPoly (sym (append_assoc ρ [ j ] [ i ]) ∙ ap₂ (λ x y. (ρ ++ [ x ]) ++ [ y ]) (sym (mod-eq_of_lt a.3)) (sym (mod-eq_of_lt a.4)))))
+    ∙ ap₂ (λ m n. of_fn m (λ r. of_fn n (λ s. RejNTTPoly ((ρ ++ IntegerToBytes s 1) ++ IntegerToBytes r 1)))) (sym er) (sym ec)
+
+pub matrix-ExpandA : (fp : ParameterSet) (ρ : List ℕ) (rows cols : ℕ) (Mx : List PolynomialRingElement) → k fp ≡ rows → ℓ fp ≡ cols
+  → length Mx ≡ rows * cols
+  → ((j : ℕ) (pe : PolynomialRingElement) → get_elem? Mx j ≡ Some pe → poly pe ≡ RejNTTPoly (ρ ++ [ j % cols, j / cols ]))
+  → matrix_of rows cols Mx ≡ ExpandA fp ρ
+matrix-ExpandA ML_DSA_44 ρ rows cols Mx er ec lM tw =
+  mat-eq ML_DSA_44 ρ rows cols Mx er ec (λ i j li lj. rw (← er, ← ec) (omega (li, lj, er, ec))) lM tw
+matrix-ExpandA ML_DSA_65 ρ rows cols Mx er ec lM tw =
+  mat-eq ML_DSA_65 ρ rows cols Mx er ec (λ i j li lj. rw (← er, ← ec) (omega (li, lj, er, ec))) lM tw
+matrix-ExpandA ML_DSA_87 ρ rows cols Mx er ec lM tw =
+  mat-eq ML_DSA_87 ρ rows cols Mx er ec (λ i j li lj. rw (← er, ← ec) (omega (li, lj, er, ec))) lM tw
+
+-- ---- The code's arrays
+
+pub length-between' : {A : Type 0} (L : List A) (a b : ℕ) → b ≤ length L → length (between L a b) ≡ b - a
+length-between' L a b bl = length-drop a (take b L) ∙ ap (λ x. x - a) (length-take_of_le b L bl)
+
+-- The first n of an array lent as its first n: what the borrower left there.
+pub lend-part : {A : Type 0} (Z new X P : List A) (n : ℕ) → length P ≡ n
+  → new ≡ (take 0 (take n Z) ++ X) ++ drop n Z → X ≡ P → between new 0 n ≡ P
+lend-part Z new X P n lP e ex =
+  ap (λ L. drop 0 (take n L)) (e ∙ ap (λ Y. (take 0 (take n Z) ++ Y) ++ drop n Z) ex)
+    ∙ ap (λ m. take m (P ++ drop n Z)) (sym lP) ∙ take_left P (drop n Z)
+
+pub map-replicate : {A B : Type 0} (f : A → B) (n : ℕ) (x : A) → map f (replicate n x) ≡ replicate n (f x)
+unfolding replicate
+map-replicate f zero x = refl
+map-replicate f (suc n) x = ap (λ t. f x ∷ t) (map-replicate f n x)
+
+-- The hint array starts as zeros, as HintBitUnpack's h does.
+pub zero-hints : (m : ℕ) → m ≤ 8 → map (map zq) (between (replicate 8 (replicate 256 (pos 0))) 0 m) ≡ replicate m (replicate 256 0)
+zero-hints m le =
+  let mm : min m 8 ≡ m = omega le in
+  ap (map (map zq)) (take-replicate m 8 (replicate 256 (pos 0)) ∙ ap (λ n. replicate n (replicate 256 (pos 0))) mm)
+    ∙ map-replicate (map zq) m (replicate 256 (pos 0)) ∙ ap (replicate m) (zeros-zq 256)
+
+-- The NTT applied to each of the first m polynomials.
+pub cb-ntt : (old cur : List PolynomialRingElement) (n m : ℕ)
+  → changed_below (λ k a b. poly b ≡ NTT (poly a)) old cur n → m ≤ n → m ≤ length old
+  → map poly (take m cur) ≡ map NTT (map poly (take m old))
+cb-ntt old cur n m c mn ml =
+  let lo : length (take m old) ≡ m = length-take_of_le m old ml in
+  let lc : length (take m cur) ≡ m = length-take_of_le m cur (omega (c.0, ml)) in
+  map-indices poly (λ i. NTT (vec_at (map poly (take m old)) i)) (take m cur) 0 m (omega lc)
+    (λ i b at.
+      let li : i < m = omega (at_bound (take m cur) i at, lc) in
+      let A = has_some (take m old) i (omega (li, lo)) in
+      let ao : get_elem? old i ≡ Some A.0 = sym (at_take old m i li) ∙ A.1 in
+      let ac : get_elem? cur i ≡ Some b = sym (at_take cur m i li) ∙ at in
+      c.1 i A.0 b (omega (li, mn)) ao ac ∙ ap NTT (sym (vec_at-map poly (take m old) i A.0 A.1)))
+    ∙ sym (map-indices NTT (λ i. NTT (vec_at (map poly (take m old)) i)) (map poly (take m old)) 0 m (omega (lo, length-map (take m old) poly))
+        (λ i f at. let P = at-map-inv poly (take m old) i f at in ap NTT (P.2 ∙ sym (vec_at-map poly (take m old) i P.0 P.1))))
+
+-- Verify_core is false once the norm check fails.
+pub vc-false : (fp : ParameterSet) (pk : List ℕ) (keys : List ℕ × List (List ℕ)) (c : List ℕ) (z h : List (List ℕ)) (M' : List Bool)
+  → ltb (vec_norm z) (γ₁ fp - β fp) ≡ false → Verify_core fp pk keys c z h M' ≡ false
+unfolding Verify_core
+vc-false fp pk keys c z h M' e = rw e refl
+
+-- ‖z‖∞ < b, for z decoded from a signature (within ±524,288): the code's check on the integers.
+pub norm-code : (V : List PolynomialRingElement) (b : ℕ) → 0 < b → b ≤ 4190208
+  → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) V
+  → ((i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (j : ℕ) (u : Coefficients) → get_elem? pe.simd_units j ≡ Some u → length u.values ≡ 8)
+  → (polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V → ltb (vec_norm (map poly V)) b ≡ true)
+  × (ltb (vec_norm (map poly V)) b ≡ true → polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V)
+norm-code V b pb bb bd lens =
+  let nl = vec_norm-lt (map poly V) b pb in
+  let wi : (i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (t : ℕ) (v : ℤ) → get_elem? (flatten pe.simd_units) t ≡ Some v → within 4190208 v =
+    λ i pe at t v atv. let r = ranged-flatten _ _ pe.simd_units (bd i pe at) t v atv in grind (r) in
+  ( λ pr.
+      let all : (i : ℕ) (f : List ℕ) → get_elem? (map poly V) i ≡ Some f → (j : ℕ) (x : ℕ) → get_elem? f j ≡ Some x → abs_q x < b =
+        λ i f at j x atx.
+          let P = at-map-inv poly V i f at in
+          let atx' : get_elem? (map zq (flatten P.0.simd_units)) j ≡ Some x = subst (λ L. get_elem? L j ≡ Some x) P.2 atx in
+          let Q = at-map-inv zq (flatten P.0.simd_units) j x atx' in
+          let rv : in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) Q.0 = ranged-flatten _ _ P.0.simd_units (pr i P.0 P.1) j Q.0 Q.1 in
+          subst (λ y. abs_q y < b) (sym Q.2) ((abs_q-range Q.0 b (wi i P.0 P.1 j Q.0 Q.1)).0 rv) in
+      grind (nl.1 all)
+  , λ lt k pe at j u atu t v atv.
+      let all = nl.0 (grind lt) in
+      let fl : get_elem? (flatten pe.simd_units) (8 * j + t) ≡ Some v = flatten-at pe.simd_units j t u v (lens k pe at) atu atv in
+      let ax : abs_q (zq v) < b = all k (poly pe) (at-map poly V k pe at) (8 * j + t) (zq v) (at-map zq (flatten pe.simd_units) (8 * j + t) v fl) in
+      (abs_q-range v b (wi k pe at (8 * j + t) v fl)).1 ax )
+
+pub β-small : (fp : ParameterSet) → β fp ≤ 240
+β-small ML_DSA_44 = omega
+β-small ML_DSA_65 = omega
+β-small ML_DSA_87 = omega
+
+pub res-ok : {E : Type 0} (A B : Type 0) (r : Result ⊤ E) (t : ⊤) → r ≡ Ok t → elim r [ Ok _ ↦ A | Err _ ↦ B ] → A
+res-ok A B r t e h = subst (λ x. elim x [ Ok _ ↦ A | Err _ ↦ B ]) e h
+
+pub res-err : {E : Type 0} (A B : Type 0) (r : Result ⊤ E) (x : E) → r ≡ Err x → elim r [ Ok _ ↦ A | Err _ ↦ B ] → B
+res-err A B r x e h = subst (λ y. elim y [ Ok _ ↦ A | Err _ ↦ B ]) e h

@@ -28,6 +28,9 @@ pub mod MatrixTwin
 pub mod SampleTwin
 pub mod RejTwin
 pub mod RejCode
+pub mod HintTwin
+pub mod VerifyTwin
+pub mod VerifyCode
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed

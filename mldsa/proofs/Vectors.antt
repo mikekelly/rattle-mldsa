@@ -21,6 +21,14 @@ from Rattle.mldsa.crate.proofs.MatrixTwin use unit-map, unit-step as unit-loop-s
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, take-length, take_of_length-le
 from native.Nat use mod-eq_of_lt
+from Rattle.mldsa.crate.proofs.HintTwin use uh-unit
+from Rattle.mldsa.crate.proofs.SampleTwin use poly-of-array
+from Rattle.mldsa.crate.proofs.Compose use changed_below-step
+from Rattle.mldsa.crate.proofs.Lemmas use at-written, at-unwritten
+from Rattle.mldsa.specs use units_ranged, uh_poly
+from Rattle.fips204.specs.Fips204 use UseHint
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
+from native.List use length-set
 from Rattle.mldsa.crate.needs use
     arithmetic-shift_left_then_reduce-loop-i-preserved-goal,
     arithmetic-shift_left_then_reduce-returns-clause-twin-goal,
@@ -41,7 +49,10 @@ from Rattle.mldsa.crate.needs use
     arithmetic-make_hint-returns-goal,
     arithmetic-use_hint-loop-j-init-goal,
     arithmetic-use_hint-loop-j-preserved-goal,
-    arithmetic-use_hint-returns-goal
+    arithmetic-use_hint-returns-goal,
+    arithmetic-use_hint-loop-i-preserved-goal,
+    arithmetic-use_hint-returns-clause-twin-goal,
+    arithmetic-use_hint-returns-clause-len-goal
 
 pub ntt-ntt_multiply_montgomery-returns {𝓁} : ntt-ntt_multiply_montgomery-returns-goal {𝓁}
 ntt-ntt_multiply_montgomery-returns known =
@@ -209,25 +220,97 @@ arithmetic-use_hint-loop-j-init known =
   , unit-start _ _ known.borrow-from_i32_array.new.simd_units
       (λ l u at_u. rw (known.from_i32_array.ensures.value l u at_u)
         (ranged-between (pos 0) (pos 1) known.element-hint.value (8 * l) (8 * l + 8) (known.requires.unnamed-2.0 known.loop-i.i known.element-hint.value known.element-hint.is)))
+  , λ l _. refl
+  , λ p g l a u v w lt. absurd (omega lt)
   )
 
+-- One unit: the unit's twin clause (proofs/HintTwin.antt, uh-unit).
 pub arithmetic-use_hint-loop-j-preserved {𝓁} : arithmetic-use_hint-loop-j-preserved-goal {𝓁}
 arithmetic-use_hint-loop-j-preserved known =
   let inv = known.loop-j.invariant in
   let j = known.loop-j.j in
+  let tmp = known.loop-j.tmp-simd_units in
+  let W = known.borrow-use_hint.new in
+  let lj : j < length tmp = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-re_vector-simd_units.value-length, inv.2) in
   let next : (j + 1) % 2 ^ 64 ≡ j + 1 = mod-eq_of_lt (omega (known.ranges-loop-j.j, known.loop-j-test.is, known.wide_words.address_space)) in
   rw (known.wide_words.address_space, next)
     ( inv.0
     , inv.1
     , grind (lengths, inv.2)
-    , unit-step _ _ known.loop-j.tmp-simd_units j known.borrow-use_hint.new inv.3 known.use_hint.ensures.value
+    , unit-step _ _ tmp j W inv.3 known.use_hint.ensures.value
+    , λ l le. at_set_other tmp j l W (λ e. absurd (omega (e, le))) ∙ inv.4 l (omega le)
+    , λ p g l a u v w lt at_a at_u at_v at_w.
+        let cases : (l ≡ j) ⊎ (l < j) = omega lt in
+        elim cases [
+          | inl e ↦
+              let ew : w ≡ W = at-written tmp j W w lj (subst (λ x. get_elem? (set tmp j W) x ≡ Some w) e at_w) in
+              let U0 = known.element-tmp-simd_units.value in
+              let eu : u ≡ U0 =
+                same-at known.borrow-from_i32_array.new.simd_units j u U0 (subst (λ x. get_elem? known.borrow-from_i32_array.new.simd_units x ≡ Some u) e at_u)
+                  (sym (inv.4 j (omega)) ∙ known.element-tmp-simd_units.is) in
+              let A0 = known.element-re_vector-2.value in
+              let ea : a ≡ A0 = same-at known.loop-i.re_vector known.loop-i.i a A0 at_a known.element-re_vector-2.is in
+              let V0 = known.element-re_vector-simd_units.value in
+              let ev : v ≡ V0 =
+                same-at A0.simd_units j v V0 (subst (λ x. get_elem? A0.simd_units x ≡ Some v) e (subst (λ X. get_elem? X.simd_units l ≡ Some v) ea at_v))
+                  known.element-re_vector-simd_units.is in
+              let r1 : ranged (pos 0) (pos 1) U0.values = (inv.3 j U0 known.element-tmp-simd_units.is).1 (omega) in
+              rw (ew, eu, ev)
+                (uh-unit p U0 V0 W (known.ranges-tmp-simd_units.value-values-length) (known.ranges-re_vector-simd_units-2.value-values-length)
+                  (known.use_hint.ensures.len ∙ known.ranges-tmp-simd_units.value-values-length) r1 known.use_hint.ensures.value (known.use_hint.ensures.twin p g))
+          | inr l' ↦ inv.5 p g l a u v w l' at_a at_u at_v (at-unwritten tmp j l W (λ e. absurd (omega (e, l'))) at_w)
+        ]
+    )
+
+-- One polynomial: its 32 units (lift-units), from the hint row (poly-of-array).
+pub arithmetic-use_hint-loop-i-preserved {𝓁} : arithmetic-use_hint-loop-i-preserved-goal {𝓁}
+arithmetic-use_hint-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let jinv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let old = known.args.re_vector.old in
+  let cur = known.loop-i.re_vector in
+  let ws = known.loop-j.tmp-simd_units in
+  let us = known.borrow-from_i32_array.new.simd_units in
+  let h = known.element-hint.value in
+  let lws : length ws ≡ 32 = jinv.2 in
+  let jend : 32 ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-re_vector-simd_units.value-length) in
+  let li : i < length old = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
+  let R = λ (k : ℕ) (a b : PolynomialRingElement). units_ranged (pos 0) (pos 15) b.simd_units × uh_poly known.args.hint.now k a b in
+  let here : (a : PolynomialRingElement) → get_elem? old i ≡ Some a → R i a (record { simd_units = ws }) =
+    λ a at_a.
+      let at_c : get_elem? cur i ≡ Some a = inv.1.2 i (omega) ∙ at_a in
+      ( λ l u at. (jinv.3 l u at).0 (omega (at_bound ws l at, lws, jend))
+      , λ p g h' at_h.
+          let eh : h' ≡ h = same-at known.args.hint.now i h' h at_h known.element-hint.is in
+          let la : length a.simd_units ≡ 32 = known.ranges.re_vector-items-simd_units-length i a at_a in
+          lift-units (UseHint p) us a.simd_units ws (la ∙ sym known.from_i32_array.ensures.len) (lws ∙ sym known.from_i32_array.ensures.len)
+            (λ l u v w au av aw. jinv.5 p g l a u v w (omega (at_bound ws l aw, lws, jend)) at_c au av aw)
+          ∙ ap (λ X. zip_with (UseHint p) X (poly a))
+              (poly-of-array us h known.from_i32_array.ensures.len known.ranges-hint.value-length known.from_i32_array.ensures.value ∙ ap (map zq) (sym eh))
+      ) in
+  rw (known.wide_words.address_space, next)
+    ( length-set cur i (record { simd_units = ws }) ∙ inv.0
+    , changed_below-step R old cur i (record { simd_units = ws }) inv.1 li here
     )
 
 pub arithmetic-use_hint-returns {𝓁} : arithmetic-use_hint-returns-goal {𝓁}
 arithmetic-use_hint-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.re_vector.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-re_vector (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2)
+  rw known.end-re_vector (λ k p at_p. (changed_below-new _ _ _ _ inv.1 long k p at_p).2.0)
+
+pub arithmetic-use_hint-returns-clause-twin {𝓁} : arithmetic-use_hint-returns-clause-twin-goal {𝓁}
+arithmetic-use_hint-returns-clause-twin known p g i a b h at_a at_h at_b =
+  let inv = known.loop-i.invariant in
+  let long : length known.args.re_vector.old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c = changed_below-new _ _ _ _ inv.1 long i b (subst (λ L. get_elem? L i ≡ Some b) known.end-re_vector at_b) in
+  let ea : a ≡ c.0 = same-at known.args.re_vector.old i a c.0 at_a c.1 in
+  rw ea (c.2.1 p g h at_h)
+
+pub arithmetic-use_hint-returns-clause-len {𝓁} : arithmetic-use_hint-returns-clause-len-goal {𝓁}
+arithmetic-use_hint-returns-clause-len known = rw known.end-re_vector known.loop-i.invariant.0
 
 pub ntt-ntt_multiply_montgomery-returns-clause-twin {𝓁} : ntt-ntt_multiply_montgomery-returns-clause-twin-goal {𝓁}
 ntt-ntt_multiply_montgomery-returns-clause-twin known =

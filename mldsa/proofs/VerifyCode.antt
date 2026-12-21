@@ -1,0 +1,62 @@
+from RattleGenerated.Prelude use ThisTarget
+mod VerifyCode ⦃this_target : ThisTarget⦄ where
+
+-- Answers for ML-DSA.Verify's composition (src/ml_dsa_generic.rt), from proofs/VerifyTwin.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from Rattle.fips204.specs.Fips204 use H
+from std.List use append-nil
+from Rattle.mldsa.specs use shake_absorbing
+from Rattle.mldsa.crate.proofs.VerifyTwin use
+    assoc-mu, mu-some, mu-none, vi-some, vi-none, vc-false, verify-core, norm-code, zero-hints, lend-part, length-between',
+    res-ok, res-err, β-small, cb-ntt, uh-vec, matrix-ExpandA, list_eq-pad, list_eq-bytes_eq
+from Rattle.mldsa.crate.proofs.RejTwin use bool-cases
+from Rattle.fips204.specs.Fips204 use pk_length, sig_length, sigDecode, pkDecode, vec_norm, γ₁, β, k, ℓ
+from Rattle.mldsa.specs use zq, poly, polys_ranged
+from Rattle.mldsa.types use
+    polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients
+from std.List use map
+from native.List use get_elem?, length-replicate, replicate
+from RattleIntegers.Integer use neg_ℤ
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Syntax use i32
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-derive_message_representative-returns-clause-twin-goal
+
+-- μ = H(tr ‖ 0 ‖ |ctx| ‖ ctx ‖ M, 64): the XOF's absorbs, then its squeeze; as bits, Verify's step 7.
+pub ml_dsa_generic-derive_message_representative-returns-clause-twin {𝓁} : ml_dsa_generic-derive_message_representative-returns-clause-twin-goal {𝓁}
+ml_dsa_generic-derive_message_representative-returns-clause-twin known =
+  let vkh = known.args.verification_key_hash.now in
+  let M = known.args.message.now in
+  let lo : length known.args.message_representative.old ≡ 64 = known.ranges.message_representative-length in
+  let s1 = known.absorb.ensures.value [] known.init-shake.ensures.value in
+  let X = known.match-domain_separation_context in
+  elim X.branch [
+    | inl w ↦
+        let d = w.in-Some.field-0 in
+        let dc = d.context.now in
+        let s2 = w.absorb-in-Some.ensures.value _ s1 in
+        let s3 = w.absorb-in-Some-2.ensures.value _ s2 in
+        let s4 = w.absorb-in-Some-3.ensures.value _ s3 in
+        let m4 = ((([] ++ vkh) ++ [ 0 ]) ++ [ w.len.result ]) ++ w.context-in-Some.result.now in
+        let s5 = known.absorb_final.ensures.value m4 (subst (λ st. shake_absorbing 136 st.state m4) (sym w.shake-is) s4) in
+        let out = known.squeeze.ensures.value (m4 ++ M) s5 in
+        let el : w.len.result ≡ length dc = w.len.ensures.value ∙ ap length w.context.ensures.value.1 in
+        let ec : w.context-in-Some.result.now ≡ dc = w.context-in-Some.ensures.value.1 in
+        rw w.in-Some.is
+          (out ∙ ap (λ n. H (m4 ++ M) n) lo
+            ∙ ap₂ (λ L c. H ((((vkh ++ [ 0 ]) ++ [ L ]) ++ c) ++ M) 64) el ec
+            ∙ ap (λ m. H m 64) (assoc-mu vkh 0 (length dc) dc M)
+            ∙ mu-some vkh dc M (subst (λ L. length L ≤ 255) w.context.ensures.value.1 w.context.ensures.value.0))
+    | inr w ↦
+        let m1 = [] ++ vkh in
+        let s5 = known.absorb_final.ensures.value m1 (subst (λ st. shake_absorbing 136 st.state m1) (sym w.shake-is) s1) in
+        let out = known.squeeze.ensures.value (m1 ++ M) s5 in
+        rw w.in-None.is (out ∙ ap (λ n. H (m1 ++ M) n) lo ∙ ap (λ X. H (X ++ M) 64) (sym (append-nil vkh)) ∙ mu-none vkh M)
+  ]
+

@@ -17,7 +17,10 @@ from native.List use get_elem?, set, lengths, replicate, set-set
 from native.Nat use mod-eq_of_lt, mul-div_right, add-mul, mul_comm
 from native.List use take_of_length-le
 from std.Option use some_inj
-from Rattle.mldsa.crate.proofs.Lemmas use polys_progress-all, polys_progress-set, units_bounded-mono
+from Rattle.mldsa.crate.proofs.Lemmas use polys_progress-all, polys_progress-set, units_bounded-mono, same-at
+from Rattle.mldsa.crate.proofs.Compose use changed_below-step
+from Rattle.mldsa.specs use poly
+from Rattle.fips204.specs.Fips204 use NTT
 from Rattle.mldsa.crate.proofs.Arrays use
     pb-zeros, pb-take, pb-lend, pb-mono, pr-zeros, pr-take, pr-lend, rr-zeros, rr-take, take-lend, eta-le4,
     chunk-pos, pb-lent, pr-lent, pb-of-ranged, pr-mono, rr-lend
@@ -516,7 +519,14 @@ ml_dsa_generic-verify_internal-loop-i-preserved known =
   let i = known.loop-i.i in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
   rw (known.wide_words.address_space, next)
-    (polys_progress-set _ _ known.loop-i.deserialized_signer_response i _ known.loop-i.invariant known.ntt-2.ensures.value)
+    ( polys_progress-set _ _ known.loop-i.deserialized_signer_response i _ known.loop-i.invariant.0 known.ntt-2.ensures.value
+    , changed_below-step (λ k a b. poly b ≡ NTT (poly a)) known.borrow-index-3.new known.loop-i.deserialized_signer_response i
+        known.borrow-ntt-2.new known.loop-i.invariant.1
+        (omega (known.loop-i-test.is, known.loop-i.invariant.1.0, known.ranges-loop-i.deserialized_signer_response-length, known.requires.unnamed-1))
+        (λ a at_a.
+          let ea : a ≡ known.element-deserialized_signer_response.value =
+            same-at _ i a _ (known.loop-i.invariant.1.2 i (omega) ∙ at_a) known.element-deserialized_signer_response.is in
+          rw ea known.ntt-2.ensures.twin) )
 
 pub ml_dsa_generic-verify_internal-compute_w_approx-requires {𝓁} : ml_dsa_generic-verify_internal-compute_w_approx-requires-goal {𝓁}
 ml_dsa_generic-verify_internal-compute_w_approx-requires known =
@@ -531,7 +541,7 @@ ml_dsa_generic-verify_internal-compute_w_approx-requires known =
     unnamed-2 = ( grind (known.index-9.ensures.value, lengths, known.ranges-loop-i.deserialized_signer_response-length, vp)
       , grind (lend10.0, lengths, known.ranges-returned-t1.t1-length, vp));
     unnamed-3 = ( rw known.index-8.ensures.value (pb-take _ _ _ matrix_all)
-      , rw known.index-9.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega))));
+      , rw known.index-9.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant.0 (omega))));
     unnamed-4 = ( known.ntt.ensures.value
       , rw lend10.0 known.prove);
   }

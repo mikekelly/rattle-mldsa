@@ -404,6 +404,7 @@ pub fn use_hint(gamma2: Gamma2, simd_unit: &Coefficients, hint: &mut Coefficient
     requires { (gamma2 ≡ pos 261888) × specs.bounded 8380416 simd_unit.now.values }
     requires { specs.ranged (pos 0) (pos 1) hint.old.values }
     ensures { specs.ranged (pos 0) (pos 15) hint.new.values }
+    ensures len { length hint.new.values ≡ length hint.old.values }
     ensures twin {
         (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888 → (i : ℕ) (r : ℤ) (h : ℕ) (w : ℤ) → get_elem? simd_unit.now.values i ≡ Some r
             → get_elem? hint.old.values i ≡ Some (pos h) → get_elem? hint.new.values i ≡ Some w → w ≡ pos (fips.UseHint p h (specs.zq r))

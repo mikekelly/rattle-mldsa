@@ -32,6 +32,7 @@ use crate::{
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { from native.List use take };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 /// The constants of a parameter set (libcrux's per-set `const`s).
 #[derive(Clone, Copy)]
@@ -699,6 +700,12 @@ fn derive_message_representative(
     message_representative: &mut [u8; 64],
 )
     requires { length verification_key_hash.now ≡ 64 }
+    ensures twin {
+        message_representative.new ≡ fips.H_bits (fips.BytesToBits verification_key_hash.now
+            ++ elim domain_separation_context.now [
+                Some d ↦ fips.format_message d.context.now (fips.BytesToBits message.now)
+              | None ↦ fips.BytesToBits message.now ]) 64
+    }
 {
     // Rattle: libcrux's `debug_assert!(verification_key_hash.len() == 64)` is a `requires`.
 

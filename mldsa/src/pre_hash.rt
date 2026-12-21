@@ -24,7 +24,7 @@ pub(crate) enum DomainSeparationError {
 impl<'a> DomainSeparationContext<'a> {
     /// `context` must be at most 255 bytes long.
     pub(crate) fn new(context: &'a [u8]) -> Result<DomainSeparationContext<'a>, DomainSeparationError>
-        ensures { elim result [ Ok _ ↦ length context.now ≤ 255 | Err _ ↦ 255 < length context.now ] }
+        ensures { elim result [ Ok d ↦ (length context.now ≤ 255) × (d.context.now ≡ context.now) | Err _ ↦ 255 < length context.now ] }
     {
         if context.len() > CONTEXT_MAX_LEN {
             return Err(DomainSeparationError::ContextTooLongError);
@@ -35,7 +35,7 @@ impl<'a> DomainSeparationContext<'a> {
 
     /// Returns the context, guaranteed to be at most 255 bytes long.
     pub(crate) fn context(&self) -> &'a [u8]
-        ensures { length result.now ≤ 255 }
+        ensures { (length result.now ≤ 255) × (result.now ≡ self.now.context.now) }
     {
         self.context
     }

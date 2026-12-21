@@ -1,0 +1,34 @@
+-- UseHint (FIPS 204, Algorithm 40) on a SIMD unit: what arithmetic::use_hint's loop needs from
+-- the unit's twin clause.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?
+from Rattle.fips204.specs.Fips204 use UseHint, ParameterSet, zip_with
+from Rattle.mldsa.specs use zq, ranged
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.crate.proofs.Compose use unit-pointwise
+from Rattle.mldsa.crate.proofs.Twin use zq-nat
+
+-- A unit of hints (0 or 1), a unit r, and what the unit's use_hint wrote: UseHint coefficientwise.
+pub uh-unit : (p : ParameterSet) (U V W : Coefficients) → length U.values ≡ 8 → length V.values ≡ 8 → length W.values ≡ 8
+  → ranged (pos 0) (pos 1) U.values → ranged (pos 0) (pos 15) W.values
+  → ((t : ℕ) (r : ℤ) (h : ℕ) (w : ℤ) → get_elem? V.values t ≡ Some r → get_elem? U.values t ≡ Some (pos h)
+      → get_elem? W.values t ≡ Some w → w ≡ pos (UseHint p h (zq r)))
+  → (length U.values ≡ length V.values) × (map zq W.values ≡ zip_with (UseHint p) (map zq U.values) (map zq V.values))
+uh-unit p U V W lu lv lw ru rw tw =
+  ( lu ∙ sym lv
+  , unit-pointwise (UseHint p) U.values V.values W.values (lv ∙ sym lu) (lw ∙ sym lu)
+      (λ t x y z ex ey ez.
+        let rx = ru t x ex in
+        let hx : x ≡ pos (zq x) = zq-nat x rx.0 (grind rx.1) in
+        let ez' : z ≡ pos (UseHint p (zq x) (zq y)) = tw t y (zq x) z ey (subst (λ X. get_elem? U.values t ≡ Some X) hx ex) ez in
+        let rz = rw t z ez in
+        let hz : z ≡ pos (zq z) = zq-nat z rz.0 (grind rz.1) in
+        grind (ez', hz))
+  )

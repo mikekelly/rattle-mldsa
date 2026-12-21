@@ -10,7 +10,7 @@ from RattleGenerated.Prelude use
 from RattleIntegers.Integer use neg_ℤ, negsuc, floor_div
 from native.List use get_elem?
 from RattleIntegers.Integer use modulo
-from Rattle.fips204.specs.Fips204 use Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits, BitsToBytes
+from Rattle.fips204.specs.Fips204 use γ₂, Power2Round, Decompose, UseHint, abs_q, mul_q, sub_q, IntegerToBits, concat_bits, BitsToBytes
 from std.List use map
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.fips204.specs.Fips204 use HintBitPack_i, HintBitPack_j, vec_at, ω, HintBitUnpack_i, HintBitUnpack_while
@@ -25,6 +25,7 @@ from Rattle.sha3.specs.State use Absorbed, Holds
 from Rattle.sha3.specs.Sponge use absorbed, iterate
 from Rattle.fips202.specs.Fips202 use Trunc
 from Rattle.fips204.specs.Fips204 use XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ, RejNTTPoly_loop, RejNTTPoly
+from Rattle.fips204.specs.Fips204 use k as fk, ℓ, λ_, γ₁, β, pk_length, sig_length
 from native.Bits use test_bit
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
@@ -494,3 +495,15 @@ rej_stream st m u s done out =
 -- What the four streams' loop decreases: for each stream not done, the blocks left to the bound.
 abbrev pub rej_measure : Bool → ℕ → ℕ
 rej_measure done u = cond done 0 (2 ^ 61 + 1 - u)
+
+-- UseHint (Algorithm 40) on a polynomial: b's coefficients are UseHint of the hint row k of H and
+-- a's, in ℤ_q.
+abbrev pub uh_poly : List (List ℤ) → ℕ → PolynomialRingElement → PolynomialRingElement → Type 0
+uh_poly H k a b = (p : FipsParameterSet) → γ₂ p ≡ 261888 → (h : List ℤ) → get_elem? H k ≡ Some h
+    → poly b ≡ zip_with (UseHint p) (map zq h) (poly a)
+
+-- The code's parameter set p is FIPS 204's fp: the values that the code reads from p.
+abbrev pub params_of : ParameterSet → FipsParameterSet → Type 0
+params_of p fp = (fk fp ≡ p.rows_in_a) × (ℓ fp ≡ p.columns_in_a) × (τ fp ≡ p.ones_in_verifier_challenge)
+  × (ω fp ≡ p.max_ones_in_hint) × (λ_ fp / 4 ≡ p.commitment_hash_size) × (γ₁ fp ≡ 524288) × (γ₂ fp ≡ 261888)
+  × (p.beta ≡ pos (β fp)) × (pk_length fp ≡ p.verification_key_size) × (sig_length fp ≡ p.signature_size)
