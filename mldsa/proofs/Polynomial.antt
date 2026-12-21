@@ -14,10 +14,16 @@ from Rattle.mldsa.crate.proofs.Lemmas use
 from Rattle.mldsa.specs use flatten
 from Rattle.mldsa.crate.proofs.Compose use lift-units, unit-add, unit-sub
 from Rattle.fips204.specs.Fips204 use add_q, sub_q
+from Rattle.mldsa.crate.proofs.MatrixTwin use unit-map, unit-step, units-done
+from std.List use map-id, map
+from Rattle.mldsa.specs use changed_below, bounded, zq
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, take-length, take_of_length-le
 from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
+    polynomial-impl-PolynomialRingElement-barrett_reduce-loop-i-preserved-goal,
+    polynomial-impl-PolynomialRingElement-barrett_reduce-returns-clause-twin-goal,
     polynomial-impl-PolynomialRingElement-barrett_reduce-returns-goal,
     polynomial-impl-PolynomialRingElement-zero-returns-goal,
     polynomial-impl-PolynomialRingElement-to_i32_array-loop-i-preserved-goal,
@@ -33,7 +39,7 @@ pub polynomial-impl-PolynomialRingElement-barrett_reduce-returns {𝓁} : polyno
 polynomial-impl-PolynomialRingElement-barrett_reduce-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.args.self.old.simd_units ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  rw known.end-self (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2)
+  rw known.end-self (λ j u at_u. (changed_below-new _ _ _ _ inv.1 long j u at_u).2.0)
 
 pub polynomial-impl-PolynomialRingElement-zero-returns {𝓁} : polynomial-impl-PolynomialRingElement-zero-returns-goal {𝓁}
 polynomial-impl-PolynomialRingElement-zero-returns known j u at_u =
@@ -113,3 +119,34 @@ polynomial-impl-PolynomialRingElement-subtract-returns-clause-twin known =
   let post = polynomial-impl-PolynomialRingElement-subtract-returns known in
   lift-units sub_q known.args.self.old.simd_units known.args.rhs.now.simd_units known.args.self.new.simd_units post.1 post.0
     (λ j u v w au av aw. unit-sub u.values v.values w.values (post.2 j u v w au av aw))
+
+pub polynomial-impl-PolynomialRingElement-barrett_reduce-loop-i-preserved {𝓁} : polynomial-impl-PolynomialRingElement-barrett_reduce-loop-i-preserved-goal {𝓁}
+polynomial-impl-PolynomialRingElement-barrett_reduce-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let cur = known.loop-i.self-simd_units in
+  let old = known.args.self.old.simd_units in
+  let u = known.element-self-simd_units.value in
+  let u' = known.borrow-barrett_reduce_simd_unit.new in
+  let lt : i < length old = omega (known.loop-i-test.is, known.len.ensures.value, inv.0, inv.1.0) in
+  let lu' : length u'.values ≡ length u.values = known.barrett_reduce_simd_unit.ensures.each.0 in
+  let m : map zq u'.values ≡ map zq u.values =
+    unit-map (λ x. x) u.values u'.values lu' known.barrett_reduce_simd_unit.ensures.residue ∙ map-id (map zq u.values) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, inv.0)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , unit-step _ old cur i u u' inv.1 lt known.element-self-simd_units.is (known.barrett_reduce_simd_unit.ensures.value, m)
+    )
+
+pub polynomial-impl-PolynomialRingElement-barrett_reduce-returns-clause-twin {𝓁} : polynomial-impl-PolynomialRingElement-barrett_reduce-returns-clause-twin-goal {𝓁}
+polynomial-impl-PolynomialRingElement-barrett_reduce-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let old = known.args.self.old.simd_units in
+  let long : length old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c = changed_below-map inv.1 in
+  rw known.end-self (units-done (λ x. x) old known.loop-i.self-simd_units known.loop-i.i c long ∙ map-id _)
+  where
+    changed_below-map : {old cur : List Coefficients} {n : ℕ}
+      → changed_below (λ k a b. bounded 8380416 b.values × (map zq b.values ≡ map zq a.values)) old cur n
+      → changed_below (λ k a b. map zq b.values ≡ map (λ x. x) (map zq a.values)) old cur n
+    changed_below-map c = (c.0, λ k a b lt aa ab. (c.1 k a b lt aa ab).1 ∙ sym (map-id _), c.2)

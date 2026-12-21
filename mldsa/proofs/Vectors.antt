@@ -12,15 +12,18 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at
 from Rattle.mldsa.crate.proofs.Lemmas use
     changed_below-new, changed_below-old, same-at, lex-step, lex-next-row, lex-done, unit-step, unit-done, unit-start,
     units_sum-take-set, sums-take-set, ranged-flatten, ranged-between, sum-flatten
-from Rattle.mldsa.specs use flatten, ranged, bounded, units_sum, sums, poly, zq, MONT_R_INV
+from Rattle.mldsa.specs use flatten, ranged, bounded, units_sum, sums, poly, zq, MONT_R_INV, changed_below
 from Rattle.mldsa.crate.proofs.Compose use lift-units, unit-pointwise, map-zip
 from Rattle.fips204.specs.Fips204 use mul_q, zip_with
 from std.List use map
 from RattleIntegers.Integer use neg_ℤ
+from Rattle.mldsa.crate.proofs.MatrixTwin use unit-map, unit-step as unit-loop-step, units-done
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, take-length, take_of_length-le
 from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
+    arithmetic-shift_left_then_reduce-loop-i-preserved-goal,
+    arithmetic-shift_left_then_reduce-returns-clause-twin-goal,
     ntt-ntt_multiply_montgomery-returns-goal,
     ntt-ntt_multiply_montgomery-returns-clause-twin-goal,
     arithmetic-vector_infinity_norm_exceeds-returns-goal,
@@ -248,3 +251,30 @@ ntt-ntt_multiply_montgomery-returns-clause-twin known =
       ) in
   let L = lift-units F us vs ws (grind (known.ranges)) (grind (inv.0, known.ranges)) each in
   rw known.end-lhs (L ∙ sym (map-zip (λ x. mul_q x MONT_R_INV) mul_q (map zq (flatten us)) (map zq (flatten vs))))
+
+pub arithmetic-shift_left_then_reduce-loop-i-preserved {𝓁} : arithmetic-shift_left_then_reduce-loop-i-preserved-goal {𝓁}
+arithmetic-shift_left_then_reduce-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let cur = known.loop-i.re-simd_units in
+  let old = known.args.re.old.simd_units in
+  let u = known.element-re-simd_units.value in
+  let u' = known.borrow-shift_left_then_reduce.new in
+  let lt : i < length old = omega (known.loop-i-test.is, known.len.ensures.value, inv.0, inv.1.0) in
+  let m : map zq u'.values ≡ map (λ x. mul_q x (2 ^ 13)) (map zq u.values) =
+    unit-map (λ x. mul_q x (2 ^ 13)) u.values u'.values known.shift_left_then_reduce.ensures.len known.shift_left_then_reduce.ensures.residue in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, inv.0)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , unit-loop-step _ old cur i u u' inv.1 lt known.element-re-simd_units.is
+        (known.shift_left_then_reduce.ensures.value, known.shift_left_then_reduce.ensures.t1, m)
+    )
+
+pub arithmetic-shift_left_then_reduce-returns-clause-twin {𝓁} : arithmetic-shift_left_then_reduce-returns-clause-twin-goal {𝓁}
+arithmetic-shift_left_then_reduce-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let old = known.args.re.old.simd_units in
+  let long : length old ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let c : changed_below (λ k a b. map zq b.values ≡ map (λ x. mul_q x (2 ^ 13)) (map zq a.values)) old known.loop-i.re-simd_units known.loop-i.i =
+    (inv.1.0, λ k a b lt aa ab. (inv.1.1 k a b lt aa ab).2, inv.1.2) in
+  rw known.end-re (units-done (λ x. mul_q x (2 ^ 13)) old known.loop-i.re-simd_units known.loop-i.i c long)

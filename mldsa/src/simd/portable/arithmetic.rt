@@ -259,6 +259,7 @@ pub(crate) fn shift_left_then_reduce(simd_unit: &mut Coefficients)
     requires { specs.ranged (pos 0) (pos 261631) simd_unit.old.values }
     ensures { specs.bounded 8380416 simd_unit.new.values }
     ensures t1 { specs.ranged (pos 0) (pos 1023) simd_unit.old.values → specs.bounded 4190208 simd_unit.new.values }
+    ensures len { length simd_unit.new.values ≡ length simd_unit.old.values }
     ensures residue {
         (i : ℕ) (a b : ℤ) → get_elem? simd_unit.old.values i ≡ Some a → get_elem? simd_unit.new.values i ≡ Some b
             → specs.zq b ≡ fips.mul_q (specs.zq a) (2 ^ fips.d)

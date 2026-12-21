@@ -24,6 +24,7 @@ pub mod Shake
 pub mod NttTwin
 pub mod NttCode
 pub mod Hash
+pub mod MatrixTwin
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed

@@ -12,7 +12,18 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at
 from Rattle.mldsa.crate.proofs.Lemmas use
     at-written, polys_progress-set, polys_progress-done, polys_progress-all, polys_bounded-set, row_progress-set,
     row_progress-at, row_progress-finish, units_bounded-add, units_bounded-sub, units_bounded-mono, same-at
-from Rattle.mldsa.specs use units_bounded, polys_bounded, poly
+from Rattle.mldsa.specs use units_bounded, polys_bounded, poly, matrix_of, rowacc, w_row, MONT_R_INV, MONT_R
+from Rattle.mldsa.crate.proofs.MatrixTwin use
+    zip-scale-add, zip-scale-sub, mat_at-matrix_of, zero-poly, scale-zeros, NTTInv-mont, length-poly, mul-comm-list,
+    scale-comm-list, MatrixVectorNTT-row, length-MatrixVectorNTT
+from Rattle.fips204.specs.Fips204 use AddNTT, MultiplyNTT, mat_at, mul_q, NTT, NTTInv, vec_NTTInv, vec_sub, MatrixVectorNTT,
+    ScalarVectorNTT, vec_NTT, vec_scale
+from Rattle.fips202.specs.Fips202 use of_fn, indices
+from std.List use map-map
+from Rattle.sha3.specs.Lemmas.Output use get_or-of_fn, length-of_fn
+from native.List use length-map, get_or, ext_get_or, get_or-map_of_lt
+from std.Path use ap₂
+from Rattle.mldsa.crate.proofs.Lemmas use same-at, changed_below-new
 from Rattle.mldsa.crate.proofs.Compose use changed_below-step, take-at-g, vec_at-map, map-indices
 from Rattle.fips204.specs.Fips204 use zip_with, add_q, sub_q, vec_at
 from std.List use map
@@ -22,6 +33,8 @@ from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, set-set
 from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
+    matrix-compute_w_approx-loop-j-init-goal,
+    matrix-compute_w_approx-returns-clause-twin-goal,
     matrix-compute_as1_plus_s2-loop-j-preserved-goal,
     matrix-compute_as1_plus_s2-loop-i-2-preserved-goal,
     matrix-compute_as1_plus_s2-returns-goal,
@@ -171,6 +184,24 @@ matrix-compute_w_approx-loop-j-preserved known =
     ( inv.0
     , inv.1
     , units_bounded-mono _ _ _ (omega) sum
+    , inv.3
+    , let i = known.loop-i.i in
+      let rows = known.args.rows_in_a in
+      let cols = known.args.columns_in_a in
+      let M = matrix_of rows cols known.args.matrix.now in
+      let Z = map poly known.args.signer_response.now in
+      let P = known.element-matrix.value in
+      let zj = known.element-signer_response.value in
+      let eM : mat_at M i j ≡ poly P =
+        mat_at-matrix_of rows cols known.args.matrix.now i j known.loop-i-test.is known.loop-j-test.is
+          ∙ vec_at-map poly known.args.matrix.now (i * cols + j) P known.element-matrix.is in
+      let eZ : vec_at Z j ≡ poly zj = vec_at-map poly known.args.signer_response.now j zj known.element-signer_response.is in
+      let nj : suc j ≡ j + 1 = omega in
+      known.add.ensures.twin
+        ∙ ap₂ (λ x y. zip_with add_q x y) inv.4 known.ntt_multiply_montgomery.ensures.twin
+        ∙ zip-scale-add MONT_R_INV (rowacc M Z i j) (MultiplyNTT (poly P) (poly zj))
+        ∙ ap (λ X. map (λ x. mul_q x MONT_R_INV) (AddNTT (rowacc M Z i j) X)) (ap₂ MultiplyNTT (sym eM) (sym eZ))
+        ∙ ap (λ n. map (λ x. mul_q x MONT_R_INV) (rowacc M Z i n)) nj
     )
 
 pub matrix-compute_w_approx-barrett_reduce-requires {𝓁} : matrix-compute_w_approx-barrett_reduce-requires-goal {𝓁}
@@ -197,6 +228,47 @@ matrix-compute_w_approx-loop-i-preserved known =
         inl same ↦ (λ _. rw same.1 known.invert_ntt_montgomery.ensures.value, λ later. absurd (omega (later, same.0)))
       | inr other ↦ let old = inv.1 k p other.1 in (λ below. old.0 (omega (below, other.0)), λ later. old.1 (omega later))
       ]
+    , let rows = known.args.rows_in_a in
+      let cols = known.args.columns_in_a in
+      let M = matrix_of rows cols known.args.matrix.now in
+      let Z = map poly known.args.signer_response.now in
+      let C = known.args.verifier_challenge_as_ntt.now in
+      let old = known.args.t1.old in
+      let a = known.element-t1.value in
+      let li : i < length t1 = omega (known.loop-i-test.is, known.requires.unnamed-2.1, known.loop-i.t1-keeps_length) in
+      let lo : i < length old = omega (li, known.loop-i.t1-keeps_length) in
+      let S1 = set t1 i known.borrow-shift_left_then_reduce.new in
+      let S2 = set S1 i known.borrow-ntt.new in
+      let S3 = set S2 i known.borrow-ntt_multiply_montgomery-2.new in
+      let S4 = set S3 i known.borrow-subtract.new in
+      let e2 : known.element-t1-2.value ≡ known.borrow-shift_left_then_reduce.new = at-written t1 i _ _ li known.element-t1-2.is in
+      let e3 : known.element-t1-3.value ≡ known.borrow-ntt.new = at-written S1 i _ _ (grind (lengths, li)) known.element-t1-3.is in
+      let e4 : known.element-t1-4.value ≡ known.borrow-ntt_multiply_montgomery-2.new = at-written S2 i _ _ (grind (lengths, li)) known.element-t1-4.is in
+      let e5 : known.element-t1-5.value ≡ known.borrow-subtract.new = at-written S3 i _ _ (grind (lengths, li)) known.element-t1-5.is in
+      let e6 : known.element-t1-6.value ≡ known.borrow-barrett_reduce.new = at-written S4 i _ _ (grind (lengths, li)) known.element-t1-6.is in
+      let jinv = known.loop-j.invariant in
+      let jd : known.loop-j.j ≡ cols = omega (known.loop-j-test.is, known.loop-j.is-between) in
+      let inner : poly known.loop-j.inner_result ≡ map (λ x. mul_q x MONT_R_INV) (rowacc M Z i cols) =
+        jinv.4 ∙ ap (λ n. map (λ x. mul_q x MONT_R_INV) (rowacc M Z i n)) jd in
+      let Mul = MultiplyNTT (NTT (map (λ x. mul_q x 8192) (poly a))) (poly C) in
+      let W = zip_with sub_q (rowacc M Z i cols) Mul in
+      let p5 : poly known.element-t1-5.value ≡ map (λ x. mul_q x MONT_R_INV) W =
+        ap poly e5 ∙ known.subtract.ensures.twin
+          ∙ ap₂ (λ x y. zip_with sub_q x y) inner
+              (ap poly e4 ∙ known.ntt_multiply_montgomery-2.ensures.twin
+                ∙ ap (λ X. map (λ x. mul_q x MONT_R_INV) (MultiplyNTT X (poly C)))
+                    (ap poly e3 ∙ known.ntt.ensures.twin ∙ ap NTT (ap poly e2 ∙ known.shift_left_then_reduce.ensures.twin)))
+          ∙ zip-scale-sub MONT_R_INV (rowacc M Z i cols) Mul in
+      let lW : length W ≡ 256 =
+        sym (length-map W (λ x. mul_q x MONT_R_INV)) ∙ sym (ap length p5)
+          ∙ length-poly known.element-t1-5.value known.ranges-t1-5.value-simd_units-length known.ranges-t1-5.value-simd_units-items-values-length in
+      let chain : poly known.borrow-invert_ntt_montgomery.new ≡ w_row rows cols known.args.matrix.now known.args.signer_response.now C i (poly a) =
+        known.invert_ntt_montgomery.ensures.twin
+          ∙ ap (λ X. map (λ c. mul_q c MONT_R) (NTTInv X)) (ap poly e6 ∙ known.barrett_reduce.ensures.twin ∙ p5)
+          ∙ NTTInv-mont W lW in
+      changed_below-step _ old t1 i known.borrow-invert_ntt_montgomery.new inv.2 lo (λ a' at_a'.
+        let ea : a' ≡ a = same-at old i a' a at_a' (sym (inv.2.2 i (omega)) ∙ known.element-t1.is) in
+        subst (λ x. poly known.borrow-invert_ntt_montgomery.new ≡ w_row rows cols known.args.matrix.now known.args.signer_response.now C i (poly x)) (sym ea) chain)
     )
 
 pub matrix-add_vectors-returns-clause-twin {𝓁} : matrix-add_vectors-returns-clause-twin-goal {𝓁}
@@ -238,3 +310,54 @@ matrix-subtract_vectors-returns-clause-twin ghosts known =
   let m = map-indices poly (λ k. zip_with sub_q (vec_at (map poly old) k) (vec_at (map poly rhs) k)) (take dim L) 0 dim
     (grind (lengths, inv.0, known.requires.unnamed-1)) each in
   rw known.end-lhs m
+
+pub matrix-compute_w_approx-loop-j-init {𝓁} : matrix-compute_w_approx-loop-j-init-goal {𝓁}
+matrix-compute_w_approx-loop-j-init known =
+  let inv = known.loop-i.invariant in
+  let z = known.zero-inner_result in
+  ( inv.0, inv.1, z.ensures.value, inv.2
+  , zero-poly z.result z.ensures.value z.range-simd_units-length z.range-simd_units-items-values-length
+      ∙ sym (scale-zeros MONT_R_INV 256) )
+
+-- f and g agree below n, so of_fn n f is of_fn n g.
+of_fn-ext : {A : Type 0} (d : A) (n : ℕ) (f g : ℕ → A) → ((k : ℕ) → k < n → f k ≡ g k) → of_fn n f ≡ of_fn n g
+of_fn-ext d n f g h =
+  ext_get_or d (of_fn n f) (of_fn n g) (length-of_fn n f ∙ sym (length-of_fn n g))
+    (λ k hk. let lt : k < n = omega (hk, length-of_fn n f) in get_or-of_fn n f k d lt ∙ h k lt ∙ sym (get_or-of_fn n g k d lt))
+
+pub matrix-compute_w_approx-returns-clause-twin {𝓁} : matrix-compute_w_approx-returns-clause-twin-goal {𝓁}
+matrix-compute_w_approx-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let rows = known.args.rows_in_a in
+  let cols = known.args.columns_in_a in
+  let mat = known.args.matrix.now in
+  let sr = known.args.signer_response.now in
+  let C = known.args.verifier_challenge_as_ntt.now in
+  let M = matrix_of rows cols mat in
+  let Z = map poly sr in
+  let old = known.args.t1.old in
+  let cur = known.loop-i.t1 in
+  let P = map poly old in
+  let lold : length old ≡ rows = known.requires.unnamed-2.1 in
+  let done : length old ≤ known.loop-i.i = omega (known.loop-i-test.is, lold) in
+  let F = λ (k : ℕ). w_row rows cols mat sr C k (vec_at P k) in
+  let lhs : map poly cur ≡ of_fn rows F =
+    map-indices poly F cur 0 rows (omega (known.loop-i.t1-keeps_length, lold)) (λ k b at.
+      let r = changed_below-new _ old cur known.loop-i.i inv.2 done k b at in
+      r.2 ∙ ap (w_row rows cols mat sr C k) (sym (vec_at-map poly old k r.0 r.1))) in
+  let T = vec_NTT (vec_scale 8192 P) in
+  let G = λ (k : ℕ). NTTInv (zip_with sub_q (vec_at (MatrixVectorNTT rows cols M Z) k) (vec_at (ScalarVectorNTT rows (poly C) T) k)) in
+  let row : (k : ℕ) → k < rows → G k ≡ F k =
+    λ k lk.
+      let lP : k < length P = omega (lk, length-map old poly, lold) in
+      let lS : k < length (vec_scale 8192 P) = omega (lk, length-map P (λ f. map (λ x. mul_q 8192 x) f), length-map old poly, lold) in
+      let tk : vec_at T k ≡ NTT (map (λ x. mul_q 8192 x) (vec_at P k)) =
+        get_or-map_of_lt (vec_scale 8192 P) [] [] k NTT lS
+          ∙ ap NTT (get_or-map_of_lt P [] [] k (λ f. map (λ x. mul_q 8192 x) f) lP) in
+      let sk : vec_at (ScalarVectorNTT rows (poly C) T) k ≡ MultiplyNTT (poly C) (vec_at T k) =
+        get_or-of_fn rows (λ i. MultiplyNTT (poly C) (vec_at T i)) k [] lk in
+      ap NTTInv (ap₂ (λ x y. zip_with sub_q x y) (MatrixVectorNTT-row rows cols M Z k lk)
+        (sk ∙ ap (MultiplyNTT (poly C)) tk ∙ mul-comm-list (poly C) (NTT (map (λ x. mul_q 8192 x) (vec_at P k)))
+          ∙ ap (λ X. MultiplyNTT (NTT X) (poly C)) (scale-comm-list 8192 (vec_at P k)))) in
+  ap (map poly) known.end-t1 ∙ lhs ∙ of_fn-ext [] rows F G (λ k lk. sym (row k lk))
+    ∙ sym (map-map NTTInv (λ i. zip_with sub_q (vec_at (MatrixVectorNTT rows cols M Z) i) (vec_at (ScalarVectorNTT rows (poly C) T) i)) (indices 0 rows))

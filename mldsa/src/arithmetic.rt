@@ -9,6 +9,8 @@ use crate::{
 };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 /// CAUTION: This function must only be called with inputs for
 /// which it is safe to leak the index of a violating coefficient.
@@ -44,6 +46,7 @@ pub(crate) fn shift_left_then_reduce(re: &mut PolynomialRingElement)
     requires { specs.units_ranged (pos 0) (pos 261631) re.old.simd_units }
     ensures { specs.units_bounded 8380416 re.new.simd_units }
     ensures t1 { specs.units_ranged (pos 0) (pos 1023) re.old.simd_units → specs.units_bounded 4190208 re.new.simd_units }
+    ensures twin { specs.poly re.new ≡ map (λ x. fips.mul_q x (2 ^ fips.d)) (specs.poly re.old) }
 {
     for i in 0..re.simd_units.len() {
         arithmetic::shift_left_then_reduce(&mut re.simd_units[i]);

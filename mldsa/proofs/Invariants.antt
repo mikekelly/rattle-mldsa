@@ -309,7 +309,7 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs
+from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
@@ -1339,7 +1339,7 @@ simd-portable-encoding-t1-deserialize = record {
 abbrev pub polynomial-impl-PolynomialRingElement-barrett_reduce {𝓁} : polynomial-impl-PolynomialRingElement-barrett_reduce-given {𝓁, _}
 polynomial-impl-PolynomialRingElement-barrett_reduce = record {
   loop-i = λ now. (length now.self.old.simd_units ≡ 32)
-    × changed_below (λ k a b. bounded 8380416 b.values) now.args.self.old.simd_units now.self.old.simd_units now.i;
+    × changed_below (λ k a b. bounded 8380416 b.values × (map zq b.values ≡ map zq a.values)) now.args.self.old.simd_units now.self.old.simd_units now.i;
 }
 
 abbrev pub polynomial-impl-PolynomialRingElement-to_i32_array {𝓁} : polynomial-impl-PolynomialRingElement-to_i32_array-given {𝓁, _}
@@ -1400,7 +1400,8 @@ arithmetic-vector_infinity_norm_exceeds = record {
 abbrev pub arithmetic-shift_left_then_reduce {𝓁} : arithmetic-shift_left_then_reduce-given {𝓁, _}
 arithmetic-shift_left_then_reduce = record {
   loop-i = λ now. (length now.re.old.simd_units ≡ 32)
-    × changed_below (λ k a b. bounded 8380416 b.values × (ranged (pos 0) (pos 1023) a.values → bounded 4190208 b.values))
+    × changed_below (λ k a b. bounded 8380416 b.values × (ranged (pos 0) (pos 1023) a.values → bounded 4190208 b.values)
+          × (map zq b.values ≡ map (λ x. mul_q x (2 ^ 13)) (map zq a.values)))
         now.args.re.old.simd_units now.re.old.simd_units now.i;
 }
 
@@ -1487,11 +1488,19 @@ abbrev pub matrix-compute_w_approx {𝓁} : matrix-compute_w_approx-given {𝓁,
 matrix-compute_w_approx = record {
   loop-i = λ now. (length now.t1.old ≡ now.args.rows_in_a)
     × ((k : ℕ) (p : _) → get_elem? now.t1.old k ≡ Some p
-        → ((k < now.i) → units_bounded 4211178 p.simd_units) × ((now.i ≤ k) → units_ranged (pos 0) (pos 1023) p.simd_units));
+        → ((k < now.i) → units_bounded 4211178 p.simd_units) × ((now.i ≤ k) → units_ranged (pos 0) (pos 1023) p.simd_units))
+    × changed_below (λ k a b. poly b ≡ w_row now.args.rows_in_a now.args.columns_in_a now.args.matrix.now now.args.signer_response.now
+          now.args.verifier_challenge_as_ntt.now k (poly a))
+        now.args.t1.old now.t1.old now.i;
   loop-j = λ now. (length now.t1.old ≡ now.args.rows_in_a)
     × ((k : ℕ) (p : _) → get_elem? now.t1.old k ≡ Some p
         → ((k < now.i) → units_bounded 4211178 p.simd_units) × ((now.i ≤ k) → units_ranged (pos 0) (pos 1023) p.simd_units))
-    × units_bounded (now.j * 8380416) now.inner_result.simd_units;
+    × units_bounded (now.j * 8380416) now.inner_result.simd_units
+    × changed_below (λ k a b. poly b ≡ w_row now.args.rows_in_a now.args.columns_in_a now.args.matrix.now now.args.signer_response.now
+          now.args.verifier_challenge_as_ntt.now k (poly a))
+        now.args.t1.old now.t1.old now.i
+    × (poly now.inner_result ≡ map (λ x. mul_q x MONT_R_INV)
+        (rowacc (matrix_of now.args.rows_in_a now.args.columns_in_a now.args.matrix.now) (map poly now.args.signer_response.now) now.i now.j));
 }
 
 -- ---- encoding/: offsets advance by a ring element's size; decodings write units in range.

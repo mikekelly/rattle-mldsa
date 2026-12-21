@@ -1,0 +1,308 @@
+-- The algebra that the matrix products need: arithmetic in ℤ_q (the twin's add_q, sub_q,
+-- mul_q) through AnTT's integers, the twin's NTT⁻¹ commuting with a scalar factor (so that the
+-- Montgomery factors 2⁻³² of the products and 2³² of the code's inverse NTT cancel), and the
+-- rows of the twin's MatrixVectorNTT (Algorithm 48).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map, map-map, map-append, ◌++◌
+from native.List use get_elem?
+from native.List use get_or, ext_get_or, length-map, get_or-map_of_lt, set, length-set, get_or-set_same, get_or-set-ne, replicate, length-replicate, get_or-replicate
+from native.Nat use mod-mul-mod, mul-mod-mod, mod-lt, mod-eq_of_lt, mul_assoc, mul_comm
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.fips204.specs.Fips204 use
+    add_q, sub_q, mul_q, zetas, neg_q, NTTInv, MatrixVectorNTT, MatrixVectorNTT_i, MatrixVectorNTT_j, AddNTT, MultiplyNTT,
+    vec_at, mat_at, zip_with
+from Rattle.mldsa.specs use zq, intt_bfly, MONT_R, MONT_R_INV, flatten, poly, changed_below, rowacc, matrix_of, units_bounded
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.mldsa.crate.proofs.NttCode use coeffs-length, coeffs-at, zq_at-of
+from Rattle.mldsa.crate.proofs.Lemmas use same-at, changed_below-new
+from Rattle.mldsa.crate.proofs.Compose use changed_below-step
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.crate.proofs.NttCode use zq-add, zq-sub
+from Rattle.mldsa.crate.proofs.Twin use zq-mul
+from Rattle.mldsa.crate.proofs.NttTwin use NTTInv-layers, intt_layer, length-intt_layer
+
+-- ---- ℤ_q through the integers
+
+pub mul_q-comm : (a b : ℕ) → mul_q a b ≡ mul_q b a
+mul_q-comm a b = ap (λ x. x % 8380417) (mul_comm a b)
+
+pub mul_q-assoc : (z d c : ℕ) → mul_q z (mul_q d c) ≡ mul_q (mul_q z d) c
+mul_q-assoc z d c =
+  mul-mod-mod z (d * c) 8380417 ∙ ap (λ x. x % 8380417) (sym (mul_assoc z d c)) ∙ sym (mod-mul-mod (z * d) c 8380417)
+
+-- x · c in ℤ_q, with c read through its residue.
+mul-res : (x c : ℕ) → mul_q x c ≡ mul_q x (zq (pos c))
+mul-res x c = sym (mul-mod-mod x c 8380417)
+
+pub add_q-mul : (a b c : ℕ) → add_q (mul_q a c) (mul_q b c) ≡ mul_q (add_q a b) c
+add_q-mul a b c =
+  let ring : pos a *ℤ pos c +ℤ pos b *ℤ pos c ≡ (pos a +ℤ pos b) *ℤ pos c = grind (integers) in
+  sym (zq-add (pos a *ℤ pos c) (pos b *ℤ pos c))
+    ∙ ap zq ring
+    ∙ zq-mul (pos a +ℤ pos b) (pos c)
+    ∙ sym (mul-res (add_q a b) c)
+
+pub sub_q-mul : (a b c : ℕ) → sub_q (mul_q a c) (mul_q b c) ≡ mul_q (sub_q a b) c
+sub_q-mul a b c =
+  let ring : pos a *ℤ pos c -ℤ pos b *ℤ pos c ≡ (pos a -ℤ pos b) *ℤ pos c = grind (integers) in
+  sym (zq-sub (pos a *ℤ pos c) (pos b *ℤ pos c))
+    ∙ ap zq ring
+    ∙ zq-mul (pos a -ℤ pos b) (pos c)
+    ∙ ap (λ x. mul_q x (zq (pos c))) (zq-sub (pos a) (pos b) ∙ sub-res a b)
+    ∙ sym (mul-res (sub_q a b) c)
+  where
+    sub-res : (a b : ℕ) → sub_q (zq (pos a)) (zq (pos b)) ≡ sub_q a b
+    sub-res a b = grind
+
+-- 2⁻³² then 2³² is the identity on a residue.
+pub cancel-R : (x : ℕ) → x < 8380417 → mul_q (mul_q x MONT_R_INV) MONT_R ≡ x
+cancel-R x lt =
+  let l : (x * 8265825) % 8380417 * 4193792 % 8380417 ≡ x * 8265825 * 4193792 % 8380417 = mod-mul-mod (x * 8265825) 4193792 8380417 in
+  l ∙ omega (lt)
+
+pub cond-scale : (b : Bool) (x y c : ℕ) → cond b (mul_q x c) (mul_q y c) ≡ mul_q (cond b x y) c
+cond-scale true x y c = refl
+cond-scale false x y c = refl
+
+pub get_or-scale : (w : List ℕ) (c n : ℕ) → get_or (map (λ x. mul_q x c) w) n 0 ≡ mul_q (get_or w n 0) c
+get_or-scale [] c n = omega
+get_or-scale (x ∷ w) c zero = refl
+get_or-scale (x ∷ w) c (suc n) = get_or-scale w c n
+
+-- ---- NTT⁻¹ commutes with a scalar factor
+
+pub intt_bfly-scale : (len : ℕ) (z : ℕ → ℕ) (w : List ℕ) (c i : ℕ)
+  → intt_bfly len z (map (λ x. mul_q x c) w) i ≡ mul_q (intt_bfly len z w i) c
+intt_bfly-scale len z w c i =
+  let A = add_q (get_or w i 0) (get_or w (i + len) 0) in
+  let B = mul_q (z (i / (2 * len))) (sub_q (get_or w (i - len) 0) (get_or w i 0)) in
+  let ea : add_q (mul_q (get_or w i 0) c) (mul_q (get_or w (i + len) 0) c) ≡ mul_q A c = add_q-mul _ _ c in
+  let eb : mul_q (z (i / (2 * len))) (sub_q (mul_q (get_or w (i - len) 0) c) (mul_q (get_or w i 0) c)) ≡ mul_q B c =
+    ap (mul_q (z (i / (2 * len)))) (sub_q-mul _ _ c) ∙ mul_q-assoc _ _ c in
+  rw (get_or-scale w c i, get_or-scale w c (i + len), get_or-scale w c (i - len))
+    (ap₂ (λ x y. cond (ltb (i % (2 * len)) len) x y) ea eb ∙ cond-scale _ A B c)
+
+pub intt_layer-scale : (len m0 c : ℕ) (w : List ℕ)
+  → intt_layer len m0 (map (λ x. mul_q x c) w) ≡ map (λ x. mul_q x c) (intt_layer len m0 w)
+unfolding intt_layer
+intt_layer-scale len m0 c w =
+  let Z = λ (b : ℕ). neg_q (zetas (m0 - 1 - b)) in
+  let s = λ (x : ℕ). mul_q x c in
+  let F = intt_bfly len Z w in
+  let G = intt_bfly len Z (map s w) in
+  ext_get_or 0 (of_fn 256 G) (map s (of_fn 256 F)) (length-of_fn 256 G ∙ sym (length-map (of_fn 256 F) s ∙ length-of_fn 256 F))
+    (λ i hi.
+      let lt : i < 256 = omega (hi, length-of_fn 256 G) in
+      get_or-of_fn 256 G i 0 lt ∙ intt_bfly-scale len Z w c i
+        ∙ sym (get_or-scale (of_fn 256 F) c i ∙ ap (λ v. mul_q v c) (get_or-of_fn 256 F i 0 lt)))
+
+-- f · (x · c) is (f · x) · c.
+map-scale-comm : (f c : ℕ) (L : List ℕ) → map (λ x. mul_q f x) (map (λ x. mul_q x c) L) ≡ map (λ x. mul_q x c) (map (λ x. mul_q f x) L)
+map-scale-comm f c [] = refl
+map-scale-comm f c (x ∷ L) = ap₂ (λ h t. h ∷ t) (mul_q-assoc f x c) (map-scale-comm f c L)
+
+pub NTTInv-scale : (c : ℕ) (w : List ℕ) → length w ≡ 256
+  → NTTInv (map (λ x. mul_q x c) w) ≡ map (λ x. mul_q x c) (NTTInv w)
+NTTInv-scale c w lw =
+  let s = λ (x : ℕ). mul_q x c in
+  let lsw : length (map s w) ≡ 256 = length-map w s ∙ lw in
+  let w1 = intt_layer 1 256 w in
+  let w2 = intt_layer 2 128 w1 in
+  let w3 = intt_layer 4 64 w2 in
+  let w4 = intt_layer 8 32 w3 in
+  let w5 = intt_layer 16 16 w4 in
+  let w6 = intt_layer 32 8 w5 in
+  let w7 = intt_layer 64 4 w6 in
+  let push : intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 (intt_layer 8 32 (intt_layer 4 64 (intt_layer 2 128 (intt_layer 1 256 (map s w))))))))
+      ≡ map s (intt_layer 128 2 w7) =
+    ap (λ v. intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 (intt_layer 8 32 (intt_layer 4 64 (intt_layer 2 128 v))))))) (intt_layer-scale 1 256 c w)
+    ∙ ap (λ v. intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 (intt_layer 8 32 (intt_layer 4 64 v)))))) (intt_layer-scale 2 128 c w1)
+    ∙ ap (λ v. intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 (intt_layer 8 32 v))))) (intt_layer-scale 4 64 c w2)
+    ∙ ap (λ v. intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 v)))) (intt_layer-scale 8 32 c w3)
+    ∙ ap (λ v. intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 v))) (intt_layer-scale 16 16 c w4)
+    ∙ ap (λ v. intt_layer 128 2 (intt_layer 64 4 v)) (intt_layer-scale 32 8 c w5)
+    ∙ ap (λ v. intt_layer 128 2 v) (intt_layer-scale 64 4 c w6)
+    ∙ intt_layer-scale 128 2 c w7 in
+  NTTInv-layers (map s w) lsw
+    ∙ ap (map (λ x. mul_q 8347681 x)) push
+    ∙ map-scale-comm 8347681 c (intt_layer 128 2 w7)
+    ∙ ap (map s) (sym (NTTInv-layers w lw))
+
+cancel-map : (L : List ℕ) → map (λ y. mul_q y MONT_R) (map (λ x. mul_q x MONT_R_INV) (map (λ x. mul_q 8347681 x) L)) ≡ map (λ x. mul_q 8347681 x) L
+cancel-map [] = refl
+cancel-map (x ∷ L) = ap₂ (λ h t. h ∷ t) (cancel-R (mul_q 8347681 x) (mod-lt _ (omega))) (cancel-map L)
+
+-- The code's inverse NTT of a Montgomery product: its 2³² cancels the product's 2⁻³².
+pub NTTInv-mont : (w : List ℕ) → length w ≡ 256
+  → map (λ y. mul_q y MONT_R) (NTTInv (map (λ x. mul_q x MONT_R_INV) w)) ≡ NTTInv w
+unfolding NTTInv
+NTTInv-mont w lw =
+  ap (map (λ y. mul_q y MONT_R)) (NTTInv-scale MONT_R_INV w lw) ∙ cancel-map _
+
+-- ---- A map on every coefficient, a unit at a time
+
+pub unit-map : (f : ℕ → ℕ) (xs ys : List ℤ) → length ys ≡ length xs
+  → ((i : ℕ) (a b : ℤ) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b → zq b ≡ f (zq a))
+  → map zq ys ≡ map f (map zq xs)
+unit-map f [] [] l h = refl
+unit-map f [] (y ∷ ys) l h = absurd (grind (l))
+unit-map f (x ∷ xs) [] l h = absurd (grind (l))
+unit-map f (x ∷ xs) (y ∷ ys) l h =
+  ap₂ (λ a t. a ∷ t) (h 0 x y refl refl) (unit-map f xs ys (grind (l)) (λ i a b e1 e2. h (suc i) a b e1 e2))
+
+pub lift1-units : (f : ℕ → ℕ) (us ws : List Coefficients) → length ws ≡ length us
+  → ((j : ℕ) (u w : Coefficients) → get_elem? us j ≡ Some u → get_elem? ws j ≡ Some w → map zq w.values ≡ map f (map zq u.values))
+  → map zq (flatten ws) ≡ map f (map zq (flatten us))
+lift1-units f [] [] l h = refl
+lift1-units f [] (w ∷ ws) l h = absurd (grind (l))
+lift1-units f (u ∷ us) [] l h = absurd (grind (l))
+lift1-units f (u ∷ us) (w ∷ ws) l h =
+  map-append zq w.values (flatten ws)
+    ∙ ap₂ (λ a t. a ++ t) (h 0 u w refl refl) (lift1-units f us ws (grind (l)) (λ j u' w' e1 e2. h (suc j) u' w' e1 e2))
+    ∙ sym (map-append f (map zq u.values) (map zq (flatten us)))
+    ∙ ap (map f) (sym (map-append zq u.values (flatten us)))
+
+-- The goals of PolynomialRingElement::barrett_reduce and arithmetic::shift_left_then_reduce.
+pub unit-step : (R : ℕ → Coefficients → Coefficients → Type 0) (old cur : List Coefficients) (i : ℕ) (u u' : Coefficients)
+  → changed_below R old cur i → i < length old → get_elem? cur i ≡ Some u → R i u u'
+  → changed_below R old (set cur i u') (i + 1)
+unit-step R old cur i u u' c lt at r =
+  changed_below-step R old cur i u' c lt (λ a at_a.
+    let ea : a ≡ u = same-at old i a u at_a (sym (c.2 i (omega)) ∙ at) in
+    subst (λ x. R i x u') (sym ea) r)
+
+pub units-done : (f : ℕ → ℕ) (old cur : List Coefficients) (n : ℕ)
+  → changed_below (λ k a b. map zq b.values ≡ map f (map zq a.values)) old cur n → length old ≤ n
+  → map zq (flatten cur) ≡ map f (map zq (flatten old))
+units-done f old cur n c long =
+  lift1-units f old cur c.0 (λ j u w au aw.
+    let r = changed_below-new _ old cur n c long j w aw in
+    let e : r.0 ≡ u = same-at old j r.0 u r.1 au in
+    subst (λ x. map zq w.values ≡ map f (map zq x.values)) e r.2)
+
+-- ---- The rows of MatrixVectorNTT (Algorithm 48)
+
+-- Row i from column j on, n columns left, added to acc.
+pub rowfold : ℕ → ℕ → ℕ → List (List (List ℕ)) → List (List ℕ) → List ℕ → List ℕ
+rowfold zero i j M v acc = acc
+rowfold (suc n) i j M v acc = rowfold n i (suc j) M v (AddNTT acc (MultiplyNTT (mat_at M i j) (vec_at v j)))
+
+pub rowfold-acc : (n i j : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) → rowfold n i j M v (rowacc M v i j) ≡ rowacc M v i (j + n)
+unfolding rowfold
+rowfold-acc zero i j M v = let e : j ≡ j + 0 = omega in ap (rowacc M v i) e
+rowfold-acc (suc n) i j M v = let e : suc j + n ≡ j + suc n = omega in rowfold-acc n i (suc j) M v ∙ ap (rowacc M v i) e
+
+mvj : (n i j : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) (w : List (List ℕ)) → i < length w →
+    (length (MatrixVectorNTT_j n i j M v w) ≡ length w)
+  × (vec_at (MatrixVectorNTT_j n i j M v w) i ≡ rowfold n i j M v (vec_at w i))
+  × ((r : ℕ) → r ≢ i → vec_at (MatrixVectorNTT_j n i j M v w) r ≡ vec_at w r)
+unfolding rowfold
+mvj zero i j M v w li = (refl, refl, λ r ne. refl)
+mvj (suc n) i j M v w li =
+  let X = AddNTT (vec_at w i) (MultiplyNTT (mat_at M i j) (vec_at v j)) in
+  let w' = set w i X in
+  let ih = mvj n i (suc j) M v w' (omega (length-set w i X, li)) in
+  ( ih.0 ∙ length-set w i X
+  , ih.1 ∙ ap (rowfold n i (suc j) M v) (get_or-set_same w i X [] li)
+  , λ r ne. ih.2 r ne ∙ get_or-set-ne w i r X [] (λ e. ne (sym e)) )
+
+mvi : (n l i : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) (w : List (List ℕ)) → i + n ≤ length w →
+    (length (MatrixVectorNTT_i n l i M v w) ≡ length w)
+  × ((r : ℕ) → i ≤ r → r < i + n → vec_at (MatrixVectorNTT_i n l i M v w) r ≡ rowfold l r 0 M v (vec_at w r))
+  × ((r : ℕ) → r < i → vec_at (MatrixVectorNTT_i n l i M v w) r ≡ vec_at w r)
+mvi zero l i M v w h = (refl, λ r a b. absurd (omega (a, b)), λ r a. refl)
+mvi (suc n) l i M v w h =
+  let w' = MatrixVectorNTT_j l i 0 M v w in
+  let J = mvj l i 0 M v w (omega h) in
+  let ih = mvi n l (suc i) M v w' (omega (J.0, h)) in
+  ( ih.0 ∙ J.0
+  , λ r a b.
+      let c : (r ≡ i) ⊎ (suc i ≤ r) = omega a in
+      elim c [
+        | inl e ↦
+            subst (λ x. vec_at (MatrixVectorNTT_i n l (suc i) M v w') x ≡ rowfold l x 0 M v (vec_at w x)) (sym e)
+              (ih.2 i (omega) ∙ J.1)
+        | inr g ↦ ih.1 r g (omega b) ∙ ap (rowfold l r 0 M v) (J.2 r (λ e. absurd (omega (e, g))))
+      ]
+  , λ r a. ih.2 r (omega a) ∙ J.2 r (λ e. absurd (omega (e, a))) )
+
+-- Row r of Â ∘ v̂ is the sum over the row.
+pub MatrixVectorNTT-row : (kk l : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) (r : ℕ) → r < kk
+  → vec_at (MatrixVectorNTT kk l M v) r ≡ rowacc M v r l
+MatrixVectorNTT-row kk l M v r lt =
+  let Z : List ℕ = replicate 256 0 in
+  let I = mvi kk l 0 M v (replicate kk Z) (omega (length-replicate kk Z)) in
+  I.1 r (omega) (omega lt) ∙ ap (rowfold l r 0 M v) (get_or-replicate Z [] kk lt) ∙ rowfold-acc l r 0 M v ∙ (let e : 0 + l ≡ l = omega in ap (rowacc M v r) e)
+
+pub length-MatrixVectorNTT : (kk l : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) → length (MatrixVectorNTT kk l M v) ≡ kk
+length-MatrixVectorNTT kk l M v =
+  let Z : List ℕ = replicate 256 0 in
+  (mvi kk l 0 M v (replicate kk Z) (omega (length-replicate kk Z))).0 ∙ length-replicate kk Z
+
+-- ---- Pointwise scaling and the products
+
+pub zip-scale-add : (c : ℕ) (X Y : List ℕ)
+  → zip_with add_q (map (λ x. mul_q x c) X) (map (λ x. mul_q x c) Y) ≡ map (λ x. mul_q x c) (zip_with add_q X Y)
+zip-scale-add c [] Y = refl
+zip-scale-add c (x ∷ X) [] = refl
+zip-scale-add c (x ∷ X) (y ∷ Y) = ap₂ (λ h t. h ∷ t) (add_q-mul x y c) (zip-scale-add c X Y)
+
+pub zip-scale-sub : (c : ℕ) (X Y : List ℕ)
+  → zip_with sub_q (map (λ x. mul_q x c) X) (map (λ x. mul_q x c) Y) ≡ map (λ x. mul_q x c) (zip_with sub_q X Y)
+zip-scale-sub c [] Y = refl
+zip-scale-sub c (x ∷ X) [] = refl
+zip-scale-sub c (x ∷ X) (y ∷ Y) = ap₂ (λ h t. h ∷ t) (sub_q-mul x y c) (zip-scale-sub c X Y)
+
+pub mul-comm-list : (X Y : List ℕ) → zip_with mul_q X Y ≡ zip_with mul_q Y X
+mul-comm-list [] [] = refl
+mul-comm-list [] (y ∷ Y) = refl
+mul-comm-list (x ∷ X) [] = refl
+mul-comm-list (x ∷ X) (y ∷ Y) = ap₂ (λ h t. h ∷ t) (mul_q-comm x y) (mul-comm-list X Y)
+
+pub scale-comm-list : (c : ℕ) (X : List ℕ) → map (λ x. mul_q c x) X ≡ map (λ x. mul_q x c) X
+scale-comm-list c [] = refl
+scale-comm-list c (x ∷ X) = ap₂ (λ h t. h ∷ t) (mul_q-comm c x) (scale-comm-list c X)
+
+pub scale-zeros : (c n : ℕ) → map (λ x. mul_q x c) (replicate n 0) ≡ replicate n 0
+unfolding replicate
+scale-zeros c zero = refl
+scale-zeros c (suc n) = ap₂ (λ h t. h ∷ t) (omega) (scale-zeros c n)
+
+pub mat_at-matrix_of : (rows cols : ℕ) (flat : List PolynomialRingElement) (i j : ℕ) → i < rows → j < cols
+  → mat_at (matrix_of rows cols flat) i j ≡ vec_at (map poly flat) (i * cols + j)
+mat_at-matrix_of rows cols flat i j li lj =
+  let row = λ (i : ℕ). of_fn cols (λ j. vec_at (map poly flat) (i * cols + j)) in
+  ap (λ r. get_or r j []) (get_or-of_fn rows row i [] li) ∙ get_or-of_fn cols (λ j. vec_at (map poly flat) (i * cols + j)) j [] lj
+
+-- A polynomial of zeros (zero()) reads as 256 zeros.
+pub zero-poly : (p : PolynomialRingElement) → units_bounded 0 p.simd_units → length p.simd_units ≡ 32
+  → ((k : ℕ) (u : Coefficients) → get_elem? p.simd_units k ≡ Some u → length u.values ≡ 8)
+  → poly p ≡ replicate 256 0
+zero-poly p z l32 each =
+  let us = p.simd_units in
+  ext_get_or 0 (poly p) (replicate 256 0) (coeffs-length us each ∙ omega (l32) ∙ sym (length-replicate 256 0))
+    (λ i hi.
+      let lt : i < 256 = omega (hi, coeffs-length us each, l32) in
+      let J = i / 8 in
+      let t = i % 8 in
+      let ei : i ≡ 8 * J + t = omega in
+      let aJ = has_some us J (omega (l32, lt)) in
+      let at = has_some aJ.0.values t (omega (each J aJ.0 aJ.1)) in
+      let v0 : at.0 ≡ pos 0 = grind (integers, z J aJ.0 aJ.1 t at.0 at.1) in
+      ap (λ x. get_or (poly p) x 0) ei ∙ coeffs-at us J t aJ.0 each aJ.1 (omega)
+        ∙ zq_at-of aJ.0.values t at.0 at.1 ∙ ap zq v0 ∙ sym (get_or-replicate 0 0 256 lt))
+
+-- A polynomial's 32 units of 8 make 256 coefficients.
+pub length-poly : (p : PolynomialRingElement) → length p.simd_units ≡ 32
+  → ((k : ℕ) (u : Coefficients) → get_elem? p.simd_units k ≡ Some u → length u.values ≡ 8)
+  → length (poly p) ≡ 256
+length-poly p l32 each = coeffs-length p.simd_units each ∙ omega (l32)

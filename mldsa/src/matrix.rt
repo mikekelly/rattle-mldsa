@@ -146,6 +146,13 @@ pub(crate) fn compute_w_approx(
     requires { specs.polys_bounded 8380416 matrix.now × specs.polys_bounded (specs.ntt_bound 8) signer_response.now }
     requires { specs.units_bounded (specs.ntt_bound 8) verifier_challenge_as_ntt.now.simd_units × specs.polys_ranged (pos 0) (pos 1023) t1.old }
     ensures { specs.polys_bounded 4211178 t1.new }
+    ensures twin {
+        map specs.poly t1.new
+            ≡ fips.vec_NTTInv (fips.vec_sub rows_in_a
+                (fips.MatrixVectorNTT rows_in_a columns_in_a (specs.matrix_of rows_in_a columns_in_a matrix.now) (map specs.poly signer_response.now))
+                (fips.ScalarVectorNTT rows_in_a (specs.poly verifier_challenge_as_ntt.now)
+                    (fips.vec_NTT (fips.vec_scale (2 ^ fips.d) (map specs.poly t1.old)))))
+    }
 {
     for i in 0..rows_in_a {
         let mut inner_result = PolynomialRingElement::zero();

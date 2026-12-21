@@ -25,16 +25,11 @@ impl PolynomialRingElement {
     pub(crate) fn barrett_reduce(&mut self)
         requires { specs.units_bounded 2143289343 self.old.simd_units }
         ensures { specs.units_bounded 8380416 self.new.simd_units }
+        ensures twin { specs.poly self.new ≡ specs.poly self.old }
     {
-        // The functional correctness of `barrett_reduce` is established in the
-        // ml-dsa proof campaign; here the F* obligation is admitted. The generic
-        // callee precondition `f_barrett_reduce_simd_unit_pre` cannot be
-        // discharged without a per-call coefficient bound, and
-        // `verification_status(lax)` cannot be used as an attribute on an impl
-        // method (it expands to an illegal anonymous associated `const`), so we
-        // admit through the F* body directly.
-        //
-        // Rattle: the bound is proved here.
+        // Rattle: libcrux's comment here says that the F* obligation of this function is
+        // admitted (its hax proof is lax). In this port its bound and its value, the same
+        // element of ℤ_q for every coefficient, are proved (the contract above).
         for i in 0..self.simd_units.len() {
             arithmetic::barrett_reduce_simd_unit(&mut self.simd_units[i]);
         }

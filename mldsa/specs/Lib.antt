@@ -16,7 +16,9 @@ from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.fips204.specs.Fips204 use HintBitPack_i, HintBitPack_j, vec_at, ω, HintBitUnpack_i, HintBitUnpack_while
 from std.Option use Option, some, none
 from native.List use set
-from Rattle.fips204.specs.Fips204 use H, G, add_q
+from Rattle.fips204.specs.Fips204 use H, G, add_q, AddNTT, MultiplyNTT, mat_at, NTT, NTTInv, zip_with
+from Rattle.fips202.specs.Fips202 use of_fn as fips202_of_fn
+from native.List use replicate
 from native.List use get_or
 from Rattle.sha3.types use sponge-KeccakState as KeccakState
 from Rattle.sha3.specs.State use Absorbed, Holds
@@ -398,3 +400,23 @@ zq_at xs i = get_or (map zq xs) i 0
 -- The ζ of block b of a unit, from the list zs of Montgomery-form constants that the code passes.
 abbrev pub zeta_of : List ℤ → ℕ → ℕ
 zeta_of zs b = mont_zeta (get_or zs b (pos 0))
+
+-- ---- Matrices (FIPS 204, Algorithm 48)
+
+-- The twin's matrix Â, rows of cols polynomials, that a flat list of polynomials holds row by
+-- row: Â[i][j] is polynomial i·cols + j.
+abbrev pub matrix_of : ℕ → ℕ → List PolynomialRingElement → List (List (List ℕ))
+matrix_of rows cols flat = fips202_of_fn rows (λ i. fips202_of_fn cols (λ j. vec_at (map poly flat) (i * cols + j)))
+
+-- Row r of Algorithm 48's Â ∘ v̂ after its first j columns: Σ_{c < j} Â[r][c] ∘ v̂[c] (used by
+-- invariants; MatrixVectorNTT's rows are these at j = ℓ).
+abbrev pub rowacc : List (List (List ℕ)) → List (List ℕ) → ℕ → ℕ → List ℕ
+rowacc M v r zero = replicate 256 0
+rowacc M v r (suc j) = AddNTT (rowacc M v r j) (MultiplyNTT (mat_at M r j) (vec_at v j))
+
+-- (For invariants) Row k of compute_w_approx's result, for t1's polynomial t (Algorithm 8, step
+-- 9): NTT⁻¹(Â[k] ∘ ẑ − NTT(t · 2^d) ∘ ĉ).
+abbrev pub w_row : ℕ → ℕ → List PolynomialRingElement → List PolynomialRingElement → PolynomialRingElement → ℕ → List ℕ → List ℕ
+w_row rows cols matrix z c k t =
+    NTTInv (zip_with sub_q (rowacc (matrix_of rows cols matrix) (map poly z) k cols)
+      (MultiplyNTT (NTT (map (λ x. mul_q x 8192) t)) (poly c)))
