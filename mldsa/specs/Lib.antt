@@ -358,6 +358,10 @@ G_from m j n = drop j (G m (j + n))
 abbrev pub coeffs : List Coefficients → List ℕ
 coeffs us = map zq (flatten us)
 
+-- 2^32 in ℤ_q, the Montgomery factor that the inverse NTT leaves (`MONT_R_INV` is its inverse).
+abbrev pub MONT_R : ℕ
+MONT_R = 4193792
+
 -- The ζ that a constant z in Montgomery form stands for: z · 2^-32 in ℤ_q, what a Montgomery
 -- product by z multiplies by.
 abbrev pub mont_zeta : ℤ → ℕ

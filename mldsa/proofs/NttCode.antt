@@ -17,9 +17,13 @@ from Rattle.mldsa.crate.proofs.NttTwin use bfly-lo, bfly-hi, ibfly-lo, ibfly-hi
 from Rattle.fips202.specs.Fips202 use of_fn
 from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
 from Rattle.fips204.specs.Fips204 use add_q, sub_q, mul_q
-from Rattle.mldsa.specs use zq, zq_at, coeffs, flatten, coeffs_agree, ntt_bfly, intt_bfly, MONT_R_INV, modifies2, outer_progress, bounded
-from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub, modulo-lt
-from native.Nat use mod-mul-mod
+from Rattle.mldsa.specs use zq, zq_at, coeffs, flatten, coeffs_agree, ntt_bfly, intt_bfly, MONT_R_INV, modifies2, outer_progress, bounded, mont_zeta
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub, modulo-lt, modulo-neg
+from RattleIntegers.Proofs.Integer use integers
+from RattleIntegers.Integer use neg_ℤ
+from native.Nat use mod-mul-mod, mod-eq_of_lt, mod-lt
+from Rattle.mldsa.crate.proofs.Twin use zq-mul
+from Rattle.fips204.specs.Fips204 use neg_q
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
 from Rattle.mldsa.crate.proofs.Compose use length-flatten
 
@@ -508,3 +512,126 @@ outer-block s offset c m =
         ]
     ] in
   go m
+
+-- ---- The inverse NTT's butterfly: the code multiplies ζ by b − a, the twin −ζ by a − b.
+
+pub neg-flip : (z : ℕ) (a b : ℤ) → z < 8380417
+  → mul_q z (sub_q (zq b) (zq a)) ≡ mul_q (neg_q z) (sub_q (zq a) (zq b))
+neg-flip z a b lz =
+  let zz : zq (pos z) ≡ z = mod-eq_of_lt lz in
+  let nz : zq (neg_ℤ (pos z)) ≡ neg_q z = modulo-neg 8380417 (omega) (pos z) ∙ ap (λ x. (8380417 - x) % 8380417) (zz ∙ sym (mod-eq_of_lt lz)) in
+  let ring : pos z *ℤ (b -ℤ a) ≡ neg_ℤ (pos z) *ℤ (a -ℤ b) = grind (integers) in
+  ap (λ x. mul_q x (sub_q (zq b) (zq a))) (sym zz)
+    ∙ ap (mul_q (zq (pos z))) (sym (zq-sub b a))
+    ∙ sym (zq-mul (pos z) (b -ℤ a))
+    ∙ ap zq ring
+    ∙ zq-mul (neg_ℤ (pos z)) (a -ℤ b)
+    ∙ ap₂ mul_q nz (zq-sub a b)
+
+pub mont_zeta-lt : (z : ℤ) → mont_zeta z < 8380417
+mont_zeta-lt z = mod-lt _ (omega)
+
+-- intt_bfly reads its ζ function only at the block of the coefficient (as bfly-zeta).
+
+-- ---- One pass of the inverse NTT's outer_3_plus loop (layers 3 to 7)
+
+pub inner-step-agree : (s offset j K zeta : ℕ) (w0 cs cs' : List ℕ)
+  → 1 ≤ s → offset ≤ j → j < offset + s → offset + 2 * s ≤ 32
+  → 2 * (8 * s) * K ≡ 8 * offset → zeta ≡ zetas (32 / s - 1 - K) → length cs' ≡ 256
+  → coeffs_agree (λ u. ltb u offset || (leb offset u && ltb u j) || (leb (offset + s) u && ltb u (j + s)))
+      (intt_bfly (8 * s) (λ b. neg_q (zetas (32 / s - 1 - b))) w0) w0 cs
+  → ((t : ℕ) → t < 8 →
+      (get_or cs' (8 * j + t) 0 ≡ add_q (get_or cs (8 * j + t) 0) (get_or cs (8 * (j + s) + t) 0))
+      × (get_or cs' (8 * (j + s) + t) 0 ≡ mul_q (neg_q zeta) (sub_q (get_or cs (8 * j + t) 0) (get_or cs (8 * (j + s) + t) 0))))
+  → ((i : ℕ) → i < 256 → i / 8 ≢ j → i / 8 ≢ j + s → get_or cs' i 0 ≡ get_or cs i 0)
+  → coeffs_agree (λ u. ltb u offset || (leb offset u && ltb u (j + 1)) || (leb (offset + s) u && ltb u (j + 1 + s)))
+      (intt_bfly (8 * s) (λ b. neg_q (zetas (32 / s - 1 - b))) w0) w0 cs'
+inner-step-agree s offset j K zeta w0 cs cs' l1 lo hi fits hK ez lc' inv rnd kp =
+  let F = intt_bfly (8 * s) (λ b. neg_q (zetas (32 / s - 1 - b))) w0 in
+  ( lc'
+  , λ i hi'.
+      let J = i / 8 in
+      let t = i % 8 in
+      let ei : i ≡ 8 * J + t = omega in
+      let lt : t < 8 = omega in
+      let c : (J ≡ j) ⊎ ((J ≡ j + s) ⊎ ((J ≢ j) × (J ≢ j + s))) =
+        let d : (J ≡ j) ⊎ ((J ≡ j + s) ⊎ ((J < j) ⊎ ((j < J) × (J < j + s)) ⊎ (j + s < J))) = omega in
+        elim d [
+          | inl a ↦ inl a
+          | inr b ↦ elim b [
+              | inl a2 ↦ inr (inl a2)
+              | inr r ↦ inr (inr (λ e. elim r [ inl x ↦ absurd (omega (e, x)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.0)) | inr z ↦ absurd (omega (e, z)) ] ],
+                                  λ e. elim r [ inl x ↦ absurd (omega (e, x, l1)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.1)) | inr z ↦ absurd (omega (e, z)) ] ]))
+            ]
+        ] in
+      let ia : 8 * j + t < 256 = omega (lo, hi, fits, lt) in
+      let ib : 8 * (j + s) + t < 256 = omega (lo, hi, fits, lt) in
+      let ga : get_or cs (8 * j + t) 0 ≡ get_or w0 (8 * j + t) 0 =
+        let n : (ltb ((8 * j + t) / 8) offset || (leb offset ((8 * j + t) / 8) && ltb ((8 * j + t) / 8) j)
+                 || (leb (offset + s) ((8 * j + t) / 8) && ltb ((8 * j + t) / 8) (j + s))) ≡ false = grind (lo, hi, lt) in
+        inv.1 (8 * j + t) ia ∙ ap (λ b. cond b (F (8 * j + t)) (get_or w0 (8 * j + t) 0)) n in
+      let gb : get_or cs (8 * (j + s) + t) 0 ≡ get_or w0 (8 * (j + s) + t) 0 =
+        let n : (ltb ((8 * (j + s) + t) / 8) offset || (leb offset ((8 * (j + s) + t) / 8) && ltb ((8 * (j + s) + t) / 8) j)
+                 || (leb (offset + s) ((8 * (j + s) + t) / 8) && ltb ((8 * (j + s) + t) / 8) (j + s))) ≡ false = grind (lo, hi, lt) in
+        inv.1 (8 * (j + s) + t) ib ∙ ap (λ b. cond b (F (8 * (j + s) + t)) (get_or w0 (8 * (j + s) + t) 0)) n in
+      elim c [
+        | inl e ↦
+            let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s))) ≡ true = grind (e, lo) in
+            let ie : i ≡ 8 * j + t = ei ∙ ap (λ y. 8 * y + t) e in
+            ap (λ x. get_or cs' x 0) ie
+              ∙ (rnd t lt).0
+              ∙ ap₂ (λ a b. add_q a b) ga gb
+              ∙ ap (λ x. add_q (get_or w0 (8 * j + t) 0) (get_or w0 x 0)) (omega)
+              ∙ sym (ibfly-lo (8 * s) (λ b. neg_q (zetas (32 / s - 1 - b))) w0 K (8 * j + t) (omega (hK, lo)) (omega (hK, hi, lt)))
+              ∙ ap (λ x. F x) (sym ie)
+              ∙ sym (ap (λ b. cond b (F i) (get_or w0 i 0)) d)
+        | inr r ↦ elim r [
+            | inl e ↦
+                let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s))) ≡ true = grind (e, lo) in
+                let ie : i ≡ 8 * (j + s) + t = ei ∙ ap (λ y. 8 * y + t) e in
+                ap (λ x. get_or cs' x 0) ie
+                  ∙ (rnd t lt).1
+                  ∙ ap₂ (λ a b. mul_q (neg_q zeta) (sub_q a b)) ga gb
+                  ∙ ap (λ x. mul_q (neg_q x) (sub_q (get_or w0 (8 * j + t) 0) (get_or w0 (8 * (j + s) + t) 0))) ez
+                  ∙ ap (λ x. mul_q (neg_q (zetas (32 / s - 1 - K))) (sub_q (get_or w0 x 0) (get_or w0 (8 * (j + s) + t) 0))) (omega)
+                  ∙ sym (ibfly-hi (8 * s) (λ b. neg_q (zetas (32 / s - 1 - b))) w0 K (8 * (j + s) + t) (omega (hK, lo, hi)) (omega (hK, hi, lt)))
+                  ∙ ap (λ x. F x) (sym ie)
+                  ∙ sym (ap (λ b. cond b (F i) (get_or w0 i 0)) d)
+            | inr n ↦
+                let e2 : ltb J (j + 1 + s) ≡ ltb J (j + s) = ap (ltb J) (omega) ∙ ltb-skip J (j + s) n.1 in
+                let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s)))
+                      ≡ (ltb J offset || (leb offset J && ltb J j) || (leb (offset + s) J && ltb J (j + s))) =
+                  ap₂ (λ x y. ltb J offset || (leb offset J && x) || (leb (offset + s) J && y)) (ltb-skip J j n.0) e2 in
+                kp i hi' n.0 n.1 ∙ inv.1 i hi' ∙ ap (λ b. cond b (F i) (get_or w0 i 0)) (sym d)
+          ]
+      ]
+  )
+
+
+pub zq_at-lt : (xs : List ℤ) (t : ℕ) → zq_at xs t < 8380417
+zq_at-lt xs t =
+  let e = zq_at-elem xs t in
+  elim (get_elem? xs t) as (λ o. zq_at xs t ≡ elim o [ None ↦ 0 | Some v ↦ zq v ] → zq_at xs t < 8380417) [
+    | None ↦ λ h. omega h
+    | Some v ↦ λ h. omega (h, modulo-lt 8380417 (omega) v)
+  ] e
+
+-- neg-flip on residues.
+pub neg-flip' : (z x y : ℕ) → z < 8380417 → x < 8380417 → y < 8380417
+  → mul_q z (sub_q y x) ≡ mul_q (neg_q z) (sub_q x y)
+neg-flip' z x y lz lx ly =
+  let ex : zq (pos x) ≡ x = mod-eq_of_lt lx in
+  let ey : zq (pos y) ≡ y = mod-eq_of_lt ly in
+  ap₂ (λ a b. mul_q z (sub_q b a)) (sym ex) (sym ey) ∙ neg-flip z (pos x) (pos y) lz ∙ ap₂ (λ a b. mul_q (neg_q z) (sub_q a b)) ex ey
+
+-- The inverse NTT's last step: a Montgomery product by 41,978 is the product by 16,382 in ℤ_q,
+-- which is 256⁻¹ · 2³²: NTT⁻¹'s factor f = 8,347,681 and the Montgomery factor 2³².
+pub mont-41978 : (x : ℕ) → mul_q (mul_q x (zq (pos 41978))) MONT_R_INV ≡ mul_q x 16382
+mont-41978 x =
+  let l : (x * 41978) % 8380417 * 8265825 % 8380417 ≡ x * 41978 * 8265825 % 8380417 = mod-mul-mod (x * 41978) 8265825 8380417 in
+  l ∙ omega
+
+pub scale-256 : (x : ℕ) → mul_q (mul_q 8347681 x) 4193792 ≡ mul_q x 16382
+scale-256 x =
+  let l : (8347681 * x) % 8380417 * 4193792 % 8380417 ≡ 8347681 * x * 4193792 % 8380417 = mod-mul-mod (8347681 * x) 4193792 8380417 in
+  l ∙ omega

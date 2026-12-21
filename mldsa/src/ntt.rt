@@ -32,6 +32,7 @@ pub(crate) fn ntt_vector(vector: &mut [PolynomialRingElement])
 pub(crate) fn invert_ntt_montgomery(re: &mut PolynomialRingElement)
     requires { specs.units_bounded 8380416 re.old.simd_units }
     ensures { specs.units_bounded 4211178 re.new.simd_units }
+    ensures twin { specs.poly re.new ≡ map (λ c. fips.mul_q c specs.MONT_R) (fips.NTTInv (specs.poly re.old)) }
 {
     portable::invntt::invert_ntt_montgomery(&mut re.simd_units);
 }

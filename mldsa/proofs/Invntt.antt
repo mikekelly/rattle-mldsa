@@ -13,10 +13,51 @@ from Rattle.mldsa.crate.proofs.Lemmas use
     progress-set, progress-done, outer_progress-step, bounded-add_post, bounded-sub_post, bounded-mono,
     at-written, at-unwritten, bounded-41978
 from Rattle.mldsa.specs use within, bounded, inv_layer_bound_factor
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_or, length-set
+from Rattle.fips204.specs.Fips204 use add_q, sub_q, mul_q, neg_q, zetas
+from Rattle.mldsa.specs use zq, zq_at, mont_zeta, intt_bfly, zeta_of, coeffs
+from Rattle.mldsa.crate.proofs.NttCode use
+    kept, upto8, zq_at-of, zq-add, zq-sub, mont-zeta, neg-flip, mont_zeta-lt, round-agree, ibfly-zeta, ibfly-unit-1, ibfly-unit-2,
+    ibfly-unit-4, agree-all, agree-none, coeffs-length
+from Rattle.mldsa.crate.proofs.NttTwin use intt-layer, intt_layer
+from Rattle.mldsa.crate.proofs.NttCode use each-set, coeffs-at, coeffs-kept, pw1, pw2, zq_at-lt, neg-flip', inner-step-agree, outer-block
+from Rattle.mldsa.crate.proofs.Lemmas use same-at
+from Rattle.mldsa.specs use MONT_R_INV, MONT_R, progress, units_bounded, coeffs_agree
+from Rattle.mldsa.crate.proofs.NttCode use mont-41978, scale-256
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from native.List use ext_get_or, length-map, get_or-map_of_lt
+from Rattle.fips204.specs.Fips204 use NTTInv, NTTInv_len
 from native.List use get_elem?, set, lengths, set-set
 from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
+    simd-portable-invntt-invert_ntt_montgomery-loop-i-init-goal,
+    simd-portable-invntt-invert_ntt_montgomery-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_3-outer_3_plus-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_3-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_4-outer_3_plus-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_4-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_5-outer_3_plus-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_5-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_6-outer_3_plus-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_6-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_7-outer_3_plus-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_7-returns-clause-twin-goal,
+    simd-portable-invntt-simd_unit_invert_ntt_at_layer_0-returns-clause-twin-goal,
+    simd-portable-invntt-simd_unit_invert_ntt_at_layer_1-returns-clause-twin-goal,
+    simd-portable-invntt-simd_unit_invert_ntt_at_layer_2-returns-clause-twin-goal,
+    simd-portable-invntt-simd_unit_inv_ntt_step-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_0_round-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_1_round-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_2_round-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_0-invert_ntt_at_layer_0_round-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_0-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_1-invert_ntt_at_layer_1_round-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_1-returns-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_2-invert_ntt_at_layer_2_round-requires-clause-twin-goal,
+    simd-portable-invntt-invert_ntt_at_layer_2-returns-clause-twin-goal,
     simd-portable-invntt-invert_ntt_at_layer_0_round-returns-goal,
     simd-portable-invntt-invert_ntt_at_layer_1_round-returns-goal,
     simd-portable-invntt-invert_ntt_at_layer_2_round-returns-goal,
@@ -25,22 +66,22 @@ from Rattle.mldsa.crate.needs use
     simd-portable-invntt-invert_ntt_montgomery-returns-goal
 
 pub simd-portable-invntt-invert_ntt_at_layer_0_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_0_round-returns-goal {𝓁}
-simd-portable-invntt-invert_ntt_at_layer_0_round-returns known =
+simd-portable-invntt-invert_ntt_at_layer_0_round-returns g known =
   rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_0.new
     known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_0.ensures.value)
 
 pub simd-portable-invntt-invert_ntt_at_layer_1_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_1_round-returns-goal {𝓁}
-simd-portable-invntt-invert_ntt_at_layer_1_round-returns known =
+simd-portable-invntt-invert_ntt_at_layer_1_round-returns g known =
   rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_1.new
     known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_1.ensures.value)
 
 pub simd-portable-invntt-invert_ntt_at_layer_2_round-returns {𝓁} : simd-portable-invntt-invert_ntt_at_layer_2_round-returns-goal {𝓁}
-simd-portable-invntt-invert_ntt_at_layer_2_round-returns known =
+simd-portable-invntt-invert_ntt_at_layer_2_round-returns g known =
   rw known.end-re (progress-set _ _ known.args.re.old known.args.index known.borrow-simd_unit_invert_ntt_at_layer_2.new
     known.requires.unnamed-1.1 (omega (known.requires.unnamed-1.0, known.ranges.re-length)) known.simd_unit_invert_ntt_at_layer_2.ensures.value)
 
 pub simd-portable-invntt-outer_3_plus-loop-j-preserved {𝓁} : simd-portable-invntt-outer_3_plus-loop-j-preserved-goal {𝓁}
-simd-portable-invntt-outer_3_plus-loop-j-preserved known =
+simd-portable-invntt-outer_3_plus-loop-j-preserved g known =
   let inv = known.loop-j.invariant in
   let j = known.loop-j.j in
   let s = known.args.step_by in
@@ -60,6 +101,64 @@ simd-portable-invntt-outer_3_plus-loop-j-preserved known =
     ( omega (inv.0)
     , omega (known.loop-j-test.is)
     , step
+    , let A = known.element-re.value in
+      let B = known.element-re-2.value in
+      let Ad = known.borrow-add.new in
+      let B3 = known.element-re-3.value in
+      let Sb = known.borrow-subtract.new in
+      let S4 = known.element-re-4.value in
+      let M = known.borrow-montgomery_multiply_by_constant.new in
+      let re0 = known.loop-j.re in
+      let off = known.args.offset in
+      let R1 = set re0 j Ad in
+      let fin = set R1 (j + s) M in
+      let ne : j + s ≢ j = λ e. absurd (omega (e, known.requires.unnamed-1)) in
+      let l0 : length re0 ≡ 32 = known.ranges-loop-j.re-length in
+      let lj : j < length re0 = omega (lengths_ok) in
+      let ljs : j + s < length R1 = omega (lengths_ok, length-set re0 j Ad) in
+      let each0 = known.ranges-loop-j.re-items-values-length in
+      let lA : length A.values ≡ 8 = each0 j A known.element-re.is in
+      let lB : length B.values ≡ 8 = each0 (j + s) B known.element-re-2.is in
+      let eB3 : B3 ≡ B = same-at re0 (j + s) B3 B (sym (at_set_other re0 j (j + s) Ad ne) ∙ known.element-re-3.is) known.element-re-2.is in
+      let eS4 : S4 ≡ Sb = at-written R1 (j + s) Sb S4 ljs known.element-re-4.is in
+      let lAd : length Ad.values ≡ 8 = known.add.ensures.value.0 ∙ lA in
+      let lSb : length Sb.values ≡ 8 = known.subtract.ensures.value.0 ∙ ap (λ u. length u.values) eB3 ∙ lB in
+      let lM : length M.values ≡ 8 = known.montgomery_multiply_by_constant.ensures.len ∙ ap (λ u. length u.values) eS4 ∙ lSb in
+      let each1 = each-set re0 j Ad each0 lAd lj in
+      let eachF = each-set R1 (j + s) M each1 lM ljs in
+      let lc' : length (coeffs fin) ≡ 256 = coeffs-length fin eachF ∙ omega (length-set R1 (j + s) M, length-set re0 j Ad, l0) in
+      let atAd : get_elem? fin j ≡ Some Ad = at_set_other R1 (j + s) j M (λ e. ne (sym e)) ∙ at_set_same re0 j Ad lj in
+      let atM : get_elem? fin (j + s) ≡ Some M = at_set_same R1 (j + s) M ljs in
+      let cA : (t : ℕ) → t < 8 → zq_at A.values t ≡ get_or (coeffs re0) (8 * j + t) 0 = λ t lt. sym (coeffs-at re0 j t A each0 known.element-re.is lt) in
+      let cB : (t : ℕ) → t < 8 → zq_at B.values t ≡ get_or (coeffs re0) (8 * (j + s) + t) 0 = λ t lt. sym (coeffs-at re0 (j + s) t B each0 known.element-re-2.is lt) in
+      let rnd : (t : ℕ) → t < 8 →
+          (get_or (coeffs fin) (8 * j + t) 0 ≡ add_q (get_or (coeffs re0) (8 * j + t) 0) (get_or (coeffs re0) (8 * (j + s) + t) 0))
+          × (get_or (coeffs fin) (8 * (j + s) + t) 0
+              ≡ mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q (get_or (coeffs re0) (8 * j + t) 0) (get_or (coeffs re0) (8 * (j + s) + t) 0))) =
+        λ t lt.
+          let zS : zq_at Sb.values t ≡ sub_q (zq_at B.values t) (zq_at A.values t) =
+            pw2 sub_q B3.values A.values Sb.values t (omega (ap (λ u. length u.values) eB3, lB, lt)) (lA ∙ sym (ap (λ u. length u.values) eB3 ∙ lB))
+              known.subtract.ensures.value.0 known.subtract.ensures.residue
+              ∙ ap (λ u. sub_q (zq_at u.values t) (zq_at A.values t)) eB3 in
+          let zM : zq_at M.values t ≡ mul_q (mont_zeta known.args.zeta) (sub_q (zq_at B.values t) (zq_at A.values t)) =
+            pw1 (λ x. mul_q (mul_q x (zq known.args.zeta)) MONT_R_INV) S4.values M.values t (omega (ap (λ u. length u.values) eS4, lSb, lt))
+              known.montgomery_multiply_by_constant.ensures.len known.montgomery_multiply_by_constant.ensures.residue
+              ∙ mont-zeta (zq_at S4.values t) (zq known.args.zeta)
+              ∙ ap (λ u. mul_q (mont_zeta known.args.zeta) (zq_at u.values t)) eS4
+              ∙ ap (mul_q (mont_zeta known.args.zeta)) zS in
+          ( coeffs-at fin j t Ad eachF atAd lt
+              ∙ pw2 add_q A.values B.values Ad.values t (omega (lA, lt)) (lB ∙ sym lA) known.add.ensures.value.0 known.add.ensures.residue
+              ∙ ap₂ add_q (cA t lt) (cB t lt)
+          , coeffs-at fin (j + s) t M eachF atM lt
+              ∙ zM
+              ∙ neg-flip' (mont_zeta known.args.zeta) (zq_at A.values t) (zq_at B.values t) (mont_zeta-lt known.args.zeta) (zq_at-lt A.values t) (zq_at-lt B.values t)
+              ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q x y)) (cA t lt) (cB t lt) ) in
+      let kp : (i : ℕ) → i < 256 → i / 8 ≢ j → i / 8 ≢ j + s → get_or (coeffs fin) i 0 ≡ get_or (coeffs re0) i 0 =
+        λ i hi n1 n2. coeffs-kept re0 fin i A each0 eachF
+          (at_set_other R1 (j + s) (i / 8) M n2 ∙ at_set_other re0 j (i / 8) Ad n1) (omega (hi, l0)) in
+      inner-step-agree s off j (off / (2 * s)) (mont_zeta known.args.zeta) g.w0 (coeffs re0) (coeffs fin)
+        (grind (known.requires.unnamed-1.0)) inv.0 known.loop-j-test.is known.requires.unnamed-1.1
+        (outer-block s off known.requires.unnamed-1.0 known.requires.zeta.0) known.requires.zeta.1 lc' inv.3 rnd kp
     )
 
 pub simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved {𝓁} : simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved-goal {𝓁}
@@ -71,9 +170,23 @@ simd-portable-invntt-invert_ntt_montgomery-loop-i-preserved known =
   let new = bounded-41978 known.element-re.value.values known.borrow-montgomery_multiply_by_constant.new.values known.montgomery_multiply_by_constant.ensures.len old
     known.montgomery_multiply_by_constant.ensures.each in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)) in
+  let W = coeffs known.borrow-invert_ntt_at_layer_7.new in
+  let u = known.element-re.value in
+  let u' = known.borrow-montgomery_multiply_by_constant.new in
+  let lu : length u.values ≡ 8 = known.ranges-loop-i.re-items-values-length i u known.element-re.is in
+  let unit : (t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at u.values s ≡ get_or W (8 * i + s) 0)
+      → zq_at u'.values t ≡ mul_q (get_or W (8 * i + t) 0) 16382 =
+    λ t lt mine.
+      pw1 (λ x. mul_q (mul_q x (zq (pos 41978))) MONT_R_INV) u.values u'.values t (omega (lu, lt))
+        known.montgomery_multiply_by_constant.ensures.len known.montgomery_multiply_by_constant.ensures.residue
+        ∙ mont-41978 (zq_at u.values t) ∙ ap (λ y. mul_q y 16382) (mine t lt) in
   rw (known.wide_words.address_space, next)
     ( omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)
     , progress-set _ _ known.loop-i.re i known.borrow-montgomery_multiply_by_constant.new inv.1 small new
+    , inv.2
+    , round-agree (λ k. mul_q (get_or W k 0) 16382) W known.loop-i.re i u u'
+        (omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)) known.ranges-loop-i.re-length
+        known.ranges-loop-i.re-items-values-length (known.montgomery_multiply_by_constant.ensures.len ∙ lu) known.element-re.is inv.3 unit
     )
 
 pub simd-portable-invntt-invert_ntt_montgomery-returns {𝓁} : simd-portable-invntt-invert_ntt_montgomery-returns-goal {𝓁}
@@ -81,3 +194,355 @@ simd-portable-invntt-invert_ntt_montgomery-returns known =
   let inv = known.loop-i.invariant in
   rw known.end-re (progress-done _ _ known.loop-i.re known.loop-i.i inv.1
     (omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length)))
+
+pub simd-portable-invntt-simd_unit_invert_ntt_at_layer_0-returns-clause-twin {𝓁} : simd-portable-invntt-simd_unit_invert_ntt_at_layer_0-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-simd_unit_invert_ntt_at_layer_0-returns-clause-twin known =
+  upto8 _
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 0 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 0 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 0 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.0)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 1 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 1 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 1 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.1)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 2 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 2 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 2 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 3 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 3 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta1)) (sub_q x y)) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 2 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 4 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 4 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 4 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 5 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 6 7 5 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta2)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 4 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 4 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 5 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 6 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta3)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 6 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 5 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 2 3 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 1 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+
+pub simd-portable-invntt-simd_unit_invert_ntt_at_layer_1-returns-clause-twin {𝓁} : simd-portable-invntt-simd_unit_invert_ntt_at_layer_1-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-simd_unit_invert_ntt_at_layer_1-returns-clause-twin known =
+  upto8 _
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 0 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 0 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 0 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.0)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 1 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 1 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 1 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 2 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 2 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 2 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.1)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 3 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 3 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta0)) (sub_q x y)) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 1 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 4 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 4 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 4 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 5 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 5 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 5 7 6 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta1)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 4 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 4 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta1)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 5 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 5 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 4 6 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 3 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 2 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+
+pub simd-portable-invntt-simd_unit_invert_ntt_at_layer_2-returns-clause-twin {𝓁} : simd-portable-invntt-simd_unit_invert_ntt_at_layer_2-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-simd_unit_invert_ntt_at_layer_2-returns-clause-twin known =
+  upto8 _
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 0 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 0 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 0 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.0)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 1 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 1 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 1 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 2 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 2 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 2 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.0
+        ∙ ap₂ (λ x y. add_q x y) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 3 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 3 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 4 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 4 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 4 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step.ensures.twin.1)
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 5 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 5 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-2.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q x y)) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 1 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 5 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (kept known.borrow-simd_unit_inv_ntt_step-3.new.values known.args.simd_unit.new.values 3 7 6 known.simd_unit_inv_ntt_step-4.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))
+        ∙ known.simd_unit_inv_ntt_step-3.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 2 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 2 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 6 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 6 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+    (known.simd_unit_inv_ntt_step-4.ensures.twin.1
+        ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q x y)) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 3 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 3 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 3 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))) (kept known.borrow-simd_unit_inv_ntt_step-2.new.values known.borrow-simd_unit_inv_ntt_step-3.new.values 2 6 7 known.simd_unit_inv_ntt_step-3.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.borrow-simd_unit_inv_ntt_step.new.values known.borrow-simd_unit_inv_ntt_step-2.new.values 1 5 7 known.simd_unit_inv_ntt_step-2.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e)) ∙ kept known.args.simd_unit.old.values known.borrow-simd_unit_inv_ntt_step.new.values 0 4 7 known.simd_unit_inv_ntt_step.ensures.value (λ e. absurd (omega e)) (λ e. absurd (omega e))))
+
+-- One butterfly: a + b, and ζ · (b − a), which is −ζ · (a − b).
+pub simd-portable-invntt-simd_unit_inv_ntt_step-returns-clause-twin {𝓁} : simd-portable-invntt-simd_unit_inv_ntt_step-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-simd_unit_inv_ntt_step-returns-clause-twin known =
+  let vs = known.args.simd_unit.old.values in
+  let i = known.args.index in
+  let j = known.args.index + known.args.step in
+  let A = known.element-simd_unit-values-2.value in
+  let B = known.element-simd_unit-values.value in
+  let M = known.montgomery_multiply_fe_by_fer-values.result in
+  let ne : j ≢ i = λ e. absurd (omega (e, known.requires.unnamed-1)) in
+  let W1 = set vs i (A +ℤ B) in
+  let nv : known.args.simd_unit.new.values ≡ set W1 j M = ap (λ u. u.values) known.end-simd_unit in
+  let lj : j < length W1 = omega (length-set vs i (A +ℤ B), known.ranges.simd_unit-values-length, known.requires.unnamed-1) in
+  let li : i < length vs = omega (known.ranges.simd_unit-values-length, known.requires.unnamed-1) in
+  let za : zq_at vs i ≡ zq A = zq_at-of vs i A known.element-simd_unit-values-2.is in
+  let zb : zq_at vs j ≡ zq B = zq_at-of vs j B known.element-simd_unit-values.is in
+  let zi : zq_at known.args.simd_unit.new.values i ≡ zq (A +ℤ B) =
+    ap (λ l. zq_at l i) nv ∙ zq_at-of (set W1 j M) i (A +ℤ B) (at_set_other W1 j i M (λ e. ne (sym e)) ∙ at_set_same vs i (A +ℤ B) li) in
+  let zj : zq_at known.args.simd_unit.new.values j ≡ zq M =
+    ap (λ l. zq_at l j) nv ∙ zq_at-of (set W1 j M) j M (at_set_same W1 j M lj) in
+  let zm : zq M ≡ mul_q (mont_zeta known.args.zeta) (sub_q (zq B) (zq A)) =
+    known.montgomery_multiply_fe_by_fer-values.ensures.residue
+      ∙ mont-zeta (zq known.a_minus_b.result) (zq known.args.zeta)
+      ∙ ap (λ x. mul_q (mont_zeta known.args.zeta) (zq x)) known.a_minus_b.is
+      ∙ ap (mul_q (mont_zeta known.args.zeta)) (zq-sub B A) in
+  ( zi ∙ zq-add A B ∙ ap₂ add_q (sym za) (sym zb)
+  , zj ∙ zm ∙ neg-flip (mont_zeta known.args.zeta) A B (mont_zeta-lt known.args.zeta)
+      ∙ ap₂ (λ x y. mul_q (neg_q (mont_zeta known.args.zeta)) (sub_q x y)) (sym za) (sym zb) )
+
+pub simd-portable-invntt-invert_ntt_at_layer_0_round-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_0_round-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_0_round-returns-clause-twin g known =
+  let i = known.args.index in
+  let F = intt_bfly 1 (λ b. neg_q (zetas (255 - b))) g.w0 in
+  let zl : ℕ → ℕ = (λ b. neg_q (zeta_of [ known.args.zeta0, known.args.zeta1, known.args.zeta2, known.args.zeta3 ] b)) in
+  let zs : (t : ℕ) → t < 8 → zl (t / 2) ≡ neg_q (zetas (255 - (4 * i + t / 2))) =
+    upto8 (λ t. zl (t / 2) ≡ neg_q (zetas (255 - (4 * i + t / 2))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.2 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.2 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.3 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.3 ∙ ap zetas (omega (known.requires.unnamed-1)))) in
+  let unit : (t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at known.element-re.value.values s ≡ get_or g.w0 (8 * i + s) 0)
+      → zq_at known.borrow-simd_unit_invert_ntt_at_layer_0.new.values t ≡ F (8 * i + t) =
+    λ t lt mine.
+      known.simd_unit_invert_ntt_at_layer_0.ensures.twin t lt
+        ∙ ibfly-zeta 1 zl (λ b. neg_q (zetas (255 - (4 * i + b)))) (map zq known.element-re.value.values) t (zs t lt)
+        ∙ sym (ibfly-unit-1 (λ b. neg_q (zetas (255 - b))) g.w0 (map zq known.element-re.value.values) i t lt mine) in
+  rw known.end-re
+    (round-agree F g.w0 known.args.re.old i known.element-re.value known.borrow-simd_unit_invert_ntt_at_layer_0.new
+      known.requires.unnamed-1.0 known.ranges.re-length known.ranges.re-items-values-length
+      known.simd_unit_invert_ntt_at_layer_0.ensures.len known.element-re.is known.requires.twin unit)
+
+pub simd-portable-invntt-invert_ntt_at_layer_1_round-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_1_round-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_1_round-returns-clause-twin g known =
+  let i = known.args.index in
+  let F = intt_bfly 2 (λ b. neg_q (zetas (127 - b))) g.w0 in
+  let zl : ℕ → ℕ = (λ b. neg_q (zeta_of [ known.args.zeta_00, known.args.zeta_01 ] b)) in
+  let zs : (t : ℕ) → t < 8 → zl (t / 4) ≡ neg_q (zetas (127 - (2 * i + t / 4))) =
+    upto8 (λ t. zl (t / 4) ≡ neg_q (zetas (127 - (2 * i + t / 4))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.0 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas.1 ∙ ap zetas (omega (known.requires.unnamed-1)))) in
+  let unit : (t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at known.element-re.value.values s ≡ get_or g.w0 (8 * i + s) 0)
+      → zq_at known.borrow-simd_unit_invert_ntt_at_layer_1.new.values t ≡ F (8 * i + t) =
+    λ t lt mine.
+      known.simd_unit_invert_ntt_at_layer_1.ensures.twin t lt
+        ∙ ibfly-zeta 2 zl (λ b. neg_q (zetas (127 - (2 * i + b)))) (map zq known.element-re.value.values) t (zs t lt)
+        ∙ sym (ibfly-unit-2 (λ b. neg_q (zetas (127 - b))) g.w0 (map zq known.element-re.value.values) i t lt mine) in
+  rw known.end-re
+    (round-agree F g.w0 known.args.re.old i known.element-re.value known.borrow-simd_unit_invert_ntt_at_layer_1.new
+      known.requires.unnamed-1.0 known.ranges.re-length known.ranges.re-items-values-length
+      known.simd_unit_invert_ntt_at_layer_1.ensures.len known.element-re.is known.requires.twin unit)
+
+pub simd-portable-invntt-invert_ntt_at_layer_2_round-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_2_round-returns-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_2_round-returns-clause-twin g known =
+  let i = known.args.index in
+  let F = intt_bfly 4 (λ b. neg_q (zetas (63 - b))) g.w0 in
+  let zl : ℕ → ℕ = (λ b. neg_q (mont_zeta known.args.zeta1)) in
+  let zs : (t : ℕ) → t < 8 → zl (t / 8) ≡ neg_q (zetas (63 - (1 * i + t / 8))) =
+    upto8 (λ t. zl (t / 8) ≡ neg_q (zetas (63 - (1 * i + t / 8))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1))))
+        (ap neg_q (known.requires.zetas ∙ ap zetas (omega (known.requires.unnamed-1)))) in
+  let unit : (t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at known.element-re.value.values s ≡ get_or g.w0 (8 * i + s) 0)
+      → zq_at known.borrow-simd_unit_invert_ntt_at_layer_2.new.values t ≡ F (8 * i + t) =
+    λ t lt mine.
+      known.simd_unit_invert_ntt_at_layer_2.ensures.twin t lt
+        ∙ ibfly-zeta 4 zl (λ b. neg_q (zetas (63 - (1 * i + b)))) (map zq known.element-re.value.values) t (zs t lt)
+        ∙ sym (ibfly-unit-4 (λ b. neg_q (zetas (63 - b))) g.w0 (map zq known.element-re.value.values) i t lt mine) in
+  rw known.end-re
+    (round-agree F g.w0 known.args.re.old i known.element-re.value known.borrow-simd_unit_invert_ntt_at_layer_2.new
+      known.requires.unnamed-1.0 known.ranges.re-length known.ranges.re-items-values-length
+      known.simd_unit_invert_ntt_at_layer_2.ensures.len known.element-re.is known.requires.twin unit)
+
+pub simd-portable-invntt-invert_ntt_at_layer_0-invert_ntt_at_layer_0_round-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_0-invert_ntt_at_layer_0_round-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_0-invert_ntt_at_layer_0_round-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_0-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_0-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_0-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.invert_ntt_at_layer_0_round-32.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (128, l) in
+  intt-layer 1 256 128 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_1-invert_ntt_at_layer_1_round-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_1-invert_ntt_at_layer_1_round-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_1-invert_ntt_at_layer_1_round-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_1-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_1-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_1-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.invert_ntt_at_layer_1_round-32.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (64, l) in
+  intt-layer 2 128 64 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_2-invert_ntt_at_layer_2_round-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_2-invert_ntt_at_layer_2_round-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_2-invert_ntt_at_layer_2_round-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_2-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_2-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_2-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.invert_ntt_at_layer_2_round-32.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (32, l) in
+  intt-layer 4 64 32 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_3-outer_3_plus-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_3-outer_3_plus-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_3-outer_3_plus-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_3-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_3-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_3-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.outer_3_plus-16.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (16, l) in
+  intt-layer 8 32 16 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_4-outer_3_plus-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_4-outer_3_plus-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_4-outer_3_plus-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_4-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_4-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_4-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.outer_3_plus-8.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (8, l) in
+  intt-layer 16 16 8 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_5-outer_3_plus-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_5-outer_3_plus-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_5-outer_3_plus-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_5-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_5-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_5-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.outer_3_plus-4.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (4, l) in
+  intt-layer 32 8 4 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_6-outer_3_plus-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_6-outer_3_plus-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_6-outer_3_plus-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_6-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_6-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_6-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.outer_3_plus-2.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (2, l) in
+  intt-layer 64 4 2 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_at_layer_7-outer_3_plus-requires-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_7-outer_3_plus-requires-clause-twin-goal {𝓁}
+simd-portable-invntt-invert_ntt_at_layer_7-outer_3_plus-requires-clause-twin known =
+  agree-none _ (coeffs known.args.re.old)
+    (coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length))
+
+pub simd-portable-invntt-invert_ntt_at_layer_7-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_at_layer_7-returns-clause-twin-goal {𝓁}
+unfolding intt_layer
+simd-portable-invntt-invert_ntt_at_layer_7-returns-clause-twin known =
+  let w0 = coeffs known.args.re.old in
+  let lw : length w0 ≡ 256 = coeffs-length known.args.re.old known.ranges.re-items-values-length ∙ omega (known.ranges.re-length) in
+  let all = agree-all _ w0 (coeffs known.args.re.new) known.outer_3_plus.ensures.twin in
+  let pair : List ℕ → ℕ × List ℕ = λ l. (1, l) in
+  intt-layer 128 2 1 w0 (omega) refl (omega) lw ∙ ap pair (sym all)
+
+pub simd-portable-invntt-invert_ntt_montgomery-loop-i-init {𝓁} : simd-portable-invntt-invert_ntt_montgomery-loop-i-init-goal {𝓁}
+simd-portable-invntt-invert_ntt_montgomery-loop-i-init known =
+  let us = known.borrow-invert_ntt_at_layer_7.new in
+  let lW : length (coeffs us) ≡ 256 =
+    coeffs-length us known.ranges-returned-re-8.re-items-values-length ∙ omega (known.ranges-returned-re-8.re-length) in
+  ( omega
+  , λ j u at. (λ lt. absurd (omega lt), λ ge. known.invert_ntt_at_layer_7.ensures.value j u at)
+  , lW
+  , agree-none _ (coeffs us) lW
+  )
+
+pub simd-portable-invntt-invert_ntt_montgomery-returns-clause-twin {𝓁} : simd-portable-invntt-invert_ntt_montgomery-returns-clause-twin-goal {𝓁}
+unfolding NTTInv
+simd-portable-invntt-invert_ntt_montgomery-returns-clause-twin known =
+  let inv = known.loop-i.invariant in
+  let W = coeffs known.borrow-invert_ntt_at_layer_7.new in
+  let F = λ (k : ℕ). mul_q (get_or W k 0) 16382 in
+  let done : 32 ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.ranges-loop-i.re-length) in
+  let agr : coeffs_agree (λ j. ltb j 32) F W (coeffs known.loop-i.re) = (inv.3.0, λ i hi.
+      let c : ltb (i / 8) known.loop-i.i ≡ ltb (i / 8) 32 = grind (hi, done, inv.0) in
+      inv.3.1 i hi ∙ ap (λ b. cond b (F i) (get_or W i 0)) c) in
+  let all : coeffs known.loop-i.re ≡ of_fn 256 F = agree-all F W (coeffs known.loop-i.re) agr in
+  let chain : NTTInv_len 9 1 256 (coeffs known.args.re.old) ≡ W =
+    ap (λ r. NTTInv_len 8 2 r.0 r.1) known.invert_ntt_at_layer_0.ensures.twin
+    ∙ ap (λ r. NTTInv_len 7 4 r.0 r.1) known.invert_ntt_at_layer_1.ensures.twin
+    ∙ ap (λ r. NTTInv_len 6 8 r.0 r.1) known.invert_ntt_at_layer_2.ensures.twin
+    ∙ ap (λ r. NTTInv_len 5 16 r.0 r.1) known.invert_ntt_at_layer_3.ensures.twin
+    ∙ ap (λ r. NTTInv_len 4 32 r.0 r.1) known.invert_ntt_at_layer_4.ensures.twin
+    ∙ ap (λ r. NTTInv_len 3 64 r.0 r.1) known.invert_ntt_at_layer_5.ensures.twin
+    ∙ ap (λ r. NTTInv_len 2 128 r.0 r.1) known.invert_ntt_at_layer_6.ensures.twin
+    ∙ ap (λ r. NTTInv_len 1 256 r.0 r.1) known.invert_ntt_at_layer_7.ensures.twin in
+  let lW : length W ≡ 256 = inv.2 in
+  let G = map (λ c. mul_q c MONT_R) (map (λ c. mul_q 8347681 c) W) in
+  let scaled : of_fn 256 F ≡ G =
+    ext_get_or 0 (of_fn 256 F) G (length-of_fn 256 F ∙ sym (length-map _ _ ∙ length-map W _ ∙ lW))
+      (λ k hk.
+        let lk : k < 256 = omega (hk, length-of_fn 256 F) in
+        get_or-of_fn 256 F k 0 lk
+          ∙ sym (scale-256 (get_or W k 0))
+          ∙ sym (get_or-map_of_lt (map (λ c. mul_q 8347681 c) W) 0 0 k (λ c. mul_q c MONT_R) (omega (lk, length-map W (λ c. mul_q 8347681 c), lW))
+              ∙ ap (λ c. mul_q c MONT_R) (get_or-map_of_lt W 0 0 k (λ c. mul_q 8347681 c) (omega (lk, lW))))) in
+  ap coeffs known.end-re ∙ all ∙ scaled ∙ ap (λ L. map (λ c. mul_q c MONT_R) (map (λ c. mul_q 8347681 c) L)) (sym chain)
