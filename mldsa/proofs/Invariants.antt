@@ -2,6 +2,133 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.mldsa.crate.given use
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-5-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-6-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-7-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-8-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-9-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-10-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-11-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-12-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-13-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-14-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-15-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-16-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-17-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-18-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-19-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-20-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-21-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-22-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-23-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-24-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-25-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-26-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-27-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-28-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-29-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-30-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-31-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-32-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-5-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-6-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-7-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-8-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-9-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-10-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-11-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-12-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-13-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-14-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-15-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-16-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-17-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-18-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-19-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-20-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-21-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-22-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-23-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-24-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-25-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-26-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-27-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-28-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-29-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-30-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-31-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-32-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-5-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-6-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-7-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-8-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-9-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-10-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-11-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-12-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-13-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-14-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-15-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-16-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-17-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-18-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-19-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-20-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-21-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-22-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-23-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-24-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-25-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-26-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-27-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-28-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-29-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-30-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-31-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-32-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_7-outer_3_plus-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_6-outer_3_plus-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_6-outer_3_plus-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_5-outer_3_plus-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_5-outer_3_plus-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_5-outer_3_plus-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_5-outer_3_plus-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-5-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-6-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-7-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_4-outer_3_plus-8-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-2-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-3-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-4-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-5-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-6-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-7-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-8-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-9-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-10-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-11-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-12-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-13-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-14-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-15-ghosts-given,
+    simd-portable-ntt-ntt_at_layer_3-outer_3_plus-16-ghosts-given,
     simd-portable-arithmetic-add-given, simd-portable-arithmetic-subtract-given,
     simd-portable-arithmetic-montgomery_multiply_by_constant-given,
     simd-portable-arithmetic-montgomery_multiply-given, simd-portable-arithmetic-power2round-given,
@@ -232,12 +359,398 @@ simd-portable-encoding-error-serialize_when_eta_is_4 = record {
 
 -- ---- simd/portable/ntt.rt
 
-abbrev pub simd-portable-ntt-outer_3_plus {𝓁} : simd-portable-ntt-outer_3_plus-given {𝓁, _}
-simd-portable-ntt-outer_3_plus = record {
+abbrev pub simd-portable-ntt-outer_3_plus {𝓁} : (ghosts : _) → simd-portable-ntt-outer_3_plus-given {𝓁, _} ghosts
+simd-portable-ntt-outer_3_plus ghosts = record {
   loop-j = λ now. (now.args.offset ≤ now.j) × (now.j ≤ now.args.offset + now.args.step_by)
     × outer_progress (ntt_bound (layer_bound_factor now.args.step_by)) (ntt_bound (layer_bound_factor now.args.step_by + 1))
-        now.re.old now.args.offset now.args.step_by now.j;
+        now.re.old now.args.offset now.args.step_by now.j
+    × coeffs_agree
+        (λ u. ltb u now.args.offset || (leb now.args.offset u && ltb u now.j)
+          || (leb (now.args.offset + now.args.step_by) u && ltb u (now.j + now.args.step_by)))
+        (ntt_bfly (8 * now.args.step_by) (λ b. zetas (16 / now.args.step_by + b)) ghosts.w0) ghosts.w0 (coeffs now.re.old);
 }
+
+-- Each layer's calls see the layer's input, read in ℤ_q, as the w0 that their progress refers to.
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-5-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-5-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-5-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-6-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-6-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-6-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-7-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-7-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-7-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-8-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-8-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-8-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-9-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-9-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-9-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-10-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-10-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-10-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-11-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-11-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-11-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-12-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-12-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-12-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-13-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-13-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-13-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-14-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-14-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-14-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-15-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-15-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-15-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-16-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-16-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-16-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-17-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-17-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-17-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-18-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-18-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-18-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-19-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-19-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-19-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-20-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-20-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-20-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-21-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-21-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-21-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-22-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-22-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-22-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-23-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-23-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-23-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-24-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-24-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-24-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-25-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-25-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-25-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-26-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-26-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-26-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-27-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-27-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-27-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-28-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-28-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-28-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-29-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-29-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-29-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-30-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-30-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-30-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-31-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-31-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-31-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-32-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-32-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_0-ntt_at_layer_0_round-32-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-5-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-5-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-5-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-6-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-6-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-6-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-7-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-7-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-7-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-8-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-8-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-8-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-9-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-9-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-9-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-10-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-10-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-10-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-11-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-11-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-11-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-12-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-12-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-12-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-13-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-13-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-13-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-14-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-14-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-14-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-15-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-15-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-15-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-16-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-16-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-16-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-17-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-17-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-17-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-18-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-18-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-18-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-19-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-19-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-19-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-20-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-20-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-20-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-21-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-21-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-21-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-22-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-22-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-22-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-23-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-23-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-23-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-24-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-24-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-24-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-25-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-25-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-25-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-26-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-26-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-26-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-27-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-27-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-27-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-28-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-28-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-28-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-29-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-29-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-29-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-30-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-30-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-30-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-31-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-31-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-31-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-32-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-32-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_1-ntt_at_layer_1_round-32-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-5-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-5-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-5-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-6-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-6-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-6-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-7-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-7-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-7-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-8-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-8-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-8-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-9-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-9-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-9-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-10-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-10-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-10-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-11-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-11-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-11-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-12-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-12-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-12-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-13-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-13-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-13-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-14-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-14-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-14-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-15-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-15-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-15-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-16-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-16-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-16-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-17-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-17-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-17-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-18-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-18-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-18-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-19-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-19-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-19-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-20-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-20-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-20-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-21-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-21-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-21-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-22-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-22-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-22-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-23-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-23-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-23-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-24-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-24-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-24-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-25-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-25-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-25-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-26-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-26-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-26-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-27-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-27-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-27-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-28-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-28-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-28-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-29-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-29-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-29-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-30-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-30-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-30-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-31-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-31-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-31-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-32-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-32-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_2-ntt_at_layer_2_round-32-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_7-outer_3_plus-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_7-outer_3_plus-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_7-outer_3_plus-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_6-outer_3_plus-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_6-outer_3_plus-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_6-outer_3_plus-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_6-outer_3_plus-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_6-outer_3_plus-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_6-outer_3_plus-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_5-outer_3_plus-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_5-outer_3_plus-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_5-outer_3_plus-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_5-outer_3_plus-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_5-outer_3_plus-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_5-outer_3_plus-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_5-outer_3_plus-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_5-outer_3_plus-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_5-outer_3_plus-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_5-outer_3_plus-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_5-outer_3_plus-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_5-outer_3_plus-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-5-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-5-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-5-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-6-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-6-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-6-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-7-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-7-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-7-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_4-outer_3_plus-8-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_4-outer_3_plus-8-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_4-outer_3_plus-8-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-2-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-2-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-2-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-3-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-3-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-3-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-4-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-4-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-4-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-5-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-5-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-5-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-6-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-6-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-6-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-7-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-7-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-7-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-8-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-8-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-8-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-9-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-9-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-9-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-10-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-10-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-10-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-11-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-11-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-11-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-12-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-12-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-12-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-13-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-13-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-13-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-14-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-14-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-14-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-15-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-15-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-15-ghosts args = record { w0 = coeffs args.re.old }
+
+abbrev pub simd-portable-ntt-ntt_at_layer_3-outer_3_plus-16-ghosts {𝓁} : simd-portable-ntt-ntt_at_layer_3-outer_3_plus-16-ghosts-given {𝓁}
+simd-portable-ntt-ntt_at_layer_3-outer_3_plus-16-ghosts args = record { w0 = coeffs args.re.old }
 
 -- ---- simd/portable/invntt.rt
 

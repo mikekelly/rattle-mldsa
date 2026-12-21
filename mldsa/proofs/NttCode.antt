@@ -9,11 +9,17 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, ap₂, subst, sym, ◌∙◌
 from std.List use map, map-append
-from native.List use get_elem?, get_or, ext_get_or, get_or-append, get_or-append_right, length-map
+from native.List use get_elem?, get_or, ext_get_or, get_or-append, get_or-append_right, length-map, set, get_elem?-eq-get_or, length-set
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other
+from Rattle.mldsa.crate.proofs.Lemmas use at-written
+from Rattle.fips204.specs.Fips204 use zetas
+from Rattle.mldsa.crate.proofs.NttTwin use bfly-lo, bfly-hi, ibfly-lo, ibfly-hi
 from Rattle.fips202.specs.Fips202 use of_fn
 from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
 from Rattle.fips204.specs.Fips204 use add_q, sub_q, mul_q
-from Rattle.mldsa.specs use zq, zq_at, coeffs, flatten, coeffs_agree, ntt_bfly, intt_bfly
+from Rattle.mldsa.specs use zq, zq_at, coeffs, flatten, coeffs_agree, ntt_bfly, intt_bfly, MONT_R_INV, modifies2, outer_progress, bounded
+from RattleIntegers.Proofs.Modulo use modulo-add, modulo-sub, modulo-lt
+from native.Nat use mod-mul-mod
 from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
 from Rattle.mldsa.crate.proofs.Compose use length-flatten
 
@@ -41,19 +47,22 @@ pub coeffs-length : (us : List Coefficients)
 coeffs-length us each = length-map (flatten us) zq ∙ length-flatten us each
 
 -- A layer done in every unit is the layer.
-pub agree-all : (f : ℕ → ℕ) (w cs : List ℕ) → length cs ≡ 256 → coeffs_agree (λ j. ltb j 32) f w cs
+pub agree-all : (f : ℕ → ℕ) (w cs : List ℕ) → coeffs_agree (λ j. ltb j 32) f w cs
   → cs ≡ of_fn 256 f
-agree-all f w cs lc h =
+agree-all f w cs ag =
+  let lc = ag.0 in
+  let h = ag.1 in
   ext_get_or 0 cs (of_fn 256 f) (lc ∙ sym (length-of_fn 256 f))
     (λ i hi.
       let c : ltb (i / 8) 32 ≡ true = grind (hi, lc) in
       h i (omega (hi, lc)) ∙ ap (λ b. cond b (f i) (get_or w i 0)) c ∙ sym (get_or-of_fn 256 f i 0 (omega (hi, lc))))
 
 -- Before a layer starts, nothing is done.
-pub agree-none : (f : ℕ → ℕ) (w : List ℕ) → coeffs_agree (λ j. ltb j 0) f w w
-agree-none f w i hi =
-  let c : ltb (i / 8) 0 ≡ false = grind in
-  sym (ap (λ b. cond b (f i) (get_or w i 0)) c)
+pub agree-none : (f : ℕ → ℕ) (w : List ℕ) → length w ≡ 256 → coeffs_agree (λ j. ltb j 0) f w w
+agree-none f w lw =
+  (lw, λ i hi.
+    let c : ltb (i / 8) 0 ≡ false = grind in
+    sym (ap (λ b. cond b (f i) (get_or w i 0)) c))
 
 -- A butterfly inside unit J, seen from the whole polynomial: the unit's blocks are blocks
 -- (8/(2·len))·J on of the polynomial, and a partner is in the same unit.
@@ -188,3 +197,314 @@ ibfly-unit-4 zf w u J t lt h =
           ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 4) (omega lt)) in
         rw (dq, mq, c, a0, a1) refl
   ]
+
+-- ---- Residues of the code's integers
+
+pub zq-add : (x y : ℤ) → zq (x +ℤ y) ≡ add_q (zq x) (zq y)
+zq-add x y = modulo-add 8380417 (omega) x y
+
+pub zq-sub : (x y : ℤ) → zq (x -ℤ y) ≡ sub_q (zq x) (zq y)
+zq-sub x y =
+  let lx : zq x < 8380417 = modulo-lt' x in
+  let ly : zq y < 8380417 = modulo-lt' y in
+  modulo-sub 8380417 (omega) x y ∙ grind only (lx, ly)
+  where
+    modulo-lt' : (v : ℤ) → zq v < 8380417
+    modulo-lt' v = modulo-lt 8380417 (omega) v
+
+-- A Montgomery product by z, read in ℤ_q, is the product by mont_zeta z.
+pub mont-zeta : (b z : ℕ) → mul_q (mul_q b z) MONT_R_INV ≡ mul_q (mul_q z MONT_R_INV) b
+mont-zeta b z =
+  let l : (b * z) % 8380417 * 8265825 % 8380417 ≡ b * z * 8265825 % 8380417 = mod-mul-mod (b * z) 8265825 8380417 in
+  let r : (z * 8265825) % 8380417 * b % 8380417 ≡ z * 8265825 * b % 8380417 = mod-mul-mod (z * 8265825) b 8380417 in
+  let sw : b * z * 8265825 ≡ z * 8265825 * b = grind in
+  l ∙ ap (λ v. v % 8380417) sw ∙ sym r
+
+-- zq_at reads a coefficient's residue, and 0 past the end.
+pub zq_at-elem : (xs : List ℤ) (i : ℕ) → zq_at xs i ≡ elim (get_elem? xs i) [ None ↦ 0 | Some v ↦ zq v ]
+zq_at-elem [] i = refl
+zq_at-elem (x ∷ xs) zero = refl
+zq_at-elem (x ∷ xs) (suc i) = zq_at-elem xs i
+
+pub zq_at-of : (xs : List ℤ) (i : ℕ) (v : ℤ) → get_elem? xs i ≡ Some v → zq_at xs i ≡ zq v
+zq_at-of xs i v at = zq_at-elem xs i ∙ ap (λ o. elim o [ None ↦ 0 | Some w ↦ zq w ]) at
+
+pub zq_at-same : (xs ys : List ℤ) (i : ℕ) → get_elem? ys i ≡ get_elem? xs i → zq_at ys i ≡ zq_at xs i
+zq_at-same xs ys i e = zq_at-elem ys i ∙ ap (λ o. elim o [ None ↦ 0 | Some w ↦ zq w ]) e ∙ sym (zq_at-elem xs i)
+
+-- An entry that a butterfly step leaves alone.
+pub kept : (old new : List ℤ) (i j k : ℕ) → modifies2 old new i j → k ≢ i → k ≢ j → zq_at new k ≡ zq_at old k
+kept old new i j k m a b = zq_at-same old new k (m.1 k a b)
+
+-- A fact for each of the 8 coefficients of a unit is one for every t < 8.
+pub upto8 : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → P 7 → (t : ℕ) → t < 8 → P t
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 zero h = p0
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc zero) h = p1
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc zero)) h = p2
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc zero))) h = p3
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc zero)))) h = p4
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc zero))))) h = p5
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc zero)))))) h = p6
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc zero))))))) h = p7
+upto8 P p0 p1 p2 p3 p4 p5 p6 p7 (suc (suc (suc (suc (suc (suc (suc (suc t)))))))) h = absurd (omega h)
+
+-- ---- A round of an in-unit layer (layers 0 to 2): unit `index` becomes its layer's values
+
+-- Every unit of us, with unit index replaced by u', has 8 coefficients.
+pub each-set : (us : List Coefficients) (index : ℕ) (u' : Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8) → length u'.values ≡ 8 → index < length us
+  → (k : ℕ) (v : Coefficients) → get_elem? (set us index u') k ≡ Some v → length v.values ≡ 8
+each-set us index u' each l' li k v at =
+  let c : (k ≡ index) ⊎ ((k < index) ⊎ (index < k)) = omega in
+  elim c [
+    | inl e ↦ ap (λ x. length x.values) (at-written us index u' v li (subst (λ x. get_elem? (set us index u') x ≡ Some v) e at)) ∙ l'
+    | inr d ↦ each k v (sym (at_set_other us index k u' (λ e. elim d [ inl a ↦ absurd (omega (e, a)) | inr b ↦ absurd (omega (e, b)) ])) ∙ at)
+  ]
+
+pub coeffs-set-other : (us : List Coefficients) (index J t : ℕ) (u' : Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8) → length u'.values ≡ 8 → index < length us
+  → J ≢ index → J < length us → t < 8
+  → get_or (coeffs (set us index u')) (8 * J + t) 0 ≡ get_or (coeffs us) (8 * J + t) 0
+coeffs-set-other us index J t u' each l' li ne lj lt =
+  let uJ = get_or us J u' in
+  let atJ : get_elem? us J ≡ Some uJ = get_elem?-eq-get_or us u' lj in
+  coeffs-at (set us index u') J t uJ (each-set us index u' each l' li) (at_set_other us index J u' ne ∙ atJ) lt
+    ∙ sym (coeffs-at us J t uJ each atJ lt)
+
+pub coeffs-set-same : (us : List Coefficients) (index t : ℕ) (u' : Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8) → length u'.values ≡ 8 → index < length us
+  → t < 8 → get_or (coeffs (set us index u')) (8 * index + t) 0 ≡ zq_at u'.values t
+coeffs-set-same us index t u' each l' li lt =
+  coeffs-at (set us index u') index t u' (each-set us index u' each l' li) (at_set_same us index u' li) lt
+
+-- ntt_bfly reads its ζ function only at the block of the coefficient.
+pub bfly-zeta : (len : ℕ) (z z' : ℕ → ℕ) (w : List ℕ) (t : ℕ) → z (t / (2 * len)) ≡ z' (t / (2 * len))
+  → ntt_bfly len z w t ≡ ntt_bfly len z' w t
+bfly-zeta len z z' w t e = ap (λ c. cond (ltb (t % (2 * len)) len) (add_q (get_or w t 0) (mul_q c (get_or w (t + len) 0)))
+    (sub_q (get_or w (t - len) 0) (mul_q c (get_or w t 0)))) e
+
+pub ibfly-zeta : (len : ℕ) (z z' : ℕ → ℕ) (w : List ℕ) (t : ℕ) → z (t / (2 * len)) ≡ z' (t / (2 * len))
+  → intt_bfly len z w t ≡ intt_bfly len z' w t
+ibfly-zeta len z z' w t e = ap (λ c. cond (ltb (t % (2 * len)) len) (add_q (get_or w t 0) (get_or w (t + len) 0))
+    (mul_q c (sub_q (get_or w (t - len) 0) (get_or w t 0)))) e
+
+round-agree-at : (F : ℕ → ℕ) (w0 : List ℕ) (us : List Coefficients) (index : ℕ) (u u' : Coefficients)
+  → index < 32 → length us ≡ 32
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8) → length u'.values ≡ 8
+  → get_elem? us index ≡ Some u
+  → ((i : ℕ) → i < 256 → get_or (coeffs us) i 0 ≡ cond (ltb (i / 8) index) (F i) (get_or w0 i 0))
+  → ((t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at u.values s ≡ get_or w0 (8 * index + s) 0) → zq_at u'.values t ≡ F (8 * index + t))
+  → (i : ℕ) → i < 256 → get_or (coeffs (set us index u')) i 0 ≡ cond (ltb (i / 8) (index + 1)) (F i) (get_or w0 i 0)
+round-agree-at F w0 us index u u' li lus each l' at agree unit i hi =
+  let J = i / 8 in
+  let t = i % 8 in
+  let ei : i ≡ 8 * J + t = omega in
+  let lt : t < 8 = omega in
+  let lj : J < length us = omega (hi, lus) in
+  let mine : (s : ℕ) → s < 8 → zq_at u.values s ≡ get_or w0 (8 * index + s) 0 =
+    λ s ls.
+      let n : ltb ((8 * index + s) / 8) index ≡ false = grind (ls) in
+      sym (coeffs-at us index s u each at ls) ∙ agree (8 * index + s) (omega (ls, li)) ∙ ap (λ c. cond c (F (8 * index + s)) (get_or w0 (8 * index + s) 0)) n in
+  let c : (J ≡ index) ⊎ ((J < index) ⊎ (index < J)) = omega in
+  elim c [
+    | inl e ↦
+        let d : ltb J (index + 1) ≡ true = grind (e) in
+        ap (λ x. get_or (coeffs (set us index u')) x 0) (ei ∙ ap (λ y. 8 * y + t) e)
+          ∙ coeffs-set-same us index t u' each l' (omega (li, lus)) lt
+          ∙ unit t lt mine
+          ∙ ap (λ x. F x) (sym (ei ∙ ap (λ y. 8 * y + t) e))
+          ∙ sym (ap (λ b. cond b (F i) (get_or w0 i 0)) d)
+    | inr o ↦
+        let ne : J ≢ index = λ e. elim o [ inl a ↦ absurd (omega (e, a)) | inr b ↦ absurd (omega (e, b)) ] in
+        let d : ltb J (index + 1) ≡ ltb J index = grind (ne, o) in
+        ap (λ x. get_or (coeffs (set us index u')) x 0) ei
+          ∙ coeffs-set-other us index J t u' each l' (omega (li, lus)) ne lj lt
+          ∙ ap (λ x. get_or (coeffs us) x 0) (sym ei)
+          ∙ agree i hi
+          ∙ ap (λ b. cond b (F i) (get_or w0 i 0)) (sym d)
+  ]
+
+-- A round: unit index (not yet done) becomes the layer F's values; F is a layer of butterflies
+-- inside units, so that unit's values depend only on its own coefficients (unit).
+pub round-agree : (F : ℕ → ℕ) (w0 : List ℕ) (us : List Coefficients) (index : ℕ) (u u' : Coefficients)
+  → index < 32 → length us ≡ 32
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8) → length u'.values ≡ 8
+  → get_elem? us index ≡ Some u
+  → coeffs_agree (λ j. ltb j index) F w0 (coeffs us)
+  → ((t : ℕ) → t < 8 → ((s : ℕ) → s < 8 → zq_at u.values s ≡ get_or w0 (8 * index + s) 0) → zq_at u'.values t ≡ F (8 * index + t))
+  → coeffs_agree (λ j. ltb j (index + 1)) F w0 (coeffs (set us index u'))
+round-agree F w0 us index u u' li lus each l' at ag unit =
+  let agree = ag.1 in
+  let lset : length (set us index u') ≡ 32 = length-set us index u' ∙ lus in
+  ( coeffs-length (set us index u') (each-set us index u' each l' (omega (li, lus))) ∙ omega (lset)
+  , λ i hi. round-agree-at F w0 us index u u' li lus each l' at agree unit i hi )
+
+
+-- ---- Pointwise facts about a unit's coefficients, read through zq_at
+
+pub pw1 : (f : ℕ → ℕ) (xs ys : List ℤ) (t : ℕ) → t < length xs → length ys ≡ length xs
+  → ((n : ℕ) (a b : ℤ) → get_elem? xs n ≡ Some a → get_elem? ys n ≡ Some b → zq b ≡ f (zq a))
+  → zq_at ys t ≡ f (zq_at xs t)
+pw1 f xs ys t lt ly h =
+  let ax = get_elem?-eq-get_or xs (pos 0) lt in
+  let ay = get_elem?-eq-get_or ys (pos 0) (omega (lt, ly)) in
+  zq_at-of ys t _ ay ∙ h t _ _ ax ay ∙ ap f (sym (zq_at-of xs t _ ax))
+
+pub pw2 : (f : ℕ → ℕ → ℕ) (xs ys zs : List ℤ) (t : ℕ) → t < length xs → length ys ≡ length xs → length zs ≡ length xs
+  → ((n : ℕ) (a b c : ℤ) → get_elem? xs n ≡ Some a → get_elem? ys n ≡ Some b → get_elem? zs n ≡ Some c → zq c ≡ f (zq a) (zq b))
+  → zq_at zs t ≡ f (zq_at xs t) (zq_at ys t)
+pw2 f xs ys zs t lt ly lz h =
+  let ax = get_elem?-eq-get_or xs (pos 0) lt in
+  let ay = get_elem?-eq-get_or ys (pos 0) (omega (lt, ly)) in
+  let az = get_elem?-eq-get_or zs (pos 0) (omega (lt, lz)) in
+  zq_at-of zs t _ az ∙ h t _ _ _ ax ay az ∙ ap₂ f (sym (zq_at-of xs t _ ax)) (sym (zq_at-of ys t _ ay))
+
+-- A coefficient in a unit that two lists share.
+pub coeffs-kept : (us vs : List Coefficients) (i : ℕ) (d : Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8)
+  → ((k : ℕ) (v : Coefficients) → get_elem? vs k ≡ Some v → length v.values ≡ 8)
+  → get_elem? vs (i / 8) ≡ get_elem? us (i / 8) → i < 8 * length us
+  → get_or (coeffs vs) i 0 ≡ get_or (coeffs us) i 0
+coeffs-kept us vs i d eu ev e lt =
+  let J = i / 8 in
+  let t = i % 8 in
+  let ei : i ≡ 8 * J + t = omega in
+  let aJ : get_elem? us J ≡ Some (get_or us J d) = get_elem?-eq-get_or us d (omega lt) in
+  ap (λ x. get_or (coeffs vs) x 0) ei
+    ∙ coeffs-at vs J t (get_or us J d) ev (e ∙ aJ) (omega)
+    ∙ sym (coeffs-at us J t (get_or us J d) eu aJ (omega))
+    ∙ ap (λ x. get_or (coeffs us) x 0) (sym ei)
+
+-- Below j + 1 is below j, for J other than j.
+pub ltb-skip : (J j : ℕ) → J ≢ j → ltb J (j + 1) ≡ ltb J j
+ltb-skip J j ne =
+  let c : (J < j) ⊎ (j < J) = omega in
+  elim c [
+    | inl a ↦ let x : ltb J (j + 1) ≡ true = grind a in let y : ltb J j ≡ true = grind a in x ∙ sym y
+    | inr b ↦ let x : ltb J (j + 1) ≡ false = grind b in let y : ltb J j ≡ false = grind b in x ∙ sym y
+  ]
+
+-- ---- One pass of outer_3_plus's loop (layers 3 to 7): units j and j + s become the layer's
+
+pub outer-step-agree : (s offset j K zeta : ℕ) (w0 cs cs' : List ℕ)
+  → 1 ≤ s → offset ≤ j → j < offset + s → offset + 2 * s ≤ 32
+  → 2 * (8 * s) * K ≡ 8 * offset → zeta ≡ zetas (16 / s + K) → length cs' ≡ 256
+  → coeffs_agree (λ u. ltb u offset || (leb offset u && ltb u j) || (leb (offset + s) u && ltb u (j + s)))
+      (ntt_bfly (8 * s) (λ b. zetas (16 / s + b)) w0) w0 cs
+  → ((t : ℕ) → t < 8 →
+      (get_or cs' (8 * j + t) 0 ≡ add_q (get_or cs (8 * j + t) 0) (mul_q zeta (get_or cs (8 * (j + s) + t) 0)))
+      × (get_or cs' (8 * (j + s) + t) 0 ≡ sub_q (get_or cs (8 * j + t) 0) (mul_q zeta (get_or cs (8 * (j + s) + t) 0))))
+  → ((i : ℕ) → i < 256 → i / 8 ≢ j → i / 8 ≢ j + s → get_or cs' i 0 ≡ get_or cs i 0)
+  → coeffs_agree (λ u. ltb u offset || (leb offset u && ltb u (j + 1)) || (leb (offset + s) u && ltb u (j + 1 + s)))
+      (ntt_bfly (8 * s) (λ b. zetas (16 / s + b)) w0) w0 cs'
+outer-step-agree s offset j K zeta w0 cs cs' l1 lo hi fits hK ez lc' inv rnd kp =
+  let F = ntt_bfly (8 * s) (λ b. zetas (16 / s + b)) w0 in
+  ( lc'
+  , λ i hi'.
+      let J = i / 8 in
+      let t = i % 8 in
+      let ei : i ≡ 8 * J + t = omega in
+      let lt : t < 8 = omega in
+      let c : (J ≡ j) ⊎ ((J ≡ j + s) ⊎ ((J ≢ j) × (J ≢ j + s))) =
+        let d : (J ≡ j) ⊎ ((J ≡ j + s) ⊎ ((J < j) ⊎ ((j < J) × (J < j + s)) ⊎ (j + s < J))) = omega in
+        elim d [
+          | inl a ↦ inl a
+          | inr b ↦ elim b [
+              | inl a2 ↦ inr (inl a2)
+              | inr r ↦ inr (inr (λ e. elim r [ inl x ↦ absurd (omega (e, x)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.0)) | inr z ↦ absurd (omega (e, z)) ] ],
+                                  λ e. elim r [ inl x ↦ absurd (omega (e, x, l1)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.1)) | inr z ↦ absurd (omega (e, z)) ] ]))
+            ]
+        ] in
+      let ia : 8 * j + t < 256 = omega (lo, hi, fits, lt) in
+      let ib : 8 * (j + s) + t < 256 = omega (lo, hi, fits, lt) in
+      let ga : get_or cs (8 * j + t) 0 ≡ get_or w0 (8 * j + t) 0 =
+        let n : (ltb ((8 * j + t) / 8) offset || (leb offset ((8 * j + t) / 8) && ltb ((8 * j + t) / 8) j)
+                 || (leb (offset + s) ((8 * j + t) / 8) && ltb ((8 * j + t) / 8) (j + s))) ≡ false = grind (lo, hi, lt) in
+        inv.1 (8 * j + t) ia ∙ ap (λ b. cond b (F (8 * j + t)) (get_or w0 (8 * j + t) 0)) n in
+      let gb : get_or cs (8 * (j + s) + t) 0 ≡ get_or w0 (8 * (j + s) + t) 0 =
+        let n : (ltb ((8 * (j + s) + t) / 8) offset || (leb offset ((8 * (j + s) + t) / 8) && ltb ((8 * (j + s) + t) / 8) j)
+                 || (leb (offset + s) ((8 * (j + s) + t) / 8) && ltb ((8 * (j + s) + t) / 8) (j + s))) ≡ false = grind (lo, hi, lt) in
+        inv.1 (8 * (j + s) + t) ib ∙ ap (λ b. cond b (F (8 * (j + s) + t)) (get_or w0 (8 * (j + s) + t) 0)) n in
+      elim c [
+        | inl e ↦
+            let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s))) ≡ true = grind (e, lo) in
+            let ie : i ≡ 8 * j + t = ei ∙ ap (λ y. 8 * y + t) e in
+            ap (λ x. get_or cs' x 0) ie
+              ∙ (rnd t lt).0
+              ∙ ap₂ (λ a b. add_q a (mul_q zeta b)) ga gb
+              ∙ ap (λ x. add_q (get_or w0 (8 * j + t) 0) (mul_q x (get_or w0 (8 * (j + s) + t) 0))) ez
+              ∙ ap (λ x. add_q (get_or w0 (8 * j + t) 0) (mul_q (zetas (16 / s + K)) (get_or w0 x 0))) (omega)
+              ∙ sym (bfly-lo (8 * s) (λ b. zetas (16 / s + b)) w0 K (8 * j + t) (omega (hK, lo)) (omega (hK, hi, lt)))
+              ∙ ap (λ x. F x) (sym ie)
+              ∙ sym (ap (λ b. cond b (F i) (get_or w0 i 0)) d)
+        | inr r ↦ elim r [
+            | inl e ↦
+                let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s))) ≡ true = grind (e, lo) in
+                let ie : i ≡ 8 * (j + s) + t = ei ∙ ap (λ y. 8 * y + t) e in
+                ap (λ x. get_or cs' x 0) ie
+                  ∙ (rnd t lt).1
+                  ∙ ap₂ (λ a b. sub_q a (mul_q zeta b)) ga gb
+                  ∙ ap (λ x. sub_q (get_or w0 (8 * j + t) 0) (mul_q x (get_or w0 (8 * (j + s) + t) 0))) ez
+                  ∙ ap (λ x. sub_q (get_or w0 x 0) (mul_q (zetas (16 / s + K)) (get_or w0 (8 * (j + s) + t) 0))) (omega)
+                  ∙ sym (bfly-hi (8 * s) (λ b. zetas (16 / s + b)) w0 K (8 * (j + s) + t) (omega (hK, lo, hi)) (omega (hK, hi, lt)))
+                  ∙ ap (λ x. F x) (sym ie)
+                  ∙ sym (ap (λ b. cond b (F i) (get_or w0 i 0)) d)
+            | inr n ↦
+                let e2 : ltb J (j + 1 + s) ≡ ltb J (j + s) = ap (ltb J) (omega) ∙ ltb-skip J (j + s) n.1 in
+                let d : (ltb J offset || (leb offset J && ltb J (j + 1)) || (leb (offset + s) J && ltb J (j + 1 + s)))
+                      ≡ (ltb J offset || (leb offset J && ltb J j) || (leb (offset + s) J && ltb J (j + s))) =
+                  ap₂ (λ x y. ltb J offset || (leb offset J && x) || (leb (offset + s) J && y)) (ltb-skip J j n.0) e2 in
+                kp i hi' n.0 n.1 ∙ inv.1 i hi' ∙ ap (λ b. cond b (F i) (get_or w0 i 0)) (sym d)
+          ]
+      ]
+  )
+
+-- outer_3_plus's bounds, with the round's writes stated as what it leaves alone.
+pub outer_progress-step' : (lo hi : ℕ) (us vs : List Coefficients) (offset step j : ℕ)
+  → outer_progress lo hi us offset step j → offset ≤ j → j < offset + step
+  → ((k : ℕ) → k ≢ j → k ≢ j + step → get_elem? vs k ≡ get_elem? us k)
+  → ((u : Coefficients) → get_elem? vs j ≡ Some u → bounded hi u.values)
+  → ((u : Coefficients) → get_elem? vs (j + step) ≡ Some u → bounded hi u.values)
+  → outer_progress lo hi vs offset step (j + 1)
+outer_progress-step' lo hi us vs offset step j p low high same ba bb j' w at_w =
+  let c : (j' ≡ j) ⊎ ((j' ≡ j + step) ⊎ ((j' ≢ j) × (j' ≢ j + step))) =
+    let d : (j' ≡ j) ⊎ ((j' ≡ j + step) ⊎ ((j' < j) ⊎ ((j < j') × (j' < j + step)) ⊎ (j + step < j'))) = omega in
+    elim d [
+      | inl a ↦ inl a
+      | inr b ↦ elim b [
+          | inl a2 ↦ inr (inl a2)
+          | inr r ↦ inr (inr (λ e. elim r [ inl x ↦ absurd (omega (e, x)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.0)) | inr z ↦ absurd (omega (e, z)) ] ],
+                              λ e. elim r [ inl x ↦ absurd (omega (e, x, high, low)) | inr y ↦ elim y [ inl m ↦ absurd (omega (e, m.1)) | inr z ↦ absurd (omega (e, z)) ] ]))
+        ]
+    ] in
+  elim c [
+    | inl e ↦ (λ _. ba w (subst (λ x. get_elem? vs x ≡ Some w) e at_w), λ later fresh. absurd (omega (later, fresh, e, low, high)))
+    | inr r ↦ elim r [
+        | inl e ↦ (λ _. bb w (subst (λ x. get_elem? vs x ≡ Some w) e at_w), λ later fresh. absurd (omega (later, fresh, e, low, high)))
+        | inr n ↦
+            let q = p j' w (sym (same j' n.0 n.1) ∙ at_w) in
+            ( λ done. q.0 (elim done [ inl a ↦ inl (omega (a, n.0)) | inr b ↦ inr (omega (b.0), omega (b.1, n.1)) ])
+            , λ later fresh. q.1 (omega (later, n.0)) (elim fresh [ inl a ↦ inl a | inr b ↦ inr (omega (b, n.1)) ])
+            )
+      ]
+  ]
+
+-- 2 · (8s) · (offset / 2s) is 8 · offset, for the five steps of layers 3 to 7.
+pub outer-block : (s offset : ℕ) → ((s ≡ 1) ⊎ (s ≡ 2) ⊎ (s ≡ 4) ⊎ (s ≡ 8) ⊎ (s ≡ 16)) → offset % (2 * s) ≡ 0
+  → 2 * (8 * s) * (offset / (2 * s)) ≡ 8 * offset
+outer-block s offset c m =
+  let P = λ (x : ℕ). offset % (2 * x) ≡ 0 → 2 * (8 * x) * (offset / (2 * x)) ≡ 8 * offset in
+  let go : P s = elim c [
+      | inl e ↦ subst P (sym e) (λ h. omega h)
+      | inr c2 ↦ elim c2 [
+          | inl e ↦ subst P (sym e) (λ h. omega h)
+          | inr c3 ↦ elim c3 [
+              | inl e ↦ subst P (sym e) (λ h. omega h)
+              | inr c4 ↦ elim c4 [
+                  | inl e ↦ subst P (sym e) (λ h. omega h)
+                  | inr e ↦ subst P (sym e) (λ h. omega h)
+                ]
+            ]
+        ]
+    ] in
+  go m

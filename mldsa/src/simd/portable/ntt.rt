@@ -17,7 +17,9 @@ use super::{
 };
 use crate::simd::traits::{COEFFICIENTS_IN_SIMD_UNIT, SIMD_UNITS_IN_RING_ELEMENT};
 
-ghost { from native.List use get_elem? };
+ghost { from native.List use get_elem?, get_or };
+ghost { from std.List use map };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 #[inline(always)]
 fn simd_unit_ntt_step(simd_unit: &mut Coefficients, zeta: i32, index: usize, step: usize)
@@ -28,6 +30,14 @@ fn simd_unit_ntt_step(simd_unit: &mut Coefficients, zeta: i32, index: usize, ste
     ensures { specs.modifies2 simd_unit.old.values simd_unit.new.values index (index + step) }
     ensures a { (v : ℤ) → get_elem? simd_unit.new.values index ≡ Some v → specs.within (specs.ntt_bound (specs.simd_layer_factor step + 1)) v }
     ensures b { (v : ℤ) → get_elem? simd_unit.new.values (index + step) ≡ Some v → specs.within (specs.ntt_bound (specs.simd_layer_factor step + 1)) v }
+    ensures twin {
+        (specs.zq_at simd_unit.new.values index
+            ≡ fips.add_q (specs.zq_at simd_unit.old.values index)
+                (fips.mul_q (specs.mont_zeta zeta) (specs.zq_at simd_unit.old.values (index + step))))
+            × (specs.zq_at simd_unit.new.values (index + step)
+            ≡ fips.sub_q (specs.zq_at simd_unit.old.values index)
+                (fips.mul_q (specs.mont_zeta zeta) (specs.zq_at simd_unit.old.values (index + step))))
+    }
 {
     let t = montgomery_multiply_fe_by_fer(simd_unit.values[index + step], zeta);
     simd_unit.values[index + step] = simd_unit.values[index] - t;
@@ -45,6 +55,11 @@ pub fn simd_unit_ntt_at_layer_0(
     requires { specs.bounded (specs.ntt_bound 7) simd_unit.old.values }
     requires { specs.within 4190208 zeta0 × specs.within 4190208 zeta1 × specs.within 4190208 zeta2 × specs.within 4190208 zeta3 }
     ensures { specs.bounded (specs.ntt_bound 8) simd_unit.new.values }
+    ensures twin {
+        (t : ℕ) → t < 8 → specs.zq_at simd_unit.new.values t
+            ≡ specs.ntt_bfly 1 (specs.zeta_of [ zeta0, zeta1, zeta2, zeta3 ]) (map specs.zq simd_unit.old.values) t
+    }
+    ensures len { length simd_unit.new.values ≡ 8 }
 {
     simd_unit_ntt_step(simd_unit, zeta0, 0, 1);
     simd_unit_ntt_step(simd_unit, zeta1, 2, 1);
@@ -57,6 +72,11 @@ pub fn simd_unit_ntt_at_layer_1(simd_unit: &mut Coefficients, zeta1: i32, zeta2:
     requires { specs.bounded (specs.ntt_bound 6) simd_unit.old.values }
     requires { specs.within 4190208 zeta1 × specs.within 4190208 zeta2 }
     ensures { specs.bounded (specs.ntt_bound 7) simd_unit.new.values }
+    ensures twin {
+        (t : ℕ) → t < 8 → specs.zq_at simd_unit.new.values t
+            ≡ specs.ntt_bfly 2 (specs.zeta_of [ zeta1, zeta2 ]) (map specs.zq simd_unit.old.values) t
+    }
+    ensures len { length simd_unit.new.values ≡ 8 }
 {
     simd_unit_ntt_step(simd_unit, zeta1, 0, 2);
     simd_unit_ntt_step(simd_unit, zeta1, 1, 2);
@@ -69,6 +89,11 @@ pub fn simd_unit_ntt_at_layer_2(simd_unit: &mut Coefficients, zeta: i32)
     requires { specs.bounded (specs.ntt_bound 5) simd_unit.old.values }
     requires { specs.within 4190208 zeta }
     ensures { specs.bounded (specs.ntt_bound 6) simd_unit.new.values }
+    ensures twin {
+        (t : ℕ) → t < 8 → specs.zq_at simd_unit.new.values t
+            ≡ specs.ntt_bfly 4 (λ b. specs.mont_zeta zeta) (map specs.zq simd_unit.old.values) t
+    }
+    ensures len { length simd_unit.new.values ≡ 8 }
 {
     simd_unit_ntt_step(simd_unit, zeta, 0, 4);
     simd_unit_ntt_step(simd_unit, zeta, 1, 4);
@@ -85,9 +110,16 @@ fn ntt_at_layer_0_round(
     zeta_2: i32,
     zeta_3: i32,
 )
+    ghost w0: { List ℕ }
     requires { (index < 32) × specs.progress (specs.ntt_bound 7) (specs.ntt_bound 8) re.old index }
     requires { specs.within 4190208 zeta_0 × specs.within 4190208 zeta_1 × specs.within 4190208 zeta_2 × specs.within 4190208 zeta_3 }
+    requires zetas {
+        (specs.mont_zeta zeta_0 ≡ fips.zetas (128 + 4 * index)) × (specs.mont_zeta zeta_1 ≡ fips.zetas (129 + 4 * index))
+            × (specs.mont_zeta zeta_2 ≡ fips.zetas (130 + 4 * index)) × (specs.mont_zeta zeta_3 ≡ fips.zetas (131 + 4 * index))
+    }
+    requires twin { specs.coeffs_agree (λ j. ltb j index) (specs.ntt_bfly 1 (λ b. fips.zetas (128 + b)) w0) w0 (specs.coeffs re.old) }
     ensures { specs.progress (specs.ntt_bound 7) (specs.ntt_bound 8) re.new (index + 1) }
+    ensures twin { specs.coeffs_agree (λ j. ltb j (index + 1)) (specs.ntt_bfly 1 (λ b. fips.zetas (128 + b)) w0) w0 (specs.coeffs re.new) }
 {
     simd_unit_ntt_at_layer_0(&mut re[index], zeta_0, zeta_1, zeta_2, zeta_3);
 }
@@ -96,6 +128,7 @@ fn ntt_at_layer_0_round(
 fn ntt_at_layer_0(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 7) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 8) re.new }
+    ensures twin { fips.NTT_start 256 1 0 127 (specs.coeffs re.old) ≡ (255, specs.coeffs re.new) }
 {
     ntt_at_layer_0_round(re, 0, 2091667, 3407706, 2316500, 3817976);
     ntt_at_layer_0_round(re, 1, -3342478, 2244091, -2446433, -3562462);
@@ -138,9 +171,13 @@ fn ntt_at_layer_1_round(
     zeta_0: i32,
     zeta_1: i32,
 )
+    ghost w0: { List ℕ }
     requires { (index < 32) × specs.progress (specs.ntt_bound 6) (specs.ntt_bound 7) re.old index }
     requires { specs.within 4190208 zeta_0 × specs.within 4190208 zeta_1 }
+    requires zetas { (specs.mont_zeta zeta_0 ≡ fips.zetas (64 + 2 * index)) × (specs.mont_zeta zeta_1 ≡ fips.zetas (65 + 2 * index)) }
+    requires twin { specs.coeffs_agree (λ j. ltb j index) (specs.ntt_bfly 2 (λ b. fips.zetas (64 + b)) w0) w0 (specs.coeffs re.old) }
     ensures { specs.progress (specs.ntt_bound 6) (specs.ntt_bound 7) re.new (index + 1) }
+    ensures twin { specs.coeffs_agree (λ j. ltb j (index + 1)) (specs.ntt_bfly 2 (λ b. fips.zetas (64 + b)) w0) w0 (specs.coeffs re.new) }
 {
     simd_unit_ntt_at_layer_1(&mut re[index], zeta_0, zeta_1);
 }
@@ -149,6 +186,7 @@ fn ntt_at_layer_1_round(
 fn ntt_at_layer_1(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 6) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 7) re.new }
+    ensures twin { fips.NTT_start 256 2 0 63 (specs.coeffs re.old) ≡ (127, specs.coeffs re.new) }
 {
     ntt_at_layer_1_round(re, 0, -3930395, -1528703);
     ntt_at_layer_1_round(re, 1, -3677745, -3041255);
@@ -186,9 +224,13 @@ fn ntt_at_layer_1(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 
 #[inline(always)]
 fn ntt_at_layer_2_round(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT], index: usize, zeta: i32)
+    ghost w0: { List ℕ }
     requires { (index < 32) × specs.progress (specs.ntt_bound 5) (specs.ntt_bound 6) re.old index }
     requires { specs.within 4190208 zeta }
+    requires zetas { specs.mont_zeta zeta ≡ fips.zetas (32 + index) }
+    requires twin { specs.coeffs_agree (λ j. ltb j index) (specs.ntt_bfly 4 (λ b. fips.zetas (32 + b)) w0) w0 (specs.coeffs re.old) }
     ensures { specs.progress (specs.ntt_bound 5) (specs.ntt_bound 6) re.new (index + 1) }
+    ensures twin { specs.coeffs_agree (λ j. ltb j (index + 1)) (specs.ntt_bfly 4 (λ b. fips.zetas (32 + b)) w0) w0 (specs.coeffs re.new) }
 {
     simd_unit_ntt_at_layer_2(&mut re[index], zeta);
 }
@@ -197,6 +239,7 @@ fn ntt_at_layer_2_round(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT], ind
 fn ntt_at_layer_2(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 5) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 6) re.new }
+    ensures twin { fips.NTT_start 256 4 0 31 (specs.coeffs re.old) ≡ (63, specs.coeffs re.new) }
 {
     ntt_at_layer_2_round(re, 0, 2706023);
     ntt_at_layer_2_round(re, 1, 95776);
@@ -247,6 +290,18 @@ fn outer_3_plus_round(
     ensures { (j : ℕ) → j ≢ index → j ≢ index + step_by → get_elem? re.new j ≡ get_elem? re.old j }
     ensures a { (u : types.simd-portable-vector_type-Coefficients) → get_elem? re.new index ≡ Some u → specs.bounded (specs.ntt_bound (specs.layer_bound_factor step_by + 1)) u.values }
     ensures b { (u : types.simd-portable-vector_type-Coefficients) → get_elem? re.new (index + step_by) ≡ Some u → specs.bounded (specs.ntt_bound (specs.layer_bound_factor step_by + 1)) u.values }
+    ensures twin {
+        (t : ℕ) → t < 8 →
+            (get_or (specs.coeffs re.new) (8 * index + t) 0
+            ≡ fips.add_q (get_or (specs.coeffs re.old) (8 * index + t) 0)
+                (fips.mul_q (specs.mont_zeta zeta) (get_or (specs.coeffs re.old) (8 * (index + step_by) + t) 0)))
+            × (get_or (specs.coeffs re.new) (8 * (index + step_by) + t) 0
+            ≡ fips.sub_q (get_or (specs.coeffs re.old) (8 * index + t) 0)
+                (fips.mul_q (specs.mont_zeta zeta) (get_or (specs.coeffs re.old) (8 * (index + step_by) + t) 0)))
+    }
+    ensures kept {
+        (i : ℕ) → i < 256 → i / 8 ≢ index → i / 8 ≢ index + step_by → get_or (specs.coeffs re.new) i 0 ≡ get_or (specs.coeffs re.old) i 0
+    }
 {
     let mut tmp = re[index + step_by];
     montgomery_multiply_by_constant(&mut tmp, zeta);
@@ -264,10 +319,18 @@ fn outer_3_plus(
     step_by: usize,
     zeta: i32,
 )
+    ghost w0: { List ℕ }
     requires { ((step_by ≡ 1) ⊎ (step_by ≡ 2) ⊎ (step_by ≡ 4) ⊎ (step_by ≡ 8) ⊎ (step_by ≡ 16)) × (offset + 2 * step_by ≤ 32) }
     requires { specs.within 4190208 zeta }
     requires { specs.progress (specs.ntt_bound (specs.layer_bound_factor step_by)) (specs.ntt_bound (specs.layer_bound_factor step_by + 1)) re.old offset }
+    requires zeta { (offset % (2 * step_by) ≡ 0) × (specs.mont_zeta zeta ≡ fips.zetas (16 / step_by + offset / (2 * step_by))) }
+    requires twin {
+        specs.coeffs_agree (λ j. ltb j offset) (specs.ntt_bfly (8 * step_by) (λ b. fips.zetas (16 / step_by + b)) w0) w0 (specs.coeffs re.old)
+    }
     ensures { specs.progress (specs.ntt_bound (specs.layer_bound_factor step_by)) (specs.ntt_bound (specs.layer_bound_factor step_by + 1)) re.new (offset + 2 * step_by) }
+    ensures twin {
+        specs.coeffs_agree (λ j. ltb j (offset + 2 * step_by)) (specs.ntt_bfly (8 * step_by) (λ b. fips.zetas (16 / step_by + b)) w0) w0 (specs.coeffs re.new)
+    }
 {
     for j in offset..offset + step_by {
         outer_3_plus_round(re, j, step_by, zeta);
@@ -278,6 +341,7 @@ fn outer_3_plus(
 fn ntt_at_layer_7(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 0) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 1) re.new }
+    ensures twin { fips.NTT_start 256 128 0 0 (specs.coeffs re.old) ≡ (1, specs.coeffs re.new) }
 {
     const STEP: usize = 128; // 1 << LAYER;
     const STEP_BY: usize = 16; // step / COEFFICIENTS_IN_SIMD_UNIT;
@@ -289,6 +353,7 @@ fn ntt_at_layer_7(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 fn ntt_at_layer_6(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 1) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 2) re.new }
+    ensures twin { fips.NTT_start 256 64 0 1 (specs.coeffs re.old) ≡ (3, specs.coeffs re.new) }
 {
     const STEP: usize = 64; // 1 << LAYER;
     const STEP_BY: usize = 8; // step / COEFFICIENTS_IN_SIMD_UNIT;
@@ -301,6 +366,7 @@ fn ntt_at_layer_6(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 fn ntt_at_layer_5(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 2) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 3) re.new }
+    ensures twin { fips.NTT_start 256 32 0 3 (specs.coeffs re.old) ≡ (7, specs.coeffs re.new) }
 {
     const STEP: usize = 32; // 1 << LAYER;
     const STEP_BY: usize = 4; // step / COEFFICIENTS_IN_SIMD_UNIT;
@@ -315,6 +381,7 @@ fn ntt_at_layer_5(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 fn ntt_at_layer_4(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 3) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 4) re.new }
+    ensures twin { fips.NTT_start 256 16 0 7 (specs.coeffs re.old) ≡ (15, specs.coeffs re.new) }
 {
     const STEP: usize = 16; // 1 << LAYER;
     const STEP_BY: usize = 2; // step / COEFFICIENTS_IN_SIMD_UNIT;
@@ -333,6 +400,7 @@ fn ntt_at_layer_4(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 fn ntt_at_layer_3(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 4) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 5) re.new }
+    ensures twin { fips.NTT_start 256 8 0 15 (specs.coeffs re.old) ≡ (31, specs.coeffs re.new) }
 {
     const STEP: usize = 8; // 1 << LAYER;
     const STEP_BY: usize = 1; // step / COEFFICIENTS_IN_SIMD_UNIT;
@@ -360,6 +428,7 @@ fn ntt_at_layer_3(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
 pub(crate) fn ntt(re: &mut [Coefficients; SIMD_UNITS_IN_RING_ELEMENT])
     requires { specs.units_bounded (specs.ntt_bound 0) re.old }
     ensures { specs.units_bounded (specs.ntt_bound 8) re.new }
+    ensures twin { specs.coeffs re.new ≡ fips.NTT (specs.coeffs re.old) }
 {
     ntt_at_layer_7(re);
     ntt_at_layer_6(re);

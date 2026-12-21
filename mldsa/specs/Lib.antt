@@ -385,7 +385,7 @@ intt_bfly len z w i =
 -- The coefficients cs hold f's values in the units j (of 8 coefficients) that done marks, and
 -- w's elsewhere: a layer of the NTT on w, part done.
 abbrev pub coeffs_agree : (ℕ → Bool) → (ℕ → ℕ) → List ℕ → List ℕ → Type 0
-coeffs_agree done f w cs = (i : ℕ) → i < 256 → get_or cs i 0 ≡ cond (done (i / 8)) (f i) (get_or w i 0)
+coeffs_agree done f w cs = (length cs ≡ 256) × ((i : ℕ) → i < 256 → get_or cs i 0 ≡ cond (done (i / 8)) (f i) (get_or w i 0))
 
 -- Coefficient i of a SIMD unit's values, read in ℤ_q (0 past its end).
 abbrev pub zq_at : List ℤ → ℕ → ℕ

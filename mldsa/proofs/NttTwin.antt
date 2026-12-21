@@ -184,7 +184,7 @@ nttstart-get len m0 Q w0 (suc f) k w l1 hQ lw kq qk h1 h2 =
   ]
 
 -- A layer of the NTT, from the twin's index m0 on: block b has ζ = zetas[m0 + 1 + b].
-pub ntt_layer : ℕ → ℕ → List ℕ → List ℕ
+unfoldable pub ntt_layer : ℕ → ℕ → List ℕ → List ℕ
 ntt_layer len m0 w = of_fn 256 (ntt_bfly len (λ b. zetas (m0 + 1 + b)) w)
 
 pub length-ntt_layer : (len m0 : ℕ) (w : List ℕ) → length (ntt_layer len m0 w) ≡ 256
@@ -350,7 +350,7 @@ inttstart-get len m0 Q w0 (suc f) k w l1 hQ lw kq qk h1 h2 =
         rw c (ap₂ (λ a m. NTTInv_start f len a m w') es em ∙ rec)
   ]
 
-pub intt_layer : ℕ → ℕ → List ℕ → List ℕ
+unfoldable pub intt_layer : ℕ → ℕ → List ℕ → List ℕ
 intt_layer len m0 w = of_fn 256 (intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w)
 
 pub length-intt_layer : (len m0 : ℕ) (w : List ℕ) → length (intt_layer len m0 w) ≡ 256

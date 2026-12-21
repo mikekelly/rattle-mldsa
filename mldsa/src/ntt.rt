@@ -11,6 +11,7 @@ ghost { from std.List use map };
 pub(crate) fn ntt(re: &mut PolynomialRingElement)
     requires { specs.units_bounded (specs.ntt_bound 0) re.old.simd_units }
     ensures { specs.units_bounded (specs.ntt_bound 8) re.new.simd_units }
+    ensures twin { specs.poly re.new ≡ fips.NTT (specs.poly re.old) }
 {
     portable::ntt::ntt(&mut re.simd_units);
 }
