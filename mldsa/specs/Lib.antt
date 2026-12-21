@@ -24,7 +24,7 @@ from Rattle.sha3.types use sponge-KeccakState as KeccakState
 from Rattle.sha3.specs.State use Absorbed, Holds
 from Rattle.sha3.specs.Sponge use absorbed, iterate
 from Rattle.fips202.specs.Fips202 use Trunc
-from Rattle.fips204.specs.Fips204 use XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ
+from Rattle.fips204.specs.Fips204 use XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ, RejNTTPoly_loop, RejNTTPoly
 from native.Bits use test_bit
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
@@ -466,3 +466,31 @@ sib_inv p ρ h T q i t S R =
 -- What SampleInBall's loops decrease: positions left, then the rejections left for this one.
 abbrev pub sib_measure : ℕ → ℕ → ℕ
 sib_measure i t = (256 - i) * (2 ^ 64 + 1) + (2 ^ 64 - t)
+
+-- Byte q of G's stream on ρ (SHAKE128).
+abbrev pub G_byte : List ℕ → ℕ → ℕ
+G_byte ρ q = get_or (G ρ (q + 1)) q 0
+
+-- RejNTTPoly's polynomial so far in a code's buffer: its first 256 entries, in ℤ_q.
+abbrev pub rej_row : List ℤ → List ℕ
+rej_row out = map zq (take 256 out)
+
+-- The state of the code's RejNTTPoly (Algorithm 30) as the twin's: q bytes of G's stream on ρ
+-- read, and s coefficients accepted into out. While s < 256, what is left of the twin's loop (its
+-- 2^64 passes less the q / 3 candidates read) gives T; from 256 on, out's first 256 are T.
+abbrev pub rej_inv : List ℕ → List ℕ → ℕ → ℕ → List ℤ → Type 0
+rej_inv ρ T q s out =
+    ((s < 256) → RejNTTPoly_loop (fuel - q / 3) (xof_state 168 ρ q) (s, rej_row out) ≡ T)
+  × ((256 ≤ s) → rej_row out ≡ T)
+
+-- One of the four streams of sample_up_to_four_ring_elements_flat: while it is not done, its
+-- sponge has given 24 u bytes of G's stream on the seed m, and the buffer is the twin's state
+-- there; once done, the buffer's first 256 are RejNTTPoly(m).
+abbrev pub rej_stream : KeccakState → List ℕ → ℕ → ℕ → Bool → List ℤ → Type 0
+rej_stream st m u s done out =
+    ((done ≡ false) → shake_at 168 st m (24 * u) × rej_inv m (RejNTTPoly m) (24 * u) s out)
+  × ((done ≡ true) → rej_row out ≡ RejNTTPoly m)
+
+-- What the four streams' loop decreases: for each stream not done, the blocks left to the bound.
+abbrev pub rej_measure : Bool → ℕ → ℕ
+rej_measure done u = cond done 0 (2 ^ 61 + 1 - u)

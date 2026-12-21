@@ -307,12 +307,13 @@ from Rattle.mldsa.specs use
     layer_bound_factor, inv_layer_bound_factor, progress, kept_or_in, ranged_upto, flatten, barrett, units_bounded, units_ranged,
     add_post, sub_post, lex_progress, unit_progress, units_sum, sums, rows_ranged, polys_bounded, polys_progress, row_progress, ntt_bound, sum, polys_ranged, eta_value,
     eta_chunk
-from Rattle.mldsa.types use constants-Eta as Eta
+from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
-from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at
+from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
+from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
@@ -1289,7 +1290,12 @@ simd-portable-invntt-invert_ntt_montgomery = record {
 
 abbrev pub simd-portable-sample-rejection_sample_less_than_field_modulus {𝓁} : simd-portable-sample-rejection_sample_less_than_field_modulus-given {𝓁, _}
 simd-portable-sample-rejection_sample_less_than_field_modulus = record {
-  loop-i = λ now. (now.sampled ≤ now.i) × kept_or_in (pos 0) (pos 8380416) now.args.out.old now.out.old;
+  loop-i = λ now. (now.sampled ≤ now.i) × kept_or_in (pos 0) (pos 8380416) now.args.out.old now.out.old
+    × ((ρ : List ℕ) (T : List ℕ) (q : ℕ) (s : ℕ) (pre : List ℤ) → length pre ≡ s
+        → now.args.randomness.now ≡ G_from ρ q (length now.args.randomness.now)
+        → q / 3 + length now.args.randomness.now / 3 ≤ fuel
+        → rej_inv ρ T q s (pre ++ now.args.out.old)
+        → rej_inv ρ T (q + 3 * now.i) (s + now.sampled) (pre ++ now.out.old));
 }
 
 abbrev pub simd-portable-sample-rejection_sample_less_than_eta_equals_2 {𝓁} : simd-portable-sample-rejection_sample_less_than_eta_equals_2-given {𝓁, _}
@@ -1641,7 +1647,12 @@ encoding-signature-deserialize = record {
 abbrev pub sample-rejection_sample_less_than_field_modulus {𝓁} : sample-rejection_sample_less_than_field_modulus-given {𝓁, _}
 sample-rejection_sample_less_than_field_modulus = record {
   loop-i = λ now. (now.done ≡ false → now.sampled_coefficients.old < 256) × (now.sampled_coefficients.old ≤ 263)
-    × ranged (pos 0) (pos 8380416) now.out.old;
+    × ranged (pos 0) (pos 8380416) now.out.old
+    × (now.args.units.old ≤ 2 ^ 61 → now.units.old ≤ 2 ^ 61) × (now.done ≡ false → now.units.old ≡ now.args.units.old + now.i)
+    × ((ρ : List ℕ) (T : List ℕ) → now.args.randomness.now ≡ G_from ρ (24 * now.args.units.old) (length now.args.randomness.now)
+        → rej_inv ρ T (24 * now.args.units.old) now.args.sampled_coefficients.old now.args.out.old
+        → rej_inv ρ T (24 * now.units.old) now.sampled_coefficients.old now.out.old
+          × (now.done ≡ true → rej_row now.out.old ≡ T));
 }
 
 abbrev pub sample-rejection_sample_less_than_eta_equals_2 {𝓁} : sample-rejection_sample_less_than_eta_equals_2-given {𝓁, _}
@@ -1660,8 +1671,19 @@ abbrev pub sample-sample_up_to_four_ring_elements_flat {𝓁} : sample-sample_up
 sample-sample_up_to_four_ring_elements_flat = record {
   loop-done0 = λ now. (now.done0 ≡ false → now.sampled0 < 256) × (now.done1 ≡ false → now.sampled1 < 256)
     × (now.done2 ≡ false → now.sampled2 < 256) × (now.done3 ≡ false → now.sampled3 < 256)
-    × (length now.tmp_stack.old ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack.old;
-  loop-k = λ now. (length now.matrix.old ≡ length now.args.matrix.old) × polys_bounded 8380416 now.matrix.old;
+    × (length now.tmp_stack.old ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack.old
+    × (now.units0 ≤ 2 ^ 61) × (now.units1 ≤ 2 ^ 61) × (now.units2 ≤ 2 ^ 61) × (now.units3 ≤ 2 ^ 61)
+    × rej_stream now.state.state0 now.seed0 now.units0 now.sampled0 now.done0 (get_or now.tmp_stack.old 0 [])
+    × rej_stream now.state.state1 now.seed1 now.units1 now.sampled1 now.done1 (get_or now.tmp_stack.old 1 [])
+    × rej_stream now.state.state2 now.seed2 now.units2 now.sampled2 now.done2 (get_or now.tmp_stack.old 2 [])
+    × rej_stream now.state.state3 now.seed3 now.units3 now.sampled3 now.done3 (get_or now.tmp_stack.old 3 []);
+  loop-done0-measure = λ now. rej_measure now.done0 now.units0 + rej_measure now.done1 now.units1
+    + rej_measure now.done2 now.units2 + rej_measure now.done3 now.units3;
+  loop-k = λ now. (length now.matrix.old ≡ length now.args.matrix.old) × polys_bounded 8380416 now.matrix.old
+    × ((j : ℕ) (pe : PolynomialRingElement) → j < now.k → get_elem? now.matrix.old (now.args.start_index + j) ≡ Some pe
+        → poly pe ≡ rej_row (get_or now.tmp_stack.old j []))
+    × ((i : ℕ) → (i < now.args.start_index) ⊎ (now.args.start_index + now.k ≤ i)
+        → get_elem? now.matrix.old i ≡ get_elem? now.args.matrix.old i);
 }
 
 abbrev pub sample-sample_four_error_ring_elements {𝓁} : sample-sample_four_error_ring_elements-given {𝓁, _}
@@ -1706,7 +1728,10 @@ sample-sample_challenge_ring_element = record {
 abbrev pub samplex4-matrix_flat {𝓁} : samplex4-matrix_flat-given {𝓁, _}
 samplex4-matrix_flat = record {
   loop-start_index = λ now. (length now.matrix.old ≡ length now.args.matrix.old) × polys_bounded 8380416 now.matrix.old
-    × (length now.tmp_stack ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack;
+    × (length now.tmp_stack ≡ 4) × rows_ranged (pos 0) (pos 8380416) now.tmp_stack
+    × (length now.args.seed.now ≡ 32 → (k : ℕ) (pe : PolynomialRingElement) → k < now.start_index → get_elem? now.matrix.old k ≡ Some pe
+        → poly pe ≡ RejNTTPoly (now.args.seed.now ++ [ k % now.args.columns, k / now.args.columns ]));
+  loop-start_index-measure = λ now. length now.matrix - now.start_index;
 }
 
 abbrev pub samplex4-sample_s1_and_s2 {𝓁} : samplex4-sample_s1_and_s2-given {𝓁, _}

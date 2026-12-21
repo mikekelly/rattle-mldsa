@@ -1,0 +1,480 @@
+from RattleGenerated.Prelude use ThisTarget
+mod RejCode ⦃this_target : ThisTarget⦄ where
+
+-- Answers for RejNTTPoly's four streams (src/sample.rt: sample_up_to_four_ring_elements_flat,
+-- add_domain_separator, generate_domain_separator), from proofs/RejTwin.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from native.List use get_elem?, get_or, set, replicate, length-set, get_or-set-ne, get_or-set_same, lengths
+from native.Nat use mod-eq_of_lt
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_bound
+from Rattle.mldsa.specs use rows_ranged, ranged, rej_row, rej_stream, rej_measure, poly
+from Rattle.fips204.specs.Fips204 use RejNTTPoly
+from Rattle.mldsa.crate.proofs.Lemmas use
+    at-written, at-unwritten, rows_ranged-set, ranged-zeros, units_ranged-from-array, units_bounded-of-ranged, polys_bounded-set
+from Rattle.mldsa.crate.proofs.Bits use or-disjoint
+from Rattle.mldsa.crate.proofs.RejTwin use
+    zrow, stream-first, stream-go, stream-stay, stream_post, poly-of-row, get_or-of-elem-L, set2-tail
+from Rattle.mldsa.crate.needs use
+    sample-generate_domain_separator-returns-goal,
+    sample-add_domain_separator-returns-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-in_bounds-tmp_stack-8-goal,
+    sample-sample_up_to_four_ring_elements_flat-loop-done0-init-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-then-not-done0-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-then-not-done1-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-then-not-done2-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-then-not-done3-requires-goal,
+    sample-sample_up_to_four_ring_elements_flat-loop-done0-preserved-goal,
+    sample-sample_up_to_four_ring_elements_flat-loop-done0-smaller-goal,
+    sample-sample_up_to_four_ring_elements_flat-loop-k-preserved-goal,
+    sample-sample_up_to_four_ring_elements_flat-returns-clause-twin-goal
+
+pub sample-generate_domain_separator-returns {𝓁} : sample-generate_domain_separator-returns-goal {𝓁}
+sample-generate_domain_separator-returns known =
+  let c = known.args.indices.1 in
+  let r = known.args.indices.0 in
+  let m : (r * 2 ^ 8) % 2 ^ 16 ≡ r * 2 ^ 8 = omega known.ranges.indices-field-0 in
+  let o : bit_or c (r * 2 ^ 8) ≡ c + r * 2 ^ 8 = or-disjoint 8 c (r * 2 ^ 8) (omega known.ranges.indices-field-1) (omega) in
+  let e : c + r * 2 ^ 8 ≡ c + 256 * r = omega in
+  ap (bit_or c) m ∙ o ∙ e
+
+pub sample-add_domain_separator-returns {𝓁} : sample-add_domain_separator-returns-goal {𝓁}
+unfolding replicate
+sample-add_domain_separator-returns known l32 =
+  let S = known.args.slice.now in
+  let c = known.args.indices.1 in
+  let r = known.args.indices.0 in
+  let ds = known.generate_domain_separator-domain_separator.result in
+  let eds : ds ≡ c + 256 * r = known.generate_domain_separator-domain_separator.ensures.value in
+  let lo : bit_and ds 255 ≡ c = bit_and-two-pow-sub-one 8 ds ∙ omega (eds, known.ranges.indices-field-1) in
+  let hi : ds / 2 ^ 8 ≡ r = omega (eds, known.ranges.indices-field-1) in
+  let lend = known.index.ensures.value in
+  let ll : known.len.result ≡ 32 = known.len.ensures.value ∙ l32 in
+  let Bz : known.borrow-index.new ≡ S ++ [ 0, 0 ] =
+    lend.1 ∙ ap (λ p. (take 0 (take known.len.result (replicate 34 0)) ++ p) ++ drop known.len.result (replicate 34 0)) known.copy_from_slice.ensures.value
+      ∙ ap (λ n. (take 0 (take n (replicate 34 0)) ++ S) ++ drop n (replicate 34 0)) ll in
+  let i32 : 32 ≡ length S = sym l32 in
+  let i33 : 33 ≡ length S + 1 = omega l32 in
+  ap (λ L. set (set L 32 (bit_and ds 255)) 33 (ds / 2 ^ 8)) Bz
+    ∙ ap₂ (λ x y. set (set (S ++ [ 0, 0 ]) 32 x) 33 y) lo hi
+    ∙ ap₂ (λ i j. set (set (S ++ [ 0, 0 ]) i c) j r) i32 i33
+    ∙ set2-tail S 0 0 c r
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-requires known =
+  let lt : length known.args.tmp_stack.old ≡ 4 = known.requires.unnamed-1.2 in
+  let Z = replicate 263 (pos 0) in
+  let T = known.args.tmp_stack.old in
+  let Tz = set (set (set (set T 0 Z) 1 Z) 2 Z) 3 Z in
+  let z0 : known.element-tmp_stack-5.value ≡ Z = zrow T lt 0 _ known.element-tmp_stack-5.is in
+  (omega, rw z0 (ranged-zeros (pos 0) (pos 8380416) 263 (grind) (grind)))
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-requires known =
+  let lt : length known.args.tmp_stack.old ≡ 4 = known.requires.unnamed-1.2 in
+  let Z = replicate 263 (pos 0) in
+  let T = known.args.tmp_stack.old in
+  let Tz = set (set (set (set T 0 Z) 1 Z) 2 Z) 3 Z in
+  let z1 : known.element-tmp_stack-6.value ≡ Z = zrow T lt 1 _ (at-unwritten Tz 0 1 known.borrow-rejection_sample_less_than_field_modulus-3.new (λ e. absurd (omega e)) known.element-tmp_stack-6.is) in
+  (omega, rw z1 (ranged-zeros (pos 0) (pos 8380416) 263 (grind) (grind)))
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-requires known =
+  let lt : length known.args.tmp_stack.old ≡ 4 = known.requires.unnamed-1.2 in
+  let Z = replicate 263 (pos 0) in
+  let T = known.args.tmp_stack.old in
+  let Tz = set (set (set (set T 0 Z) 1 Z) 2 Z) 3 Z in
+  let z2 : known.element-tmp_stack-7.value ≡ Z = zrow T lt 2 _ (at-unwritten Tz 0 2 known.borrow-rejection_sample_less_than_field_modulus-3.new (λ e. absurd (omega e)) (at-unwritten (set Tz 0 known.borrow-rejection_sample_less_than_field_modulus-3.new) 1 2 known.borrow-rejection_sample_less_than_field_modulus-6.new (λ e. absurd (omega e)) known.element-tmp_stack-7.is)) in
+  (omega, rw z2 (ranged-zeros (pos 0) (pos 8380416) 263 (grind) (grind)))
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-requires known =
+  let lt : length known.args.tmp_stack.old ≡ 4 = known.requires.unnamed-1.2 in
+  let Z = replicate 263 (pos 0) in
+  let T = known.args.tmp_stack.old in
+  let Tz = set (set (set (set T 0 Z) 1 Z) 2 Z) 3 Z in
+  let z3 : known.element-tmp_stack-8.value ≡ Z = zrow T lt 3 _ (at-unwritten Tz 0 3 known.borrow-rejection_sample_less_than_field_modulus-3.new (λ e. absurd (omega e)) (at-unwritten (set Tz 0 known.borrow-rejection_sample_less_than_field_modulus-3.new) 1 3 known.borrow-rejection_sample_less_than_field_modulus-6.new (λ e. absurd (omega e)) (at-unwritten (set (set Tz 0 known.borrow-rejection_sample_less_than_field_modulus-3.new) 1 known.borrow-rejection_sample_less_than_field_modulus-6.new) 2 3 known.borrow-rejection_sample_less_than_field_modulus-9.new (λ e. absurd (omega e)) known.element-tmp_stack-8.is))) in
+  (omega, rw z3 (ranged-zeros (pos 0) (pos 8380416) 263 (grind) (grind)))
+
+pub sample-sample_up_to_four_ring_elements_flat-in_bounds-tmp_stack-8 {𝓁} : sample-sample_up_to_four_ring_elements_flat-in_bounds-tmp_stack-8-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-in_bounds-tmp_stack-8 known = grind (lengths, known.requires.unnamed-1.2)
+
+pub sample-sample_up_to_four_ring_elements_flat-loop-done0-init {𝓁} : sample-sample_up_to_four_ring_elements_flat-loop-done0-init-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-loop-done0-init known =
+  let lt : length known.args.tmp_stack.old ≡ 4 = known.requires.unnamed-1.2 in
+  let Z = replicate 263 (pos 0) in
+  let T = known.args.tmp_stack.old in
+  let Tz = set (set (set (set T 0 Z) 1 Z) 2 Z) 3 Z in
+  let lTz : length Tz ≡ 4 = length-set _ 3 Z ∙ length-set _ 2 Z ∙ length-set _ 1 Z ∙ length-set T 0 Z ∙ lt in
+  let rrz : rows_ranged (pos 0) (pos 8380416) Tz = λ k r at. rw (zrow T lt k r at) (ranged-zeros (pos 0) (pos 8380416) 263 (grind) (grind)) in
+  let r0 = known.borrow-rejection_sample_less_than_field_modulus-3.new in
+  let r1 = known.borrow-rejection_sample_less_than_field_modulus-6.new in
+  let r2 = known.borrow-rejection_sample_less_than_field_modulus-9.new in
+  let r3 = known.borrow-rejection_sample_less_than_field_modulus-12.new in
+  let T1 = set Tz 0 r0 in
+  let T2 = set T1 1 r1 in
+  let T3 = set T2 2 r2 in
+  let z0 : known.element-tmp_stack-5.value ≡ Z = zrow T lt 0 _ known.element-tmp_stack-5.is in
+  let z1 : known.element-tmp_stack-6.value ≡ Z = zrow T lt 1 _ (at-unwritten Tz 0 1 r0 (λ e. absurd (omega e)) known.element-tmp_stack-6.is) in
+  let z2 : known.element-tmp_stack-7.value ≡ Z = zrow T lt 2 _ (at-unwritten Tz 0 2 r0 (λ e. absurd (omega e)) (at-unwritten (set Tz 0 r0) 1 2 r1 (λ e. absurd (omega e)) known.element-tmp_stack-7.is)) in
+  let z3 : known.element-tmp_stack-8.value ≡ Z = zrow T lt 3 _ (at-unwritten Tz 0 3 r0 (λ e. absurd (omega e)) (at-unwritten (set Tz 0 r0) 1 3 r1 (λ e. absurd (omega e)) (at-unwritten (set (set Tz 0 r0) 1 r1) 2 3 r2 (λ e. absurd (omega e)) known.element-tmp_stack-8.is))) in
+  let c0 = known.rejection_sample_less_than_field_modulus-done0.ensures in
+  let c1 = known.rejection_sample_less_than_field_modulus-done1.ensures in
+  let c2 = known.rejection_sample_less_than_field_modulus-done2.ensures in
+  let c3 = known.rejection_sample_less_than_field_modulus-done3.ensures in
+  let init = known.init_absorb-state.ensures.value in
+  let sq = known.squeeze_first_five_blocks.ensures in
+  let st = known.init_absorb-state.result in
+  let st' = known.borrow-squeeze_first_five_blocks-2.new in
+  let l1 : length T1 ≡ 4 = length-set Tz 0 r0 ∙ lTz in
+  let l2 : length T2 ≡ 4 = length-set T1 1 r1 ∙ l1 in
+  let l3 : length T3 ≡ 4 = length-set T2 2 r2 ∙ l2 in
+  let g0 : get_or (set T3 3 r3) 0 [] ≡ r0 = get_or-set-ne T3 3 0 r3 [] (λ e. absurd (omega e)) ∙ get_or-set-ne T2 2 0 r2 [] (λ e. absurd (omega e)) ∙ get_or-set-ne T1 1 0 r1 [] (λ e. absurd (omega e)) ∙ get_or-set_same Tz 0 r0 [] (omega lTz) in
+  let g1 : get_or (set T3 3 r3) 1 [] ≡ r1 = get_or-set-ne T3 3 1 r3 [] (λ e. absurd (omega e)) ∙ get_or-set-ne T2 2 1 r2 [] (λ e. absurd (omega e)) ∙ get_or-set_same T1 1 r1 [] (omega l1) in
+  let g2 : get_or (set T3 3 r3) 2 [] ≡ r2 = get_or-set-ne T3 3 2 r3 [] (λ e. absurd (omega e)) ∙ get_or-set_same T2 2 r2 [] (omega l2) in
+  let g3 : get_or (set T3 3 r3) 3 [] ≡ r3 = get_or-set_same T3 3 r3 [] (omega l3) in
+  ( c0.value.0, c1.value.0, c2.value.0, c3.value.0
+  , length-set T3 3 r3 ∙ l3
+  , rows_ranged-set _ _ T3 3 r3 (rows_ranged-set _ _ T2 2 r2 (rows_ranged-set _ _ T1 1 r1 (rows_ranged-set _ _ Tz 0 r0 rrz c0.value.2) c1.value.2) c2.value.2) c3.value.2
+  , c0.value.1 (omega), c1.value.1 (omega), c2.value.1 (omega), c3.value.1 (omega)
+  , subst (λ r. rej_stream st'.state0 known.add_domain_separator-seed0.result known.borrow-rejection_sample_less_than_field_modulus-2.new known.borrow-rejection_sample_less_than_field_modulus.new known.rejection_sample_less_than_field_modulus-done0.result r) (sym g0)
+      (stream-first st.state0 st'.state0 known.add_domain_separator-seed0.result known.borrow-squeeze_first_five_blocks-3.new known.borrow-rejection_sample_less_than_field_modulus-2.new known.borrow-rejection_sample_less_than_field_modulus.new known.rejection_sample_less_than_field_modulus-done0.result known.element-tmp_stack-5.value r0 z0
+        init.0 (sq.s0 known.add_domain_separator-seed0.result) known.ranges-returned-rand_stack0.rand_stack0-length c0.twin c0.progress)
+  , subst (λ r. rej_stream st'.state1 known.add_domain_separator-seed1.result known.borrow-rejection_sample_less_than_field_modulus-5.new known.borrow-rejection_sample_less_than_field_modulus-4.new known.rejection_sample_less_than_field_modulus-done1.result r) (sym g1)
+      (stream-first st.state1 st'.state1 known.add_domain_separator-seed1.result known.borrow-squeeze_first_five_blocks-4.new known.borrow-rejection_sample_less_than_field_modulus-5.new known.borrow-rejection_sample_less_than_field_modulus-4.new known.rejection_sample_less_than_field_modulus-done1.result known.element-tmp_stack-6.value r1 z1
+        init.1 (sq.s1 known.add_domain_separator-seed1.result) known.ranges-returned-rand_stack1.rand_stack1-length c1.twin c1.progress)
+  , subst (λ r. rej_stream st'.state2 known.add_domain_separator-seed2.result known.borrow-rejection_sample_less_than_field_modulus-8.new known.borrow-rejection_sample_less_than_field_modulus-7.new known.rejection_sample_less_than_field_modulus-done2.result r) (sym g2)
+      (stream-first st.state2 st'.state2 known.add_domain_separator-seed2.result known.borrow-squeeze_first_five_blocks-5.new known.borrow-rejection_sample_less_than_field_modulus-8.new known.borrow-rejection_sample_less_than_field_modulus-7.new known.rejection_sample_less_than_field_modulus-done2.result known.element-tmp_stack-7.value r2 z2
+        init.2 (sq.s2 known.add_domain_separator-seed2.result) known.ranges-returned-rand_stack2.rand_stack2-length c2.twin c2.progress)
+  , subst (λ r. rej_stream st'.state3 known.add_domain_separator-seed3.result known.borrow-rejection_sample_less_than_field_modulus-11.new known.borrow-rejection_sample_less_than_field_modulus-10.new known.rejection_sample_less_than_field_modulus-done3.result r) (sym g3)
+      (stream-first st.state3 st'.state3 known.add_domain_separator-seed3.result known.borrow-squeeze_first_five_blocks.new known.borrow-rejection_sample_less_than_field_modulus-11.new known.borrow-rejection_sample_less_than_field_modulus-10.new known.rejection_sample_less_than_field_modulus-done3.result known.element-tmp_stack-8.value r3 z3
+        init.3 (sq.s3 known.add_domain_separator-seed3.result) known.ranges-returned-rand_stack3.rand_stack3-length c3.twin c3.progress)
+  )
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-then-not-done0-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-then-not-done0-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done0-then-not-done0-requires known =
+  let rr0 : rows_ranged (pos 0) (pos 8380416) known.loop-done0.tmp_stack = known.loop-done0.invariant.5 in
+  (known.loop-done0.invariant.0 known.if-not-done0-then-not-done3.is, rr0 _ known.element-tmp_stack-9.value known.element-tmp_stack-9.is)
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-then-not-done1-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-then-not-done1-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done1-then-not-done1-requires known =
+  let rr0 : rows_ranged (pos 0) (pos 8380416) known.loop-done0.tmp_stack = known.loop-done0.invariant.5 in
+  let rr1 : rows_ranged (pos 0) (pos 8380416) known.if-not-done0-then-not-done3.tmp_stack = elim known.if-not-done0-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.loop-done0.tmp_stack 0 _ rr0 w.rejection_sample_less_than_field_modulus-done0-then-not-done0.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr0
+    ] in
+  (known.loop-done0.invariant.1 known.if-not-done1-then-not-done3.is, rr1 _ known.element-tmp_stack-9.value known.element-tmp_stack-9.is)
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-then-not-done2-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-then-not-done2-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done2-then-not-done2-requires known =
+  let rr0 : rows_ranged (pos 0) (pos 8380416) known.loop-done0.tmp_stack = known.loop-done0.invariant.5 in
+  let rr1 : rows_ranged (pos 0) (pos 8380416) known.if-not-done0-then-not-done3.tmp_stack = elim known.if-not-done0-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.loop-done0.tmp_stack 0 _ rr0 w.rejection_sample_less_than_field_modulus-done0-then-not-done0.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr0
+    ] in
+  let rr2 : rows_ranged (pos 0) (pos 8380416) known.if-not-done1-then-not-done3.tmp_stack = elim known.if-not-done1-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.if-not-done0-then-not-done3.tmp_stack 1 _ rr1 w.rejection_sample_less_than_field_modulus-done1-then-not-done1.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr1
+    ] in
+  (known.loop-done0.invariant.2 known.if-not-done2-then-not-done3.is, rr2 _ known.element-tmp_stack-9.value known.element-tmp_stack-9.is)
+
+pub sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-then-not-done3-requires {𝓁} : sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-then-not-done3-requires-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-rejection_sample_less_than_field_modulus-done3-then-not-done3-requires known =
+  let rr0 : rows_ranged (pos 0) (pos 8380416) known.loop-done0.tmp_stack = known.loop-done0.invariant.5 in
+  let rr1 : rows_ranged (pos 0) (pos 8380416) known.if-not-done0-then-not-done3.tmp_stack = elim known.if-not-done0-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.loop-done0.tmp_stack 0 _ rr0 w.rejection_sample_less_than_field_modulus-done0-then-not-done0.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr0
+    ] in
+  let rr2 : rows_ranged (pos 0) (pos 8380416) known.if-not-done1-then-not-done3.tmp_stack = elim known.if-not-done1-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.if-not-done0-then-not-done3.tmp_stack 1 _ rr1 w.rejection_sample_less_than_field_modulus-done1-then-not-done1.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr1
+    ] in
+  let rr3 : rows_ranged (pos 0) (pos 8380416) known.if-not-done2-then-not-done3.tmp_stack = elim known.if-not-done2-then-not-done3.branch [
+      | inl w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is)
+          (rows_ranged-set _ _ known.if-not-done1-then-not-done3.tmp_stack 2 _ rr2 w.rejection_sample_less_than_field_modulus-done2-then-not-done2.ensures.value.2)
+      | inr w ↦ subst (rows_ranged (pos 0) (pos 8380416)) (sym w.tmp_stack-is) rr2
+    ] in
+  (known.loop-done0.invariant.3 known.if-not-done3-then-not-done3.is, rr3 _ known.element-tmp_stack-9.value known.element-tmp_stack-9.is)
+
+pub sample-sample_up_to_four_ring_elements_flat-loop-done0-preserved {𝓁} : sample-sample_up_to_four_ring_elements_flat-loop-done0-preserved-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-loop-done0-preserved known =
+  let inv = known.loop-done0.invariant in
+  let st = known.loop-done0.state in
+  let st' = known.borrow-squeeze_next_block.new in
+  let sq = known.squeeze_next_block-randomnesses.ensures in
+  let rs = known.squeeze_next_block-randomnesses.result in
+  let back0 : get_or known.loop-done0.tmp_stack 0 [] ≡ get_or known.loop-done0.tmp_stack 0 [] = refl in
+  let inv0 = subst (λ r. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 known.loop-done0.done0 r) (sym back0) inv.10 in
+  let P0 : stream_post known.loop-done0.tmp_stack known.if-not-done0-then-not-done3.tmp_stack 0 st'.state0 known.add_domain_separator-seed0.result known.if-not-done0-then-not-done3.units0 known.if-not-done0-then-not-done3.sampled0 known.if-not-done0-then-not-done3.done0 known.loop-done0.done0 known.loop-done0.units0 =
+    elim known.if-not-done0-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done0-then-not-done0 in
+          let nd = w.if-not-done0-then-not-done3.is in
+          rw (w.sampled0-is, w.units0-is, w.done0-is, nd)
+            (stream-go known.loop-done0.tmp_stack known.if-not-done0-then-not-done3.tmp_stack 0 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done0-3.new st.state0 st'.state0 known.add_domain_separator-seed0.result rs.0 known.loop-done0.units0 known.loop-done0.sampled0
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done0-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done0.new c.result
+               (omega inv.4) inv.5 inv.6 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 b (get_or known.loop-done0.tmp_stack 0 [])) nd inv0)
+               (sq.s0 known.add_domain_separator-seed0.result) known.squeeze_next_block-randomnesses.range-field-0-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done0-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled0-is, w.units0-is, w.done0-is, dn)
+            (stream-stay known.loop-done0.tmp_stack 0 st.state0 st'.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 inv.5 inv.6
+               (subst (λ b. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 b (get_or known.loop-done0.tmp_stack 0 [])) dn inv0))
+    ] in
+  let back1 : get_or known.if-not-done0-then-not-done3.tmp_stack 1 [] ≡ get_or known.loop-done0.tmp_stack 1 [] = P0.5 1 (λ e. absurd (omega e)) in
+  let inv1 = subst (λ r. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 known.loop-done0.done1 r) (sym back1) inv.11 in
+  let P1 : stream_post known.if-not-done0-then-not-done3.tmp_stack known.if-not-done1-then-not-done3.tmp_stack 1 st'.state1 known.add_domain_separator-seed1.result known.if-not-done1-then-not-done3.units1 known.if-not-done1-then-not-done3.sampled1 known.if-not-done1-then-not-done3.done1 known.loop-done0.done1 known.loop-done0.units1 =
+    elim known.if-not-done1-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done1-then-not-done1 in
+          let nd = w.if-not-done1-then-not-done3.is in
+          rw (w.sampled1-is, w.units1-is, w.done1-is, nd)
+            (stream-go known.if-not-done0-then-not-done3.tmp_stack known.if-not-done1-then-not-done3.tmp_stack 1 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done1-3.new st.state1 st'.state1 known.add_domain_separator-seed1.result rs.1 known.loop-done0.units1 known.loop-done0.sampled1
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done1-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done1.new c.result
+               (omega (P0.0, inv.4)) P0.1 inv.7 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 b (get_or known.if-not-done0-then-not-done3.tmp_stack 1 [])) nd inv1)
+               (sq.s1 known.add_domain_separator-seed1.result) known.squeeze_next_block-randomnesses.range-field-1-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done1-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled1-is, w.units1-is, w.done1-is, dn)
+            (stream-stay known.if-not-done0-then-not-done3.tmp_stack 1 st.state1 st'.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 P0.1 inv.7
+               (subst (λ b. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 b (get_or known.if-not-done0-then-not-done3.tmp_stack 1 [])) dn inv1))
+    ] in
+  let back2 : get_or known.if-not-done1-then-not-done3.tmp_stack 2 [] ≡ get_or known.loop-done0.tmp_stack 2 [] = P1.5 2 (λ e. absurd (omega e)) ∙ P0.5 2 (λ e. absurd (omega e)) in
+  let inv2 = subst (λ r. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 known.loop-done0.done2 r) (sym back2) inv.12 in
+  let P2 : stream_post known.if-not-done1-then-not-done3.tmp_stack known.if-not-done2-then-not-done3.tmp_stack 2 st'.state2 known.add_domain_separator-seed2.result known.if-not-done2-then-not-done3.units2 known.if-not-done2-then-not-done3.sampled2 known.if-not-done2-then-not-done3.done2 known.loop-done0.done2 known.loop-done0.units2 =
+    elim known.if-not-done2-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done2-then-not-done2 in
+          let nd = w.if-not-done2-then-not-done3.is in
+          rw (w.sampled2-is, w.units2-is, w.done2-is, nd)
+            (stream-go known.if-not-done1-then-not-done3.tmp_stack known.if-not-done2-then-not-done3.tmp_stack 2 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done2-3.new st.state2 st'.state2 known.add_domain_separator-seed2.result rs.2 known.loop-done0.units2 known.loop-done0.sampled2
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done2-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done2.new c.result
+               (omega (P0.0, P1.0, inv.4)) P1.1 inv.8 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 b (get_or known.if-not-done1-then-not-done3.tmp_stack 2 [])) nd inv2)
+               (sq.s2 known.add_domain_separator-seed2.result) known.squeeze_next_block-randomnesses.range-field-2-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done2-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled2-is, w.units2-is, w.done2-is, dn)
+            (stream-stay known.if-not-done1-then-not-done3.tmp_stack 2 st.state2 st'.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 P1.1 inv.8
+               (subst (λ b. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 b (get_or known.if-not-done1-then-not-done3.tmp_stack 2 [])) dn inv2))
+    ] in
+  let back3 : get_or known.if-not-done2-then-not-done3.tmp_stack 3 [] ≡ get_or known.loop-done0.tmp_stack 3 [] = P2.5 3 (λ e. absurd (omega e)) ∙ P1.5 3 (λ e. absurd (omega e)) ∙ P0.5 3 (λ e. absurd (omega e)) in
+  let inv3 = subst (λ r. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 known.loop-done0.done3 r) (sym back3) inv.13 in
+  let P3 : stream_post known.if-not-done2-then-not-done3.tmp_stack known.if-not-done3-then-not-done3.tmp_stack 3 st'.state3 known.add_domain_separator-seed3.result known.if-not-done3-then-not-done3.units3 known.if-not-done3-then-not-done3.sampled3 known.if-not-done3-then-not-done3.done3 known.loop-done0.done3 known.loop-done0.units3 =
+    elim known.if-not-done3-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done3-then-not-done3 in
+          let nd = w.if-not-done3-then-not-done3.is in
+          rw (w.sampled3-is, w.units3-is, w.done3-is, nd)
+            (stream-go known.if-not-done2-then-not-done3.tmp_stack known.if-not-done3-then-not-done3.tmp_stack 3 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done3-3.new st.state3 st'.state3 known.add_domain_separator-seed3.result rs.3 known.loop-done0.units3 known.loop-done0.sampled3
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done3-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done3.new c.result
+               (omega (P0.0, P1.0, P2.0, inv.4)) P2.1 inv.9 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 b (get_or known.if-not-done2-then-not-done3.tmp_stack 3 [])) nd inv3)
+               (sq.s3 known.add_domain_separator-seed3.result) known.squeeze_next_block-randomnesses.range-field-3-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done3-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled3-is, w.units3-is, w.done3-is, dn)
+            (stream-stay known.if-not-done2-then-not-done3.tmp_stack 3 st.state3 st'.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 P2.1 inv.9
+               (subst (λ b. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 b (get_or known.if-not-done2-then-not-done3.tmp_stack 3 [])) dn inv3))
+    ] in
+  ( P0.2, P1.2, P2.2, P3.2
+  , P3.0 ∙ P2.0 ∙ P1.0 ∙ P0.0 ∙ inv.4
+  , P3.1
+  , P0.3, P1.3, P2.3, P3.3
+  , subst (λ r. rej_stream st'.state0 known.add_domain_separator-seed0.result known.if-not-done0-then-not-done3.units0 known.if-not-done0-then-not-done3.sampled0 known.if-not-done0-then-not-done3.done0 r) (sym (P3.5 0 (λ e. absurd (omega e)) ∙ P2.5 0 (λ e. absurd (omega e)) ∙ P1.5 0 (λ e. absurd (omega e)))) P0.4
+  , subst (λ r. rej_stream st'.state1 known.add_domain_separator-seed1.result known.if-not-done1-then-not-done3.units1 known.if-not-done1-then-not-done3.sampled1 known.if-not-done1-then-not-done3.done1 r) (sym (P3.5 1 (λ e. absurd (omega e)) ∙ P2.5 1 (λ e. absurd (omega e)))) P1.4
+  , subst (λ r. rej_stream st'.state2 known.add_domain_separator-seed2.result known.if-not-done2-then-not-done3.units2 known.if-not-done2-then-not-done3.sampled2 known.if-not-done2-then-not-done3.done2 r) (sym (P3.5 2 (λ e. absurd (omega e)))) P2.4
+  , subst (λ r. rej_stream st'.state3 known.add_domain_separator-seed3.result known.if-not-done3-then-not-done3.units3 known.if-not-done3-then-not-done3.sampled3 known.if-not-done3-then-not-done3.done3 r) (sym (refl)) P3.4
+  )
+
+pub sample-sample_up_to_four_ring_elements_flat-loop-done0-smaller {𝓁} : sample-sample_up_to_four_ring_elements_flat-loop-done0-smaller-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-loop-done0-smaller known =
+  let inv = known.loop-done0.invariant in
+  let st = known.loop-done0.state in
+  let st' = known.borrow-squeeze_next_block.new in
+  let sq = known.squeeze_next_block-randomnesses.ensures in
+  let rs = known.squeeze_next_block-randomnesses.result in
+  let back0 : get_or known.loop-done0.tmp_stack 0 [] ≡ get_or known.loop-done0.tmp_stack 0 [] = refl in
+  let inv0 = subst (λ r. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 known.loop-done0.done0 r) (sym back0) inv.10 in
+  let P0 : stream_post known.loop-done0.tmp_stack known.if-not-done0-then-not-done3.tmp_stack 0 st'.state0 known.add_domain_separator-seed0.result known.if-not-done0-then-not-done3.units0 known.if-not-done0-then-not-done3.sampled0 known.if-not-done0-then-not-done3.done0 known.loop-done0.done0 known.loop-done0.units0 =
+    elim known.if-not-done0-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done0-then-not-done0 in
+          let nd = w.if-not-done0-then-not-done3.is in
+          rw (w.sampled0-is, w.units0-is, w.done0-is, nd)
+            (stream-go known.loop-done0.tmp_stack known.if-not-done0-then-not-done3.tmp_stack 0 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done0-3.new st.state0 st'.state0 known.add_domain_separator-seed0.result rs.0 known.loop-done0.units0 known.loop-done0.sampled0
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done0-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done0.new c.result
+               (omega inv.4) inv.5 inv.6 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 b (get_or known.loop-done0.tmp_stack 0 [])) nd inv0)
+               (sq.s0 known.add_domain_separator-seed0.result) known.squeeze_next_block-randomnesses.range-field-0-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done0-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled0-is, w.units0-is, w.done0-is, dn)
+            (stream-stay known.loop-done0.tmp_stack 0 st.state0 st'.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 inv.5 inv.6
+               (subst (λ b. rej_stream st.state0 known.add_domain_separator-seed0.result known.loop-done0.units0 known.loop-done0.sampled0 b (get_or known.loop-done0.tmp_stack 0 [])) dn inv0))
+    ] in
+  let back1 : get_or known.if-not-done0-then-not-done3.tmp_stack 1 [] ≡ get_or known.loop-done0.tmp_stack 1 [] = P0.5 1 (λ e. absurd (omega e)) in
+  let inv1 = subst (λ r. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 known.loop-done0.done1 r) (sym back1) inv.11 in
+  let P1 : stream_post known.if-not-done0-then-not-done3.tmp_stack known.if-not-done1-then-not-done3.tmp_stack 1 st'.state1 known.add_domain_separator-seed1.result known.if-not-done1-then-not-done3.units1 known.if-not-done1-then-not-done3.sampled1 known.if-not-done1-then-not-done3.done1 known.loop-done0.done1 known.loop-done0.units1 =
+    elim known.if-not-done1-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done1-then-not-done1 in
+          let nd = w.if-not-done1-then-not-done3.is in
+          rw (w.sampled1-is, w.units1-is, w.done1-is, nd)
+            (stream-go known.if-not-done0-then-not-done3.tmp_stack known.if-not-done1-then-not-done3.tmp_stack 1 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done1-3.new st.state1 st'.state1 known.add_domain_separator-seed1.result rs.1 known.loop-done0.units1 known.loop-done0.sampled1
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done1-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done1.new c.result
+               (omega (P0.0, inv.4)) P0.1 inv.7 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 b (get_or known.if-not-done0-then-not-done3.tmp_stack 1 [])) nd inv1)
+               (sq.s1 known.add_domain_separator-seed1.result) known.squeeze_next_block-randomnesses.range-field-1-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done1-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled1-is, w.units1-is, w.done1-is, dn)
+            (stream-stay known.if-not-done0-then-not-done3.tmp_stack 1 st.state1 st'.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 P0.1 inv.7
+               (subst (λ b. rej_stream st.state1 known.add_domain_separator-seed1.result known.loop-done0.units1 known.loop-done0.sampled1 b (get_or known.if-not-done0-then-not-done3.tmp_stack 1 [])) dn inv1))
+    ] in
+  let back2 : get_or known.if-not-done1-then-not-done3.tmp_stack 2 [] ≡ get_or known.loop-done0.tmp_stack 2 [] = P1.5 2 (λ e. absurd (omega e)) ∙ P0.5 2 (λ e. absurd (omega e)) in
+  let inv2 = subst (λ r. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 known.loop-done0.done2 r) (sym back2) inv.12 in
+  let P2 : stream_post known.if-not-done1-then-not-done3.tmp_stack known.if-not-done2-then-not-done3.tmp_stack 2 st'.state2 known.add_domain_separator-seed2.result known.if-not-done2-then-not-done3.units2 known.if-not-done2-then-not-done3.sampled2 known.if-not-done2-then-not-done3.done2 known.loop-done0.done2 known.loop-done0.units2 =
+    elim known.if-not-done2-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done2-then-not-done2 in
+          let nd = w.if-not-done2-then-not-done3.is in
+          rw (w.sampled2-is, w.units2-is, w.done2-is, nd)
+            (stream-go known.if-not-done1-then-not-done3.tmp_stack known.if-not-done2-then-not-done3.tmp_stack 2 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done2-3.new st.state2 st'.state2 known.add_domain_separator-seed2.result rs.2 known.loop-done0.units2 known.loop-done0.sampled2
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done2-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done2.new c.result
+               (omega (P0.0, P1.0, inv.4)) P1.1 inv.8 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 b (get_or known.if-not-done1-then-not-done3.tmp_stack 2 [])) nd inv2)
+               (sq.s2 known.add_domain_separator-seed2.result) known.squeeze_next_block-randomnesses.range-field-2-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done2-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled2-is, w.units2-is, w.done2-is, dn)
+            (stream-stay known.if-not-done1-then-not-done3.tmp_stack 2 st.state2 st'.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 P1.1 inv.8
+               (subst (λ b. rej_stream st.state2 known.add_domain_separator-seed2.result known.loop-done0.units2 known.loop-done0.sampled2 b (get_or known.if-not-done1-then-not-done3.tmp_stack 2 [])) dn inv2))
+    ] in
+  let back3 : get_or known.if-not-done2-then-not-done3.tmp_stack 3 [] ≡ get_or known.loop-done0.tmp_stack 3 [] = P2.5 3 (λ e. absurd (omega e)) ∙ P1.5 3 (λ e. absurd (omega e)) ∙ P0.5 3 (λ e. absurd (omega e)) in
+  let inv3 = subst (λ r. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 known.loop-done0.done3 r) (sym back3) inv.13 in
+  let P3 : stream_post known.if-not-done2-then-not-done3.tmp_stack known.if-not-done3-then-not-done3.tmp_stack 3 st'.state3 known.add_domain_separator-seed3.result known.if-not-done3-then-not-done3.units3 known.if-not-done3-then-not-done3.sampled3 known.if-not-done3-then-not-done3.done3 known.loop-done0.done3 known.loop-done0.units3 =
+    elim known.if-not-done3-then-not-done3.branch [
+      | inl w ↦
+          let c = w.rejection_sample_less_than_field_modulus-done3-then-not-done3 in
+          let nd = w.if-not-done3-then-not-done3.is in
+          rw (w.sampled3-is, w.units3-is, w.done3-is, nd)
+            (stream-go known.if-not-done2-then-not-done3.tmp_stack known.if-not-done3-then-not-done3.tmp_stack 3 w.element-tmp_stack-9.value w.borrow-rejection_sample_less_than_field_modulus-then-not-done3-3.new st.state3 st'.state3 known.add_domain_separator-seed3.result rs.3 known.loop-done0.units3 known.loop-done0.sampled3
+               w.borrow-rejection_sample_less_than_field_modulus-then-not-done3-2.new w.borrow-rejection_sample_less_than_field_modulus-then-not-done3.new c.result
+               (omega (P0.0, P1.0, P2.0, inv.4)) P2.1 inv.9 w.element-tmp_stack-9.is w.tmp_stack-is
+               (subst (λ b. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 b (get_or known.if-not-done2-then-not-done3.tmp_stack 3 [])) nd inv3)
+               (sq.s3 known.add_domain_separator-seed3.result) known.squeeze_next_block-randomnesses.range-field-3-length c.ensures.value c.ensures.progress c.ensures.twin)
+      | inr w ↦
+          let dn = w.if-not-done3-then-not-done3.is in
+          rw (w.tmp_stack-is, w.sampled3-is, w.units3-is, w.done3-is, dn)
+            (stream-stay known.if-not-done2-then-not-done3.tmp_stack 3 st.state3 st'.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 P2.1 inv.9
+               (subst (λ b. rej_stream st.state3 known.add_domain_separator-seed3.result known.loop-done0.units3 known.loop-done0.sampled3 b (get_or known.if-not-done2-then-not-done3.tmp_stack 3 [])) dn inv3))
+    ] in
+  let some_false : (known.loop-done0.done0 ≡ false) ⊎ ((known.loop-done0.done1 ≡ false) ⊎ ((known.loop-done0.done2 ≡ false) ⊎ (known.loop-done0.done3 ≡ false))) =
+    elim known.after-if-not-done0-2.branch [
+      | inl x ↦ elim x.after-if-not-done0-3.branch [
+          | inl y ↦ elim y.after-if-not-done0-4.branch [
+              | inl z ↦ inl z.if-not-done0.is
+              | inr z ↦ inr (inl z.if-not-done1.is)
+            ]
+          | inr y ↦ inr (inr (inl y.if-not-done2.is))
+        ]
+      | inr x ↦ inr (inr (inr x.if-not-done3.is))
+    ] in
+  elim some_false [
+    | inl f ↦ omega (P0.6, P1.6, P2.6, P3.6, P0.7 f)
+    | inr r1 ↦ elim r1 [
+        | inl f ↦ omega (P0.6, P1.6, P2.6, P3.6, P1.7 f)
+        | inr r2 ↦ elim r2 [
+            | inl f ↦ omega (P0.6, P1.6, P2.6, P3.6, P2.7 f)
+            | inr f ↦ omega (P0.6, P1.6, P2.6, P3.6, P3.7 f)
+          ]
+      ]
+  ]
+
+pub sample-sample_up_to_four_ring_elements_flat-loop-k-preserved {𝓁} : sample-sample_up_to_four_ring_elements_flat-loop-k-preserved-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-loop-k-preserved known =
+  let inv = known.loop-k.invariant in
+  let M = known.loop-k.matrix in
+  let k = known.loop-k.k in
+  let s = known.args.start_index in
+  let T = known.loop-done0.tmp_stack in
+  let Pn = known.borrow-from_i32_array.new in
+  let row = known.element-tmp_stack-9.value in
+  let row_ok : ranged (pos 0) (pos 8380416) row = known.loop-done0.invariant.5 k row known.element-tmp_stack-9.is in
+  let units = units_ranged-from-array (pos 0) (pos 8380416) row Pn.simd_units row_ok known.from_i32_array.ensures.value in
+  let b = units_bounded-of-ranged (pos 0) (pos 8380416) 8380416 _ (grind) (grind) units in
+  let erow : get_or T k [] ≡ row = get_or-of-elem-L T k row known.element-tmp_stack-9.is in
+  let pn : poly Pn ≡ rej_row (get_or T k []) =
+    poly-of-row Pn.simd_units row known.from_i32_array.ensures.len (omega known.ranges-tmp_stack-5.value-length) known.from_i32_array.ensures.value
+      ∙ ap rej_row (sym erow) in
+  let lk : s + k < length M = omega (known.loop-k-test.is, known.loop-k.matrix-keeps_length, known.requires.unnamed-1.1) in
+  let next : (k + 1) % 2 ^ 64 ≡ k + 1 = mod-eq_of_lt (omega (known.loop-k-test.is, known.ranges-loop-k.k, known.requires.unnamed-1.0)) in
+  rw (known.wide_words.address_space, next)
+    ( grind (lengths, inv.0)
+    , polys_bounded-set 8380416 M (s + k) _ inv.1 b
+    , λ j pe lt at.
+        let c : (j ≡ k) ⊎ (j < k) = omega lt in
+        elim c [
+          | inl e ↦
+              let w : pe ≡ Pn = at-written M (s + k) Pn pe lk (subst (λ x. get_elem? (set M (s + k) Pn) x ≡ Some pe) (ap (λ x. s + x) e) at) in
+              rw w (pn ∙ ap (λ x. rej_row (get_or T x [])) (sym e))
+          | inr l ↦ inv.2 j pe l (at-unwritten M (s + k) (s + j) Pn (λ e. absurd (omega (e, l))) at)
+        ]
+    , λ i side.
+        let side' : (i < s) ⊎ (s + k ≤ i) = elim side [ inl a ↦ inl a | inr a ↦ inr (omega a) ] in
+        let ne : (i ≡ s + k) → ⊥ = λ e. elim side [ inl a ↦ absurd (omega (a, e)) | inr a ↦ absurd (omega (a, e)) ] in
+        at_set_other M (s + k) i Pn ne ∙ inv.3 i side'
+    )
+
+pub sample-sample_up_to_four_ring_elements_flat-returns-clause-twin {𝓁} : sample-sample_up_to_four_ring_elements_flat-returns-clause-twin-goal {𝓁}
+sample-sample_up_to_four_ring_elements_flat-returns-clause-twin known l32 k pe lt at =
+  let inv = known.loop-k.invariant in
+  let dinv = known.loop-done0.invariant in
+  let T = known.loop-done0.tmp_stack in
+  let S = known.args.seed.now in
+  let s = known.args.start_index in
+  let C = known.args.columns in
+  let at' : get_elem? known.loop-k.matrix (s + k) ≡ Some pe = subst (λ M. get_elem? M (s + k) ≡ Some pe) known.end-matrix at in
+  let a : poly pe ≡ rej_row (get_or T k []) = inv.2 k pe (omega (lt, known.loop-k-test.is)) at' in
+  let z0 : s ≡ s + 0 = omega in
+  let e0 : known.add_domain_separator-seed0.result ≡ S ++ [ (s + 0) % C, (s + 0) / C ] =
+    known.add_domain_separator-seed0.ensures.value l32 ∙ ap (λ p. S ++ [ p.1, p.0 ]) known.xy.ensures.value
+      ∙ ap (λ x. S ++ [ x % C, x / C ]) z0 in
+  let e1 : known.add_domain_separator-seed1.result ≡ S ++ [ (s + 1) % C, (s + 1) / C ] =
+    known.add_domain_separator-seed1.ensures.value l32 ∙ ap (λ p. S ++ [ p.1, p.0 ]) known.xy-2.ensures.value in
+  let e2 : known.add_domain_separator-seed2.result ≡ S ++ [ (s + 2) % C, (s + 2) / C ] =
+    known.add_domain_separator-seed2.ensures.value l32 ∙ ap (λ p. S ++ [ p.1, p.0 ]) known.xy-3.ensures.value in
+  let e3 : known.add_domain_separator-seed3.result ≡ S ++ [ (s + 3) % C, (s + 3) / C ] =
+    known.add_domain_separator-seed3.ensures.value l32 ∙ ap (λ p. S ++ [ p.1, p.0 ]) known.xy-4.ensures.value in
+  let fin : (j : ℕ) → k ≡ j → rej_row (get_or T j []) ≡ RejNTTPoly (S ++ [ (s + j) % C, (s + j) / C ])
+      → poly pe ≡ RejNTTPoly (S ++ [ (s + k) % C, (s + k) / C ]) =
+    λ j e r. a ∙ ap (λ x. rej_row (get_or T x [])) e ∙ r ∙ ap (λ x. RejNTTPoly (S ++ [ (s + x) % C, (s + x) / C ])) (sym e) in
+  let cases : (k ≡ 0) ⊎ ((k ≡ 1) ⊎ ((k ≡ 2) ⊎ (k ≡ 3))) = omega (lt, known.requires.unnamed-1.0) in
+  elim cases [
+    | inl e ↦ fin 0 e (dinv.10.1 known.if-not-done0.is ∙ ap RejNTTPoly e0)
+    | inr c1 ↦ elim c1 [
+        | inl e ↦ fin 1 e (dinv.11.1 known.if-not-done1.is ∙ ap RejNTTPoly e1)
+        | inr c2 ↦ elim c2 [
+            | inl e ↦ fin 2 e (dinv.12.1 known.if-not-done2.is ∙ ap RejNTTPoly e2)
+            | inr e ↦ fin 3 e (dinv.13.1 known.if-not-done3.is ∙ ap RejNTTPoly e3)
+          ]
+      ]
+  ]

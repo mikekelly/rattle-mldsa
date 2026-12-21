@@ -15,7 +15,7 @@
 //! nested helper `xy` is beside its caller.
 
 use crate::{
-    constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT, SAMPLE_IN_BALL_REJECTION_BOUND},
+    constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT, REJ_NTT_POLY_UNIT_BOUND, SAMPLE_IN_BALL_REJECTION_BOUND},
     encoding,
     hash_functions::portable::{Shake128X4, Shake256, Shake256X4},
     hash_functions::shake128,
@@ -25,29 +25,46 @@ use crate::{
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from native.List use get_elem? };
 
+/// Rattle: libcrux's loop, with the twin's bound (FIPS 204 twin, departure 1): `units` counts the
+/// blocks of 24 bytes read for this polynomial, and after 2^61 of them (2^64 candidates, the
+/// twin's passes) the polynomial is done with what it has. No input comes near that many.
 #[inline(always)]
 fn rejection_sample_less_than_field_modulus(
     randomness: &[u8],
     sampled_coefficients: &mut usize,
+    units: &mut u64,
     out: &mut [i32; 263],
 ) -> bool
     requires { (sampled_coefficients.old < 256) × specs.ranged (pos 0) (pos 8380416) out.old }
-    ensures { (result ≡ false → sampled_coefficients.new < 256) × specs.ranged (pos 0) (pos 8380416) out.new }
+    ensures { (result ≡ false → sampled_coefficients.new < 256) × (units.old ≤ 2 ^ 61 → units.new ≤ 2 ^ 61) × specs.ranged (pos 0) (pos 8380416) out.new }
+    ensures progress { result ≡ false → units.new ≡ units.old + length randomness.now / 24 }
+    ensures twin {
+        (ρ : List ℕ) (T : List ℕ) → randomness.now ≡ specs.G_from ρ (24 * units.old) (length randomness.now)
+            → specs.rej_inv ρ T (24 * units.old) sampled_coefficients.old out.old
+            → specs.rej_inv ρ T (24 * units.new) sampled_coefficients.new out.new
+              × (result ≡ true → specs.rej_row out.new ≡ T)
+    }
 {
     let mut done = false;
 
     for i in 0..randomness.len() / 24 {
         let random_bytes = &randomness[i * 24..i * 24 + 24];
         if !done {
-            let sampled = portable::sample::rejection_sample_less_than_field_modulus(
-                random_bytes,
-                &mut out[*sampled_coefficients..],
-            );
-            *sampled_coefficients += sampled;
-
-            if *sampled_coefficients >= COEFFICIENTS_IN_RING_ELEMENT {
+            if *units >= REJ_NTT_POLY_UNIT_BOUND {
                 done = true;
+            } else {
+                let sampled = portable::sample::rejection_sample_less_than_field_modulus(
+                    random_bytes,
+                    &mut out[*sampled_coefficients..],
+                );
+                *sampled_coefficients += sampled;
+                *units += 1;
+
+                if *sampled_coefficients >= COEFFICIENTS_IN_RING_ELEMENT {
+                    done = true;
+                }
             }
         }
     }
@@ -56,13 +73,19 @@ fn rejection_sample_less_than_field_modulus(
 }
 
 #[inline(always)]
-fn generate_domain_separator((row, column): (u8, u8)) -> u16 {
+// Rattle: libcrux destructures the pair in the parameter; here a `let` does, so that the
+// contract can name it.
+fn generate_domain_separator(indices: (u8, u8)) -> u16
+    ensures { result ≡ indices.1 + 256 * indices.0 }
+{
+    let (row, column) = indices;
     (column as u16) | ((row as u16) << 8)
 }
 
 #[inline(always)]
 pub(crate) fn add_domain_separator(slice: &[u8], indices: (u8, u8)) -> [u8; 34]
     requires { length slice.now ≤ 32 }
+    ensures { length slice.now ≡ 32 → result ≡ slice.now ++ [ indices.1, indices.0 ] }
 {
     let mut out = [0u8; 34];
 
@@ -80,6 +103,7 @@ pub(crate) fn add_domain_separator(slice: &[u8], indices: (u8, u8)) -> [u8; 34]
 // Rattle: libcrux nests this function in sample_up_to_four_ring_elements_flat.
 fn xy(index: usize, width: usize) -> (u8, u8)
     requires { (0 < width) × (width ≤ 256) × (index / width < 256) }
+    ensures { result ≡ (index / width, index % width) }
 {
     ((index / width) as u8, (index % width) as u8)
 }
@@ -92,8 +116,7 @@ fn xy(index: usize, width: usize) -> (u8, u8)
 /// `tmp_stack[i]`, the ring element is written to `matrix` at the
 /// provided index in `indices[i]`.
 /// `rand_stack` is a working buffer that holds initial Shake output.
-#[partial]
-#[never_panics]
+/// Rattle: total, as each stream stops at the twin's bound (`rejection_sample_less_than_field_modulus`).
 #[inline(always)]
 pub(crate) fn sample_up_to_four_ring_elements_flat(
     columns: usize,
@@ -112,8 +135,23 @@ pub(crate) fn sample_up_to_four_ring_elements_flat(
     requires { specs.rows_ranged (pos 0) (pos 8380416) tmp_stack.old × specs.polys_bounded 8380416 matrix.old }
     ensures { specs.rows_ranged (pos 0) (pos 8380416) tmp_stack.new × specs.polys_bounded 8380416 matrix.new }
     ensures { (length tmp_stack.new ≡ 4) × (length matrix.new ≡ length matrix.old) }
+    ensures twin {
+        length seed.now ≡ 32 → (k : ℕ) (pe : types.polynomial-PolynomialRingElement) → k < elements_requested
+            → get_elem? matrix.new (start_index + k) ≡ Some pe
+            → specs.poly pe ≡ fips.RejNTTPoly (seed.now ++ [ (start_index + k) % columns, (start_index + k) / columns ])
+    }
+    ensures others {
+        (i : ℕ) → (i < start_index) ⊎ (start_index + elements_requested ≤ i) → get_elem? matrix.new i ≡ get_elem? matrix.old i
+    }
 {
     // Rattle: libcrux's `debug_assert!(elements_requested <= 4)` is a `requires`.
+
+    // Rattle: not in libcrux. Each buffer starts as zeros, as the twin's polynomial does; only a
+    // polynomial stopped by the twin's bound keeps any of them.
+    tmp_stack[0] = [0i32; 263];
+    tmp_stack[1] = [0i32; 263];
+    tmp_stack[2] = [0i32; 263];
+    tmp_stack[3] = [0i32; 263];
 
     let seed0 = add_domain_separator(seed, xy(start_index, columns));
     let seed1 = add_domain_separator(seed, xy(start_index + 1, columns));
@@ -137,24 +175,30 @@ pub(crate) fn sample_up_to_four_ring_elements_flat(
     let mut sampled2 = 0;
     let mut sampled3 = 0;
 
-    let mut done0 = rejection_sample_less_than_field_modulus(rand_stack0, &mut sampled0, &mut tmp_stack[0]);
-    let mut done1 = rejection_sample_less_than_field_modulus(rand_stack1, &mut sampled1, &mut tmp_stack[1]);
-    let mut done2 = rejection_sample_less_than_field_modulus(rand_stack2, &mut sampled2, &mut tmp_stack[2]);
-    let mut done3 = rejection_sample_less_than_field_modulus(rand_stack3, &mut sampled3, &mut tmp_stack[3]);
+    // Rattle: the blocks of 24 bytes read for each polynomial, for the twin's bound.
+    let mut units0: u64 = 0;
+    let mut units1: u64 = 0;
+    let mut units2: u64 = 0;
+    let mut units3: u64 = 0;
+
+    let mut done0 = rejection_sample_less_than_field_modulus(rand_stack0, &mut sampled0, &mut units0, &mut tmp_stack[0]);
+    let mut done1 = rejection_sample_less_than_field_modulus(rand_stack1, &mut sampled1, &mut units1, &mut tmp_stack[1]);
+    let mut done2 = rejection_sample_less_than_field_modulus(rand_stack2, &mut sampled2, &mut units2, &mut tmp_stack[2]);
+    let mut done3 = rejection_sample_less_than_field_modulus(rand_stack3, &mut sampled3, &mut units3, &mut tmp_stack[3]);
 
     while !done0 || !done1 || !done2 || !done3 {
         let randomnesses = state.squeeze_next_block();
         if !done0 {
-            done0 = rejection_sample_less_than_field_modulus(&randomnesses.0, &mut sampled0, &mut tmp_stack[0]);
+            done0 = rejection_sample_less_than_field_modulus(&randomnesses.0, &mut sampled0, &mut units0, &mut tmp_stack[0]);
         }
         if !done1 {
-            done1 = rejection_sample_less_than_field_modulus(&randomnesses.1, &mut sampled1, &mut tmp_stack[1]);
+            done1 = rejection_sample_less_than_field_modulus(&randomnesses.1, &mut sampled1, &mut units1, &mut tmp_stack[1]);
         }
         if !done2 {
-            done2 = rejection_sample_less_than_field_modulus(&randomnesses.2, &mut sampled2, &mut tmp_stack[2]);
+            done2 = rejection_sample_less_than_field_modulus(&randomnesses.2, &mut sampled2, &mut units2, &mut tmp_stack[2]);
         }
         if !done3 {
-            done3 = rejection_sample_less_than_field_modulus(&randomnesses.3, &mut sampled3, &mut tmp_stack[3]);
+            done3 = rejection_sample_less_than_field_modulus(&randomnesses.3, &mut sampled3, &mut units3, &mut tmp_stack[3]);
         }
     }
 

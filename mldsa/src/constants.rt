@@ -37,6 +37,9 @@ pub(crate) const REJECTION_SAMPLE_BOUND_SIGN: usize = 814;
 // same pass, so that each computes the twin's function on every input, and terminates.
 // SampleInBall: after 2^64 rejected bytes for one position, the next byte is taken.
 pub(crate) const SAMPLE_IN_BALL_REJECTION_BOUND: u128 = 1 << 64;
+// RejNTTPoly: after 2^61 blocks of 24 bytes for one polynomial (2^64 candidates of 3 bytes), the
+// polynomial is what has been accepted, with zeros after.
+pub(crate) const REJ_NTT_POLY_UNIT_BOUND: u64 = 1 << 61;
 
 /// The length of `context` is serialized to a single `u8`.
 pub(crate) const CONTEXT_MAX_LEN: usize = 255;

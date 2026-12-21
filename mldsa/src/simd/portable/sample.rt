@@ -12,11 +12,19 @@
 use crate::constants::FIELD_MODULUS;
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 #[inline(always)]
 pub fn rejection_sample_less_than_field_modulus(randomness: &[u8], out: &mut [i32]) -> usize
     requires { length randomness.now / 3 ≤ length out.old }
     ensures { (result ≤ length randomness.now / 3) × specs.kept_or_in (pos 0) (pos 8380416) out.old out.new }
+    ensures twin {
+        (ρ : List ℕ) (T : List ℕ) (q : ℕ) (s : ℕ) (pre : List ℤ) → length pre ≡ s
+            → randomness.now ≡ specs.G_from ρ q (length randomness.now)
+            → q / 3 + length randomness.now / 3 ≤ fips.fuel
+            → specs.rej_inv ρ T q s (pre ++ out.old)
+            → specs.rej_inv ρ T (q + 3 * (length randomness.now / 3)) (s + result) (pre ++ out.new)
+    }
 {
     let mut sampled = 0;
 

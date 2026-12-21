@@ -3,8 +3,9 @@
 // Modified for Rattle, 2026-12-20: see docs/PORTING.md.
 
 //! Rattle: libcrux's `X4Sampler` trait picks a backend; only the portable one is ported, and its
-//! `matrix_flat` is the function here. Both functions call the rejection samplers, whose loops
-//! are not proved to end, so they are `#[partial]` and `#[never_panics]`.
+//! `matrix_flat` is the function here. `sample_s1_and_s2` calls RejBoundedPoly's sampler, whose
+//! loop is not proved to end, so it is `#[partial]` and `#[never_panics]`; `matrix_flat` calls
+//! RejNTTPoly's, which stops at the twin's bound, and is total.
 
 use crate::{
     constants::Eta,
@@ -13,12 +14,17 @@ use crate::{
     sample::{sample_four_error_ring_elements, sample_up_to_four_ring_elements_flat},
 };
 
-#[partial]
-#[never_panics]
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from native.List use get_elem? };
+
 #[inline(always)]
 pub(crate) fn matrix_flat(columns: usize, seed: &[u8], matrix: &mut [PolynomialRingElement])
     requires { (0 < columns) × (columns ≤ 256) × (length matrix.old ≤ 56) × (length seed.now ≤ 32) × specs.polys_bounded 8380416 matrix.old }
     ensures { specs.polys_bounded 8380416 matrix.new }
+    ensures twin {
+        length seed.now ≡ 32 → (k : ℕ) (pe : types.polynomial-PolynomialRingElement) → get_elem? matrix.new k ≡ Some pe
+            → specs.poly pe ≡ fips.RejNTTPoly (seed.now ++ [ k % columns, k / columns ])
+    }
 {
     let mut rand_stack0 = [0u8; shake128::FIVE_BLOCKS_SIZE];
     let mut rand_stack1 = [0u8; shake128::FIVE_BLOCKS_SIZE];
