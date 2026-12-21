@@ -16,7 +16,10 @@ Rattle publishes no binaries, so build its compiler from source. Clone
 
 It takes hours. Its build is reproducible, so `../rattle/rattle/build/rattle` should have
 SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Bazel fetches
-rattle-sha3 itself, at the commit pinned in `MODULE.bazel`.
+rattle-sha3 itself, at the commit pinned in `MODULE.bazel`: `74185faa48d6`, the programme's pin,
+whose sponge and one-shot functions carry functional contracts against the FIPS 202 twin (the
+earlier pin, `4a6ba8d`, predated them; the code is the same, and the driver built at either
+commit is byte for byte the same executable).
 
 Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
 
@@ -32,7 +35,8 @@ The first build also checks the proofs of Rattle's standard library and of rattl
 3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
 `bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
 minutes on 8 cores for us. The driver built here has SHA-256
-`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf`. Settings for one machine,
+`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf` (rebuilt at the rattle-sha3
+pin `74185fa` on 21 December 2026, with the counts of [TESTING.md](TESTING.md) unchanged). Settings for one machine,
 such as `--jobs`, go in an untracked `user.bazelrc`. While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
 known-answer tests, run `python3 -I tools/antt_kats_204.py`.
