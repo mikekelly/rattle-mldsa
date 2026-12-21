@@ -1,0 +1,72 @@
+# Tests, known answers and planted bugs
+
+The evidence beyond the proofs: the test suites that run on the verified driver, the twin's
+known answers and what they miss, and the bugs planted to show that the checks can fail.
+[CLAIMS.md](CLAIMS.md) says what each of these supports.
+
+## The tests
+
+All run on the verified driver (`bazel-bin/cli/mldsacli`), and all pass. The counts for
+`tests/vectors.py` are driver checks (a request and its answer); one source vector can give more
+than one. Those for `tests/openssl.py` are its assertions, each about an answer of the driver or
+of OpenSSL, and the script fails unless every round makes all 21 of them.
+
+| Suite | ML-DSA-65 | ML-DSA-87 | What it covers |
+|---|---|---|---|
+| NIST ACVP (`tests/vectors.py`) | 70 | 70 | key generation (25); signing through the external, pure interface with a context, deterministic (15) and hedged with ACVP's rnd (15); verification (15) |
+| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused with `ContextTooLongError`), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused with `InvalidSigningKey`), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
+| Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed: the answer must be a well-formed signature, which these tests don't check further), or to −η − 1 or the lowest value the encoding allows (refused with `InvalidSigningKey`) |
+| C2SP CCTV accumulated test | 100 and 10,000 key pairs | 100 and 10,000 | over deterministic key pairs from a SHAKE-128 stream, a hash of each verification key and of a deterministic signature of the empty message, with a check that each signature verifies |
+| OpenSSL 3.5 interoperability (`tests/openssl.py`) | 525 per seed | 525 per seed | 25 rounds from a seeded generator, each with a fresh ξ: equal verification and signing keys; equal signatures, deterministic with the empty context and with one of 1 to 255 bytes, and hedged with a given rnd (OpenSSL's `test-entropy`), over messages of 0 to 8192 bytes; each side verifying the other's; a bit of the signature, the message or the context changed, rejected by both; a 256-byte context, refused by both (the driver's `sign` with `ContextTooLongError`, OpenSSL by rejecting the parameter) |
+
+The driver reproduces CCTV's published hashes for 100 and 10,000 tests of both sets
+(`testdata/cctv/PROVENANCE.md`): `accumulate 65 10000` gives
+`5ff5e196f0b830c3b10a9eb5358e7c98a3a20136cb677f3ae3b90175c3ace329` and `accumulate 87 10000`
+gives `80a8cf39317f7d0be0e24972c51ac152bd2a3e09bc0c32ce29dd82c4e7385e60`, in 7.7 s and 9.3 s.
+
+## Not run
+
+Not run, since the API doesn't offer them: ACVP's HashML-DSA groups (45 vectors a set),
+its internal-interface groups (90 a set), Wycheproof's tests that give only μ (27 a set), and
+everything for ML-DSA-44.
+
+## The twin's known answers, and what they miss
+
+The 129 theorems are each checked by AnTT's
+kernel running the twin on the vector, or, for a whole function too costly for one `refl`, by
+joining such theorems at its hashes and samples. They cover key generation, deterministic and
+hedged signing (with passes of the signing loop rejected by ‖z‖∞, by ‖r₀‖∞ and by the count of
+1's in h), verification of valid and modified signatures, and HintBitUnpack's refusals. No
+answer rejects a pass for ‖ct₀‖∞ ≥ γ₂ (that branch is checked by reading alone; for ML-DSA-65
+and ML-DSA-87 no pass can be, since c has τ coefficients ±1 and t₀'s are at most 2^12 in size,
+so ‖ct₀‖∞ ≤ 2^12·τ, 200,704 or 245,760, below γ₂ = 261,888; for ML-DSA-44 it can be), runs a message
+that is not a whole number of bytes, or runs ML-DSA-44's signing or verifying, HashML-DSA (not
+defined) or the external-μ interface ([SPEC-REVIEW.md](SPEC-REVIEW.md#evidence-beyond-the-reading)).
+
+## Planted bugs
+
+By hand during development (the patches are not in this repository), each
+of these failed the proof check, and was reverted:
+
+- signing that accepts a hint with ω + 1 ones (`ones_in_hint > max_ones_in_hint + 1`): the
+  loop invariant that a found hint has at most ω ones fails, and with it the encoder's
+  precondition, whose writes would leave the hint section;
+- the mask sampled into `mask[0..rows_in_a]` instead of `mask[0..columns_in_a]`: the slice's
+  bounds (ML-DSA-87 has 8 rows and 7 columns) and the sampler's length precondition fail;
+- Decompose's corner case dropped (`result & 31` for `result & 15`, so r1 = 16 is kept): the
+  proof that r1 is in [0, 15], which the 4-bit commitment encoding needs, no longer checks;
+- the signature decoder without its check that a row's hint count is at most ω: two
+  out-of-bounds reads of the hint section (Wycheproof's "too many hints" vectors) fail to
+  prove;
+- the key policy's bound for η = 2 set to 4 instead of 3, and its two results joined with `||`
+  instead of `&&`: each fails the check's contract.
+
+Twenty-six bugs that keep the code memory-safe and in range but break a functional contract (a
+wrong Montgomery constant, UseHint taking r₀ ≥ 0 for r₀ > 0, Power2Round and Decompose's
+corrections off by one, a norm check against bound − 1, swapped nibbles, shifts off by one,
+units or chunks taken in the wrong order, a t1 encoder that stops after half its bytes, a hint
+decoder that accepts repeated indices, and others) each failed the build, and so did a contract restated wrongly (2^-32 + 1 for 2^-32)
+([PROOFS.md](PROOFS.md) has the table). Ten bugs planted in the twin (a wrong 2^d or
+γ₂, M′ without the context's length, wrong counters in the signing loop and ExpandMask, the XOF
+read one bit late, and others) each failed its known answers
+([SPEC-REVIEW.md](SPEC-REVIEW.md) has the table).

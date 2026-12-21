@@ -1,0 +1,38 @@
+# Reproducing the build and the tests
+
+How to build Rattle's compiler at the pinned commit, check this repository's proofs, and run
+every test, with the hashes and times that we measured.
+
+Rattle publishes no binaries, so build its compiler from source. Clone
+[anthropics/rattle](https://github.com/anthropics/rattle) next to this repository, as
+`../rattle`, check out commit `3237c1496`, and follow its
+[README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md)
+(an x86-64 Linux host with AVX2, rustup, GCC and GNU tools). In `../rattle/rattle`:
+
+```sh
+(cd ../antt && rustup target add x86_64-unknown-linux-musl)
+./bootstrap.sh
+```
+
+It takes hours. Its build is reproducible, so `../rattle/rattle/build/rattle` should have
+SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Bazel fetches
+rattle-sha3 itself, at the commit pinned in `MODULE.bazel`.
+
+Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
+
+```sh
+bazel build //fips204 //mldsa //cli:mldsacli          # exit 0: the proofs check, and the driver has its verdict
+bazel build //fips204/kats:fips204_kats                # the twin's 129 known answers: about 10 minutes on 8 cores
+python3 -I tests/vectors.py bazel-bin/cli/mldsacli     # ACVP, Wycheproof, key policy and CCTV
+python3 -I tests/openssl.py bazel-bin/cli/mldsacli     # interoperability: needs OpenSSL 3.5 or later
+echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
+```
+
+The first build also checks the proofs of Rattle's standard library and of rattle-sha3: about
+3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
+`bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
+minutes on 8 cores for us. The driver built here has SHA-256
+`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf`. Settings for one machine,
+such as `--jobs`, go in an untracked `user.bazelrc`. While editing proofs,
+`bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
+known-answer tests, run `python3 -I tools/antt_kats_204.py`.

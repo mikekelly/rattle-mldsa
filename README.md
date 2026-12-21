@@ -1,11 +1,82 @@
 # rattle-mldsa
 
-ML-DSA-65 and ML-DSA-87 (FIPS 204) in [Rattle](https://github.com/anthropics/rattle), ported
-from the portable implementation of Cryspen's
+ML-DSA-65 and ML-DSA-87, the post-quantum signature scheme of
+[FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), written in
+[Rattle](https://github.com/anthropics/rattle): a Rust dialect whose programs carry
+machine-checked proofs, checked by its proof assistant, AnTT.
+
+The code is ported from the portable implementation of Cryspen's
 [libcrux-ml-dsa](https://github.com/cryspen/libcrux/tree/ba253df469d8/libcrux-ml-dsa)
-(version 0.0.13), with a specification of FIPS 204 written in AnTT, Rattle's proof assistant,
-from the standard itself (the twin). SHA-3 and SHAKE come from
+(version 0.0.13). Beside it is a specification of FIPS 204 written in AnTT from the standard
+itself (the twin), which the proofs and known answers cite. SHA-3 and SHAKE come from
 [rattle-sha3](https://github.com/mikekelly/rattle-sha3).
+
+**Status:** research code. It has not been audited, constant time is not proved, and the top
+level (key generation, signing, verification) is tested only. Read
+[the claims](docs/CLAIMS.md) before relying on it.
+
+## At a glance
+
+- **Proved:** safety. All of `mldsa` is `#[total]` (no panic, every index in bounds, no
+  overflow, every loop ends) except the three rejection samplers and their callers, the eight
+  public functions among them. Those are `#[partial]` and `#[never_panics]`: they never panic,
+  but their termination is not proved.
+- **Proved** (the `prove!`s: checked, not claimed): the coefficient bounds that libcrux's
+  annotations state, and those that libcrux leaves unproved, hold.
+- **Proved:** the arithmetic, rounding, hint, norm-check and encoding kernels compute the
+  twin's functions (Montgomery and Barrett reduction, Power2Round, Decompose, UseHint, the bit
+  packings, pkEncode, sigEncode and sigDecode, and more). Two kinds of clause carry a premise
+  that their callers' contracts don't discharge; MakeHint, the NTT and its inverse, the samplers,
+  and skEncode and skDecode as wholes have no functional contract.
+- **Proved:** the test driver's MIR meets the contract of every call it makes, and every run of
+  its executable has no undefined behavior, for any input. The tests run that executable.
+- **Proved**, by `refl`: the twin gives the published answers in 129 theorems, from NIST ACVP,
+  Wycheproof, FIPS 204's tables and libcrux's unit tests.
+- **Reviewed** line by line: the twin says what FIPS 204 says, on inputs of the lengths that
+  FIPS 204 states, and given that its unbounded loops end within 2^64 passes.
+- **Tested only:** key generation, signing and verification give FIPS 204's outputs (NIST ACVP,
+  Wycheproof and C2SP CCTV's accumulated hashes all pass). These have no functional contract
+  yet.
+- **Tested only:** interoperability with OpenSSL 3.5's ML-DSA. From the same seed both make the
+  same keys and byte-identical deterministic and hedged signatures, and each verifies the
+  other's.
+
+These are summaries. [docs/CLAIMS.md](docs/CLAIMS.md) has each claim in full, with its
+qualifications, and says what you must read and trust to believe it.
+
+## Quick start
+
+You need an x86-64 Linux host with AVX2, and Rattle's compiler, which is built from source
+(Rattle publishes no binaries):
+
+1. Clone [anthropics/rattle](https://github.com/anthropics/rattle) next to this repository, as
+   `../rattle`, and check out commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`.
+2. Build its compiler by following its
+   [README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md).
+   In `../rattle/rattle`, that comes to
+   `(cd ../antt && rustup target add x86_64-unknown-linux-musl)` and then `./bootstrap.sh`.
+   It takes hours. The build is reproducible, so `../rattle/rattle/build/rattle` should have
+   SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`.
+3. Install [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`. Bazel fetches
+   rattle-sha3 itself.
+
+Then check the proofs and run the tests:
+
+```sh
+bazel build //fips204 //mldsa //cli:mldsacli          # exit 0: the proofs check, and the driver has its verdict
+bazel build //fips204/kats:fips204_kats                # the twin's 129 known answers (about 10 minutes)
+python3 -I tests/vectors.py bazel-bin/cli/mldsacli     # ACVP, Wycheproof, key policy and CCTV
+python3 -I tests/openssl.py bazel-bin/cli/mldsacli     # interoperability: needs OpenSSL 3.5 or later
+echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
+```
+
+A build that exits 0 means that every proof checked. Each test script prints one line per
+suite, of the form `ML-DSA-65 Wycheproof: N of N driver checks passed`, and exits 0 only if
+every check passed. `bazel build //...` builds everything.
+[docs/REPRODUCING.md](docs/REPRODUCING.md) has the full steps, the expected hashes and the
+build times.
+
+## Using it
 
 The API is deterministic: the caller supplies the randomness.
 
@@ -21,148 +92,36 @@ ml_dsa_65::verify(verification_key: &[u8; 1952], message: &[u8], context: &[u8],
 // and signatures of 4627
 ```
 
-`generate_key_pair` is ML-DSA.KeyGen_internal (FIPS 204, Algorithm 6) on the 32-byte seed ξ.
-`sign` is ML-DSA.Sign (Algorithm 2), pure ML-DSA, with M′ = 0 ‖ |ctx| ‖ ctx ‖ M and the
-caller's `randomness` as rnd: all zeros gives the deterministic variant, and fresh random bytes
-the hedged one. `sign_from_seed` signs with the signing key that `seed` expands to. `verify` is
-ML-DSA.Verify (Algorithm 3). A context longer than 255 bytes is an error from both, never a
-panic. Signing also fails, with `RejectionSamplingError`, if all 814 attempts of its rejection
-loop are rejected. FIPS 204 (Appendix C) puts the probability of that at most 2^-256, under its
-analysis's assumptions about the values that signing samples: a bound from the standard, not
-a theorem about this code or about every input that a caller can give it.
-HashML-DSA, ML-DSA-44 and the internal interface (signing a given M′ or μ) are not provided.
+`generate_key_pair` is ML-DSA.KeyGen_internal (FIPS 204, Algorithm 6), `sign` is ML-DSA.Sign
+(Algorithm 2, pure ML-DSA with a context), and `verify` is ML-DSA.Verify (Algorithm 3). With
+all-zero `randomness`, signing is the deterministic variant; with fresh random bytes, the hedged
+one. HashML-DSA, ML-DSA-44 and the internal interface (signing a given M′ or μ) are not provided.
 
-`sign` returns `InvalidSigningKey` if s1 or s2 in the expanded signing key holds a coefficient
-outside [-η, η]. That narrows the keys it accepts beyond FIPS 204, which doesn't require the
-check, and beyond libcrux, which signs with them ([docs/PORTING.md](docs/PORTING.md#the-key-policy-s1-and-s2-in--η-η)).
-t0 needs no check: every encoding of it decodes in range. Verification checks the hint encoding
-and the bound on z.
+Three things to know before building on it, each set out in [docs/USAGE.md](docs/USAGE.md):
 
-These are deterministic primitives. Key generation is FIPS 204's internal interface (§6.1), and
-signing takes rnd from its caller. §6 says that, other than for testing, the internal
-key-generation and signing interfaces should not be made available to applications, since the
-random values that key generation and signing need shall be generated by the cryptographic
-module. §3.6.1 asks for ξ fresh from an approved random bit generator with a security strength of
-at least 192 bits for ML-DSA-65 and 256 bits for ML-DSA-87 (and for hedged signing's rnd, ideally,
-from an approved one too), and §3.6.3 that potentially sensitive intermediate data be destroyed
-as soon as it is no longer needed. So this library is a component for building a module (which
-must draw fresh randomness from an approved generator and wipe intermediates), not a module
-itself. This repository does not establish FIPS module compliance or validation.
+- It is a component for building a module, not a module itself: the caller must draw fresh
+  randomness from an approved generator. This repository does not establish FIPS module
+  compliance or validation.
+- The library erases nothing, and nothing about erasure is verified.
+- `sign` refuses keys whose s1 or s2 is out of range (`InvalidSigningKey`), which narrows the
+  keys it accepts beyond FIPS 204 and beyond libcrux.
 
-Nor does the library erase anything, and nothing about erasure is verified. `sign_from_seed`
-expands the seed into a signing key in a local array, and key generation and signing keep s1,
-s2, t0, the mask y and other intermediates in local arrays that the caller never sees. So a
-caller that wipes its own seed, key and signature buffers has not destroyed those copies: a
-module built on this library has to account for them.
+The test driver, `cli/mldsacli`, answers one request per line on stdin (`keygen`, `sign`,
+`sign-seed`, `verify`, `accumulate`); [its protocol](docs/USAGE.md#the-drivers-protocol) is in
+the same document.
 
-## What is proved, and what is only tested
+## Documentation
 
-Each library passes Rattle's proof check and declares no axioms. A library's contracts count
-once a proved program uses them (the threat model's
-["Unlinked libraries"](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#known-holes)).
-The test driver, `cli/mldsacli`, is such a program: it calls every public function, and has a
-verdict. Its MIR is proved with the library's contracts holding at every call it makes, and its
-executable refines its MIR (Rattle's
-[backend theorem](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/refinement/README.md):
-every fair run of the driver's executable corresponds to a fair run of its MIR, unless the
-process is killed; the runtime's own memory/thread/waiting calls aside; resource-exhaustion
-aborts allowed). Rattle's
-[guarantee](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-a-verified-build-guarantees)
-is that every run of that executable has no undefined behavior, for any input (it may still
-abort if it runs out of a resource such as stack). That executable is the one that the tests
-run; what it prints is checked by the tests.
-
-| Claim | Status | Where |
-|---|---|---|
-| All of `mldsa` is `#[total]` except the three rejection samplers whose loops have no bound (RejNTTPoly, RejBoundedPoly and SampleInBall) and their callers: no panic, every index in bounds, no overflow, every loop ends. The samplers and their callers, the eight public functions among them, are `#[partial]` and `#[never_panics]`: they never panic, but their termination is not proved. Signing starts at most 814 rejection-sampling attempts: the bounds on its attempt counter (at most 814) and on the mask's domain separator (at most 7 per attempt) are proved, and if the samplers return, the loop ends with a signature or `RejectionSamplingError`. That signing terminates is not proved | **Proved** | `mldsa/src/`, `mldsa/proofs/` |
-| The coefficient bounds that libcrux's hax annotations and `debug_assert!`s state hold, as a `requires`, `ensures`, loop invariant or `prove!`: the NTT's bound after each layer, the inverse NTT's, Montgomery and Barrett reduction's, the ranges of Power2Round, Decompose, the hints and every decoder; and also the bounds that libcrux leaves unproved (its matrix products and the generic layers), such as \|A·ŝ1 + s2\| ≤ 4,211,182 and, for a signature that signing returns, z in (−γ1, γ1] and at most ω ones in the hint, so that the encoder stays in its section. Those stated as a `requires`, `ensures` or loop invariant are part of the theorems. A `prove!` is a hint that Rattle's generated proof must discharge where it is reached, but by Rattle's threat model ("What isn't claimed") it is no part of any theorem | **Proved** (the `prove!`s: checked, not claimed) | `mldsa/src/`, `mldsa/proofs/`; [docs/PORTING.md](docs/PORTING.md) lists them |
-| The key policy's check, `secret_vectors_in_range`, which signing runs on s1 and s2 between decoding them and their NTT, returns true exactly when every decoded coefficient is in [-η, η]. That signing returns `InvalidSigningKey` when the check fails, and only then, is not in any contract: `sign_internal`, `sign_mut` and the public `sign` have no functional postcondition. It is read in the code (one `if` on the check's result) and tested (the key-policy and Wycheproof tests below) | **Proved** for the check; reviewed and tested for its use by `sign` | `mldsa/src/ml_dsa_generic.rt` (`secret_vectors_in_range`) |
-| The driver's MIR meets the contract of every call it makes into `mldsa`, `sha3` and `keccak`, and every run of its executable, which refines that MIR, has no undefined behavior, for any input | **Proved**: the driver's verdict | `cli/` |
-| The twin (FIPS 204 in AnTT, written from FIPS 204) gives the published answers in 129 theorems: whole-function values (ML-DSA.KeyGen_internal, ML-DSA.KeyGen, ML-DSA.Sign, ML-DSA.Sign_internal, ML-DSA.Verify, ML-DSA.Verify_internal) from NIST ACVP and Wycheproof for ML-DSA-65 and ML-DSA-87 (and an ML-DSA-44 key generation), and component values from FIPS 204's tables and Appendix B, libcrux's unit tests and chosen edge cases. Several theorems can come from one vector; [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) lists them | **Proved**, by `refl` (whole functions by joining proved pieces), under AnTT's default step limit | `fips204/kats/` |
-| The twin's BitsToBytes and BytesToBits equal those of rattle-sha3's FIPS 202 twin (on every bit string whose length is a multiple of 8, and every byte string) | **Proved** | `fips204/specs/Conversions.antt` |
-| The twin says what FIPS 204 says, on inputs of the lengths that FIPS 204 states, and given that its unbounded loops (the three samplers and the signing loop) end within 2^64 passes, where the twin's stop; no known answer comes near that bound. Where FIPS 204 casts an integer into ℤ_q, the twin holds its residue | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
-| The arithmetic, rounding, hint, norm-check and encoding kernels compute the twin's functions: Montgomery reduction and multiplication (times 2^-32 in ℤ_q), Barrett reduction, add, subtract and the shift by 2^d, as residues mod q; a polynomial's AddNTT, subtraction and MultiplyNTT (times 2^-32), and a vector's sum and difference; Power2Round, Decompose and UseHint per coefficient (for every parameter set with γ₂ = (q − 1)/32); the infinity-norm checks, exactly, and per SIMD unit against the twin's \|w mod± q\|; every SIMD unit's and every polynomial's encoding of t1, t0, s1 and s2 (η = 2 and 4), z and w1, and decoding of t1, t0, s1, s2 and z, as the twin's SimpleBitPack, BitPack, SimpleBitUnpack and BitUnpack; w1Encode; pkEncode and pkDecode's t1; skDecode's s1 and s2; sigEncode, with HintBitPack; and sigDecode, with HintBitUnpack and its refusals (the decoder fails exactly when the twin's sigDecode gives ⊥). MakeHint, the NTT, the inverse NTT (and so the matrix–vector products), the samplers, and skEncode and skDecode as wholes have no functional contract | **Proved**: contracts in `mldsa/src/` cite the twin as `fips`. [docs/PROOFS.md](docs/PROOFS.md) lists each, with what it means in FIPS 204's terms and how it is proved. Two kinds of clause carry a premise that their callers' contracts don't discharge. The norm checks' exact clause (the stored integers against the bound) holds at every call, but their reading as the twin's ‖w mod± q‖∞ assumes coefficients within ±4,190,208, (q − 1)/2: verification's check of z (within 524,288) and the key check (within 11) establish that, but signing's checks of z, r₀ and ct₀ have only the bounds 4,735,466, 4,473,066 and 4,211,178. And sigEncode's and the hint decoder's clauses assume that the hint section, or the hint array, is all zeros on entry, as a premise of the clause, not a `requires`: `sign` and `sign_from_seed` clear the signature and `verify` starts from a zero hint array, which is read in the code, not proved | `mldsa/src/`, `mldsa/proofs/` |
-| Key generation, signing and verification give FIPS 204's outputs, and so do the samplers, the NTT and the SHAKE wrappers that they use | **Tested only**: these have no functional contract yet (some of the kernels that they are built from do) | `tests/` |
-| The driver interoperates with OpenSSL 3.5's ML-DSA, an independent implementation: from the same ξ both make the same keys and the same deterministic and hedged signatures, each verifies the other's, and both reject changed signatures, messages and contexts and refuse a 256-byte context | **Tested only**: on inputs from a seeded generator, and agreement with one other implementation is evidence, not proof | `tests/openssl.py` |
-
-## The tests
-
-All run on the verified driver (`bazel-bin/cli/mldsacli`), and all pass. The counts for
-`tests/vectors.py` are driver checks (a request and its answer); one source vector can give more
-than one. Those for `tests/openssl.py` are its assertions, each about an answer of the driver or
-of OpenSSL, and the script fails unless every round makes all 21 of them.
-
-| Suite | ML-DSA-65 | ML-DSA-87 | What it covers |
-|---|---|---|---|
-| NIST ACVP (`tests/vectors.py`) | 70 | 70 | key generation (25); signing through the external, pure interface with a context, deterministic (15) and hedged with ACVP's rnd (15); verification (15) |
-| Wycheproof | 405 | 418 | signing from a seed and from an expanded key: deterministic, hedged, empty and longest contexts, contexts of 256 bytes (refused with `ContextTooLongError`), keys of the wrong length, keys with s1 or s2 out of range (`InvalidPrivateKey`, refused with `InvalidSigningKey`), boundary cases and long runs of the rejection loop; key generation from each seed, checked against the published key; verification: modified signatures, hints out of order, repeated, with non-zero padding or more than ω, z out of range, zero public keys, a missing reduction, and keys and signatures of the wrong length |
-| Key policy | 8 | 8 | keys made from an ACVP key with the first coefficient of s1, or of s2, set to η or −η (signed: the answer must be a well-formed signature, which these tests don't check further), or to −η − 1 or the lowest value the encoding allows (refused with `InvalidSigningKey`) |
-| C2SP CCTV accumulated test | 100 and 10,000 key pairs | 100 and 10,000 | over deterministic key pairs from a SHAKE-128 stream, a hash of each verification key and of a deterministic signature of the empty message, with a check that each signature verifies |
-| OpenSSL 3.5 interoperability (`tests/openssl.py`) | 525 per seed | 525 per seed | 25 rounds from a seeded generator, each with a fresh ξ: equal verification and signing keys; equal signatures, deterministic with the empty context and with one of 1 to 255 bytes, and hedged with a given rnd (OpenSSL's `test-entropy`), over messages of 0 to 8192 bytes; each side verifying the other's; a bit of the signature, the message or the context changed, rejected by both; a 256-byte context, refused by both (the driver's `sign` with `ContextTooLongError`, OpenSSL by rejecting the parameter) |
-
-The driver reproduces CCTV's published hashes for 100 and 10,000 tests of both sets
-(`testdata/cctv/PROVENANCE.md`): `accumulate 65 10000` gives
-`5ff5e196f0b830c3b10a9eb5358e7c98a3a20136cb677f3ae3b90175c3ace329` and `accumulate 87 10000`
-gives `80a8cf39317f7d0be0e24972c51ac152bd2a3e09bc0c32ce29dd82c4e7385e60`, in 7.7 s and 9.3 s.
-
-**Not run**, since the API doesn't offer them: ACVP's HashML-DSA groups (45 vectors a set),
-its internal-interface groups (90 a set), Wycheproof's tests that give only μ (27 a set), and
-everything for ML-DSA-44.
-
-**The twin's known answers, and what they miss.** The 129 theorems are each checked by AnTT's
-kernel running the twin on the vector, or, for a whole function too costly for one `refl`, by
-joining such theorems at its hashes and samples. They cover key generation, deterministic and
-hedged signing (with passes of the signing loop rejected by ‖z‖∞, by ‖r₀‖∞ and by the count of
-1's in h), verification of valid and modified signatures, and HintBitUnpack's refusals. No
-answer rejects a pass for ‖ct₀‖∞ ≥ γ₂ (that branch is checked by reading alone; for ML-DSA-65
-and ML-DSA-87 no pass can be, since c has τ coefficients ±1 and t₀'s are at most 2^12 in size,
-so ‖ct₀‖∞ ≤ 2^12·τ, 200,704 or 245,760, below γ₂ = 261,888; for ML-DSA-44 it can be), runs a message
-that is not a whole number of bytes, or runs ML-DSA-44's signing or verifying, HashML-DSA (not
-defined) or the external-μ interface ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md#evidence-beyond-the-reading)).
-
-**Planted bugs.** By hand during development (the patches are not in this repository), each
-of these failed the proof check, and was reverted:
-
-- signing that accepts a hint with ω + 1 ones (`ones_in_hint > max_ones_in_hint + 1`): the
-  loop invariant that a found hint has at most ω ones fails, and with it the encoder's
-  precondition, whose writes would leave the hint section;
-- the mask sampled into `mask[0..rows_in_a]` instead of `mask[0..columns_in_a]`: the slice's
-  bounds (ML-DSA-87 has 8 rows and 7 columns) and the sampler's length precondition fail;
-- Decompose's corner case dropped (`result & 31` for `result & 15`, so r1 = 16 is kept): the
-  proof that r1 is in [0, 15], which the 4-bit commitment encoding needs, no longer checks;
-- the signature decoder without its check that a row's hint count is at most ω: two
-  out-of-bounds reads of the hint section (Wycheproof's "too many hints" vectors) fail to
-  prove;
-- the key policy's bound for η = 2 set to 4 instead of 3, and its two results joined with `||`
-  instead of `&&`: each fails the check's contract.
-
-Twenty-six bugs that keep the code memory-safe and in range but break a functional contract (a
-wrong Montgomery constant, UseHint taking r₀ ≥ 0 for r₀ > 0, Power2Round and Decompose's
-corrections off by one, a norm check against bound − 1, swapped nibbles, shifts off by one,
-units or chunks taken in the wrong order, a t1 encoder that stops after half its bytes, a hint
-decoder that accepts repeated indices, and others) each failed the build, and so did a contract restated wrongly (2^-32 + 1 for 2^-32)
-([docs/PROOFS.md](docs/PROOFS.md) has the table). Ten bugs planted in the twin (a wrong 2^d or
-γ₂, M′ without the context's length, wrong counters in the signing loop and ExpandMask, the XOF
-read one bit late, and others) each failed its known answers
-([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) has the table).
-
-## Constant time
-
-Rattle makes no claim about timing, and neither does this repository: nothing here shows that
-any operation's timing is independent of secret data, at the source or in machine code.
-
-What the source does: the port follows libcrux's code on secret data, and
-[docs/PORTING.md](docs/PORTING.md#constant-time) lists each change to it. One change adds a
-branch on secret data: the key policy's check of s1 and s2, a norm check that can stop at the
-first polynomial out of range, and an `if` on its result, which says whether the key is
-malformed. The timing that libcrux accepts is kept, and listed there too: signing's rejection
-loop (how many attempts it makes, and which check rejected each, which libcrux's comments argue
-is safe to reveal, citing §5.5 of the Dilithium round-3 specification, not FIPS 204); the
-rejection samplers; and `compute_one_hint`'s short-circuit test
-`(low > gamma2) || (low < -gamma2) || (low == -gamma2 && high != 0)`, whose result becomes part of
-the signature. The executable comes from Rattle's own code generator, so what a C or Rust
-compiler would do with this code says nothing about it. Not done: reading the driver's machine
-code, or a mechanical secret-tracking check.
+| Document | Contents |
+|---|---|
+| [docs/CLAIMS.md](docs/CLAIMS.md) | The full claims table: what is proved, reviewed and tested only, with every qualification; [constant time](docs/CLAIMS.md#constant-time); [what to trust](docs/CLAIMS.md#what-to-trust) |
+| [docs/USAGE.md](docs/USAGE.md) | The API in FIPS 204's terms, the key policy, why this is not a FIPS module, erasure, and the driver's protocol |
+| [docs/TESTING.md](docs/TESTING.md) | The test suites and their counts, what is not run, the twin's known answers and what they miss, and the [planted bugs](docs/TESTING.md#planted-bugs) |
+| [docs/REPRODUCING.md](docs/REPRODUCING.md) | Building Rattle and this repository, the expected hashes, and build times |
+| [docs/PROOFS.md](docs/PROOFS.md) | Each functional contract, what it means in FIPS 204's terms, how it is proved, and the bugs planted against it |
+| [docs/PORTING.md](docs/PORTING.md) | Every change from libcrux, what is not ported, the [key policy](docs/PORTING.md#the-key-policy-s1-and-s2-in--η-η), and [constant time](docs/PORTING.md#constant-time) in detail |
+| [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) | The review of the twin against FIPS 204: its known answers, where it departs from the standard's text, and the bugs planted in it |
+| [SOURCES.md](SOURCES.md) | Where the third-party code and test vectors came from, with commits and hashes |
 
 ## Layout
 
@@ -177,89 +136,20 @@ code, or a mechanical secret-tracking check.
 | `testdata/` | NIST ACVP and Wycheproof vectors, and CCTV's hashes; `SOURCES.md` has their commits and hashes |
 | `tools/` | The known-answer generator and the reference ML-DSA that it computes the joins' values with |
 | `third_party/libcrux-ml-dsa/` | The libcrux sources that were ported, for side-by-side reading |
-| `docs/` | The review of the twin against FIPS 204 (`SPEC-REVIEW.md`), the functional contracts and how they are proved (`PROOFS.md`), and every change from libcrux, what is not ported, and constant time (`PORTING.md`) |
+| `docs/` | The claims (`CLAIMS.md`), the API's limits and the driver's protocol (`USAGE.md`), the tests and planted bugs (`TESTING.md`), building (`REPRODUCING.md`), the review of the twin against FIPS 204 (`SPEC-REVIEW.md`), the functional contracts and how they are proved (`PROOFS.md`), and every change from libcrux, what is not ported, and constant time (`PORTING.md`) |
 
-## The driver's protocol
+## Related projects
 
-Each line on stdin is a request and gets one line on stdout. Fields are separated by single
-spaces; hex is read in either case and printed in lower case; an empty field is an empty byte
-string. SET is `65` or `87`.
+- [rattle-crypto](https://github.com/mikekelly/rattle-crypto): the index of these Rattle
+  cryptography repositories, and how they fit together.
+- [rattle-sha3](https://github.com/mikekelly/rattle-sha3): SHA-3 and SHAKE (FIPS 202), which
+  this repository depends on, for the code and for the twin.
+- [rattle-composite-mldsa](https://github.com/mikekelly/rattle-composite-mldsa): composite
+  ML-DSA signatures, built on this repository.
+- [rattle-mlkem](https://github.com/mikekelly/rattle-mlkem): ML-KEM (FIPS 203), whose kernels
+  cite a FIPS 203 twin in the same way.
 
-| Request | Answer |
-|---|---|
-| `keygen SET SEEDHEX` | `PKHEX SKHEX` |
-| `sign SET SKHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX`; `invalid` for a key of the wrong length (which `sign`'s array type can't take); or `error NAME`, the `SigningError` that `sign` returned: `InvalidSigningKey` (s1 or s2 out of range), `ContextTooLongError` (a context over 255 bytes) or `RejectionSamplingError` (all 814 attempts rejected) |
-| `sign-seed SET SEEDHEX MSGHEX CTXHEX RNDHEX` | `SIGHEX` or `error NAME` |
-| `verify SET PKHEX MSGHEX CTXHEX SIGHEX` | `valid` or `invalid` (also for a key or signature of the wrong length) |
-| `accumulate SET N` | CCTV's accumulated hash over N tests (N below 10^9), or `mismatch` |
-
-Empty lines are skipped. A malformed request (an unknown request or set, a wrong number of
-fields, bad hex, or a seed or rnd that isn't 32 bytes) stops the driver with exit status 2; an
-input or output error, including input that isn't UTF-8, gives status 1.
-
-## Building and testing
-
-Rattle publishes no binaries, so build its compiler from source. Clone
-[anthropics/rattle](https://github.com/anthropics/rattle) next to this repository, as
-`../rattle`, check out commit `3237c1496`, and follow its
-[README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md)
-(an x86-64 Linux host with AVX2, rustup, GCC and GNU tools). In `../rattle/rattle`:
-
-```sh
-(cd ../antt && rustup target add x86_64-unknown-linux-musl)
-./bootstrap.sh
-```
-
-It takes hours. Its build is reproducible, so `../rattle/rattle/build/rattle` should have
-SHA-256 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`. Bazel fetches
-rattle-sha3 itself, at the commit pinned in `MODULE.bazel`.
-
-Then, with [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`:
-
-```sh
-bazel build //fips204 //mldsa //cli:mldsacli          # exit 0: the proofs check, and the driver has its verdict
-bazel build //fips204/kats:fips204_kats                # the twin's 129 known answers: about 10 minutes on 8 cores
-python3 -I tests/vectors.py bazel-bin/cli/mldsacli     # ACVP, Wycheproof, key policy and CCTV
-python3 -I tests/openssl.py bazel-bin/cli/mldsacli     # interoperability: needs OpenSSL 3.5 or later
-echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
-```
-
-The first build also checks the proofs of Rattle's standard library and of rattle-sha3: about
-3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
-`bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
-minutes on 8 cores for us. The driver built here has SHA-256
-`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf`. Settings for one machine,
-such as `--jobs`, go in an untracked `user.bazelrc`. While editing proofs,
-`bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
-known-answer tests, run `python3 -I tools/antt_kats_204.py`.
-
-## What to trust
-
-To believe the proved claims, read:
-
-- the contracts in `mldsa/src/` (their `requires` and `ensures`, whose functional clauses cite
-  the twin as `fips`), and the definitions that they use in `mldsa/specs/Lib.antt`: the bounds
-  (`valid_params`, `bounded`, `ranged`, `units_bounded`, `polys_bounded`, `polys_ranged`,
-  `rows_ranged`, `ntt_bound`, `mont_of`, `sums`), and the representation, which says how the
-  code's integers, SIMD units and polynomials are read as the twin's elements of ℤ_q, bit
-  strings and polynomials (`zq`, `MONT_R_INV`, `power2rounded`, `decomposed`, `norm_below`,
-  `unit_bits_of`, `unit_bits`, `unit_bitpack`, `flatten`, `poly`);
-- the twin, `fips204/specs/Fips204.antt`, against FIPS 204
-  ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) is our reading of it), and the FIPS 202 twin of
-  rattle-sha3 that it builds on;
-- for the known answers, the statements of the theorems in `fips204/kats/specs/` against the
-  vectors that they cite (AnTT checks the proofs, but not that a statement quotes its vector
-  correctly; `tools/antt_kats_204.py` writes them from `testdata/`).
-
-Nothing else in `proofs/` needs reading, since AnTT checks it. Beyond that, the claims rest on
-Rattle's
-[trusted base](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md),
-which includes its front end, AnTT, and a model of x86 and Linux. AnTT's native arithmetic on
-natural numbers (its built-in `nat` extension, which Rattle's own logic enables) is part of that
-base, and matters most for the known-answer tests, which compute with the twin, and for the
-functional proofs, whose arithmetic on residues and bytes it decides.
-
-## Licences
+## License
 
 This repository is under the MIT License ([LICENSE](LICENSE)), except for material from other
 projects, which keeps its own licence. [NOTICE](NOTICE) lists the sources.

@@ -140,7 +140,7 @@ fn secret_vectors_in_range(eta, s1, s2) -> bool                // src/ml_dsa_gen
 The key policy's check. With its existing `result ≡ true → …`, it returns true exactly when
 every decoded coefficient of s1 and s2 is in [-η, η]. Proved by the default tactic from the
 vector check's `exact` clause, with bound η + 1. Signing's use of the result is not in a
-contract (README, "What is proved").
+contract ([CLAIMS.md](CLAIMS.md#the-claims)).
 
 ### Encodings of a SIMD unit (`src/simd/portable/encoding/`)
 
