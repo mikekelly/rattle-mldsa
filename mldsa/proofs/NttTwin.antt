@@ -1,0 +1,390 @@
+-- The twin's NTT and NTT⁻¹ (FIPS 204, Algorithms 41 and 42) a layer at a time. One pass of the
+-- outer loop for a len, from the twin's ζ index m, gives each coefficient its butterfly's value
+-- (`specs.ntt_bfly`, `specs.intt_bfly`, with block b's ζ), and NTT and NTT⁻¹ are their eight
+-- layers in turn. These are facts about the twin alone; the code's layers are proved against
+-- `ntt_bfly` and `intt_bfly` in Ntt.antt and Invntt.antt.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_or, set, ext_get_or, get_or-set_same, get_or-set-ne, length-set
+from native.Nat use div-eq_of_lt-le, mod_def, div-eq_of_eq-mul_right, lt_of_mul-lt-mul_left, mul-le-mul_left
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.fips204.specs.Fips204 use
+    NTT, NTT_len, NTT_start, NTT_j, NTTInv, NTTInv_len, NTTInv_start, NTTInv_j, zetas, add_q, sub_q, mul_q, neg_q
+from Rattle.mldsa.specs use ntt_bfly, intt_bfly
+
+-- ---- Where a coefficient falls: block b of D = 2·len coefficients, first or second half
+
+pub block-lo : (D k i : ℕ) → D * k ≤ i → i < D * k + D / 2 → (i / D ≡ k) × (i % D ≡ i - D * k)
+block-lo D k i a b =
+  let dq : i / D ≡ k = div-eq_of_lt-le {k = k} D {m = i} (omega a) (omega (a, b)) in
+  (dq, mod_def i D ∙ ap (λ y. i - D * y) dq)
+
+pub block-in : (D k i : ℕ) → D * k ≤ i → i < D * k + D → (i / D ≡ k) × (i % D ≡ i - D * k)
+block-in D k i a b =
+  let dq : i / D ≡ k = div-eq_of_lt-le {k = k} D {m = i} (omega a) (omega (a, b)) in
+  (dq, mod_def i D ∙ ap (λ y. i - D * y) dq)
+
+pub bfly-lo : (len : ℕ) (z : ℕ → ℕ) (w : List ℕ) (k i : ℕ) → 2 * len * k ≤ i → i < 2 * len * k + len
+  → ntt_bfly len z w i ≡ add_q (get_or w i 0) (mul_q (z k) (get_or w (i + len) 0))
+bfly-lo len z w k i a b =
+  let bi = block-in (2 * len) k i (omega a) (omega b) in
+  let c : ltb (i % (2 * len)) len ≡ true = grind (bi.1, a, b) in
+  rw (bi.0, c) refl
+
+pub bfly-hi : (len : ℕ) (z : ℕ → ℕ) (w : List ℕ) (k i : ℕ) → 2 * len * k + len ≤ i → i < 2 * len * k + 2 * len
+  → ntt_bfly len z w i ≡ sub_q (get_or w (i - len) 0) (mul_q (z k) (get_or w i 0))
+bfly-hi len z w k i a b =
+  let bi = block-in (2 * len) k i (omega a) (omega b) in
+  let c : ltb (i % (2 * len)) len ≡ false = grind (bi.1, a, b) in
+  rw (bi.0, c) refl
+
+pub ibfly-lo : (len : ℕ) (z : ℕ → ℕ) (w : List ℕ) (k i : ℕ) → 2 * len * k ≤ i → i < 2 * len * k + len
+  → intt_bfly len z w i ≡ add_q (get_or w i 0) (get_or w (i + len) 0)
+ibfly-lo len z w k i a b =
+  let bi = block-in (2 * len) k i (omega a) (omega b) in
+  let c : ltb (i % (2 * len)) len ≡ true = grind (bi.1, a, b) in
+  rw c refl
+
+pub ibfly-hi : (len : ℕ) (z : ℕ → ℕ) (w : List ℕ) (k i : ℕ) → 2 * len * k + len ≤ i → i < 2 * len * k + 2 * len
+  → intt_bfly len z w i ≡ mul_q (z k) (sub_q (get_or w (i - len) 0) (get_or w i 0))
+ibfly-hi len z w k i a b =
+  let bi = block-in (2 * len) k i (omega a) (omega b) in
+  let c : ltb (i % (2 * len)) len ≡ false = grind (bi.1, a, b) in
+  rw (bi.0, c) refl
+
+-- ---- One block: NTT_j
+
+pub nttj-get : (n z len j : ℕ) (w : List ℕ) (i : ℕ) → n ≤ len → j + len + n ≤ length w →
+    (length (NTT_j n z len j w) ≡ length w)
+  × ((j ≤ i) → (i < j + n) → get_or (NTT_j n z len j w) i 0 ≡ add_q (get_or w i 0) (mul_q z (get_or w (i + len) 0)))
+  × ((j + len ≤ i) → (i < j + len + n) → get_or (NTT_j n z len j w) i 0 ≡ sub_q (get_or w (i - len) 0) (mul_q z (get_or w i 0)))
+  × (((i < j) ⊎ (((j + n ≤ i) × (i < j + len)) ⊎ (j + len + n ≤ i))) → get_or (NTT_j n z len j w) i 0 ≡ get_or w i 0)
+nttj-get zero z len j w i hn hl = (refl, λ a b. absurd (omega (a, b)), λ a b. absurd (omega (a, b)), λ c. refl)
+nttj-get (suc n) z len j w i hn hl =
+  let t = mul_q z (get_or w (j + len) 0) in
+  let S = sub_q (get_or w j 0) t in
+  let w1 = set w (j + len) S in
+  let A = add_q (get_or w1 j 0) t in
+  let w2 = set w1 j A in
+  let ne : j + len ≢ j = λ e. absurd (omega (e, hn)) in
+  let g1 : get_or w1 j 0 ≡ get_or w j 0 = get_or-set-ne w (j + len) j S 0 ne in
+  let lw1 : length w1 ≡ length w = length-set w (j + len) S in
+  let lw2 : length w2 ≡ length w = length-set w1 j A ∙ lw1 in
+  let at_j : get_or w2 j 0 ≡ add_q (get_or w j 0) t =
+    get_or-set_same w1 j A 0 (omega (lw1, hl)) ∙ ap (λ v. add_q v t) g1 in
+  let at_jl : get_or w2 (j + len) 0 ≡ S =
+    get_or-set-ne w1 j (j + len) A 0 (λ e. ne (sym e)) ∙ get_or-set_same w (j + len) S 0 (omega hl) in
+  let other : (k : ℕ) → k ≢ j → k ≢ j + len → get_or w2 k 0 ≡ get_or w k 0 =
+    λ k a b. get_or-set-ne w1 j k A 0 (λ e. a (sym e)) ∙ get_or-set-ne w (j + len) k S 0 (λ e. b (sym e)) in
+  let ih = nttj-get n z len (suc j) w2 i (omega hn) (omega (lw2, hl)) in
+  ( ih.0 ∙ lw2
+  , λ a b.
+      let cases : (i ≡ j) ⊎ (suc j ≤ i) = omega a in
+      elim cases [
+        | inl e ↦
+            ih.3 (inl (omega e)) ∙ ap (λ y. get_or w2 y 0) e ∙ at_j
+              ∙ ap (λ y. add_q (get_or w y 0) (mul_q z (get_or w (y + len) 0))) (sym e)
+        | inr g ↦
+            ih.1 g (omega b)
+              ∙ ap₂ (λ u v. add_q u (mul_q z v))
+                  (other i (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, b, hn))))
+                  (other (i + len) (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, g))))
+      ]
+  , λ a b.
+      let cases : (i ≡ j + len) ⊎ (suc j + len ≤ i) = omega a in
+      elim cases [
+        | inl e ↦
+            ih.3 (inr (inl (omega (e, hn), omega e))) ∙ ap (λ y. get_or w2 y 0) e ∙ at_jl
+              ∙ ap₂ (λ u v. sub_q (get_or w u 0) (mul_q z (get_or w v 0))) (omega e) (sym e)
+        | inr g ↦
+            ih.2 g (omega b)
+              ∙ ap₂ (λ u v. sub_q u (mul_q z v))
+                  (other (i - len) (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, b, hn))))
+                  (other i (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, g))))
+      ]
+  , λ c.
+      elim c [
+        | inl lo ↦ ih.3 (inl (omega lo)) ∙ other i (λ e. absurd (omega (e, lo))) (λ e. absurd (omega (e, lo)))
+        | inr r ↦
+            elim r [
+              | inl mid ↦
+                  ih.3 (inr (inl (omega mid.0, omega mid.1)))
+                    ∙ other i (λ e. absurd (omega (e, mid.0))) (λ e. absurd (omega (e, mid.1)))
+              | inr hi ↦ ih.3 (inr (inr (omega hi))) ∙ other i (λ e. absurd (omega (e, hi))) (λ e. absurd (omega (e, hi)))
+            ]
+      ]
+  )
+
+-- ---- One layer: NTT_start over the blocks from k on, those before k done
+
+ntt-done : (len m0 Q k : ℕ) (w0 w : List ℕ) → 2 * len * Q ≡ 256 → length w ≡ 256 → k ≡ Q
+  → ((i : ℕ) → i < 2 * len * k → get_or w i 0 ≡ ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0 i)
+  → ◌≡◌ {A = ℕ × List ℕ} (m0 + k, w) (m0 + Q, of_fn 256 (ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0))
+ntt-done len m0 Q k w0 w hQ lw e h1 =
+  let F = ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0 in
+  let full : 2 * len * k ≡ 256 = ap (λ y. 2 * len * y) e ∙ hQ in
+  let lists : w ≡ of_fn 256 F =
+    ext_get_or 0 w (of_fn 256 F) (lw ∙ sym (length-of_fn 256 F))
+      (λ i hi. h1 i (omega (hi, lw, full)) ∙ sym (get_or-of_fn 256 F i 0 (omega (hi, lw)))) in
+  ap₂ (λ a b. (a, b)) (ap (λ y. m0 + y) e) lists
+
+pub nttstart-get : (len m0 Q : ℕ) (w0 : List ℕ) (fuel k : ℕ) (w : List ℕ) →
+    1 ≤ len → 2 * len * Q ≡ 256 → length w ≡ 256 → k ≤ Q → Q ≤ k + fuel
+  → ((i : ℕ) → i < 2 * len * k → get_or w i 0 ≡ ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0 i)
+  → ((i : ℕ) → 2 * len * k ≤ i → get_or w i 0 ≡ get_or w0 i 0)
+  → NTT_start fuel len (2 * len * k) (m0 + k) w ≡ (m0 + Q, of_fn 256 (ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0))
+nttstart-get len m0 Q w0 zero k w l1 hQ lw kq qk h1 h2 =
+  ntt-done len m0 Q k w0 w hQ lw (omega (kq, qk)) h1
+nttstart-get len m0 Q w0 (suc f) k w l1 hQ lw kq qk h1 h2 =
+  let cases : (k ≡ Q) ⊎ (k < Q) = omega kq in
+  elim cases [
+    | inl e ↦
+        let c : ltb (2 * len * k) 256 ≡ false = grind (hQ, e) in
+        rw c (ntt-done len m0 Q k w0 w hQ lw e h1)
+    | inr lt ↦
+        let s = 2 * len * k in
+        let nxt : 2 * len * (k + 1) ≤ 256 = omega (mul-le-mul_left {m = k + 1} {n = Q} (2 * len) (omega lt), hQ) in
+        let c : ltb s 256 ≡ true = grind (nxt) in
+        let z = zetas (suc (m0 + k)) in
+        let w' = NTT_j len z len s w in
+        let F = ntt_bfly len (λ b. zetas (m0 + 1 + b)) w0 in
+        let ez : z ≡ zetas (m0 + 1 + k) = ap zetas (omega) in
+        let J = λ (i : ℕ). nttj-get len z len s w i (omega) (omega (lw, nxt)) in
+        let h1' : (i : ℕ) → i < 2 * len * (k + 1) → get_or w' i 0 ≡ F i =
+          λ i hi.
+            let where3 : (i < s) ⊎ ((s ≤ i) × (i < s + len)) ⊎ ((s + len ≤ i) × (i < s + 2 * len)) = omega (hi) in
+            elim where3 [
+              | inl lo ↦ (J i).3 (inl lo) ∙ h1 i lo
+              | inr r ↦ elim r [
+                  | inl a ↦
+                      (J i).1 a.0 a.1
+                        ∙ ap₂ (λ u v. add_q u (mul_q z v)) (h2 i a.0) (h2 (i + len) (omega a.0))
+                        ∙ ap (λ x. add_q (get_or w0 i 0) (mul_q x (get_or w0 (i + len) 0))) ez
+                        ∙ sym (bfly-lo len (λ b. zetas (m0 + 1 + b)) w0 k i a.0 a.1)
+                  | inr b ↦
+                      (J i).2 b.0 (omega b.1)
+                        ∙ ap₂ (λ u v. sub_q u (mul_q z v)) (h2 (i - len) (omega b.0)) (h2 i (omega b.0))
+                        ∙ ap (λ x. sub_q (get_or w0 (i - len) 0) (mul_q x (get_or w0 i 0))) ez
+                        ∙ sym (bfly-hi len (λ b. zetas (m0 + 1 + b)) w0 k i b.0 (omega b.1))
+                ]
+            ] in
+        let h2' : (i : ℕ) → 2 * len * (k + 1) ≤ i → get_or w' i 0 ≡ get_or w0 i 0 =
+          λ i hi. (J i).3 (inr (inr (omega hi))) ∙ h2 i (omega hi) in
+        let rec = nttstart-get len m0 Q w0 f (k + 1) w' l1 hQ ((J 0).0 ∙ lw) (omega lt) (omega qk) h1' h2' in
+        let es : s + 2 * len ≡ 2 * len * (k + 1) = omega in
+        let em : suc (m0 + k) ≡ m0 + (k + 1) = omega in
+        rw c (ap₂ (λ a m. NTT_start f len a m w') es em ∙ rec)
+  ]
+
+-- A layer of the NTT, from the twin's index m0 on: block b has ζ = zetas[m0 + 1 + b].
+pub ntt_layer : ℕ → ℕ → List ℕ → List ℕ
+ntt_layer len m0 w = of_fn 256 (ntt_bfly len (λ b. zetas (m0 + 1 + b)) w)
+
+pub length-ntt_layer : (len m0 : ℕ) (w : List ℕ) → length (ntt_layer len m0 w) ≡ 256
+unfolding ntt_layer
+length-ntt_layer len m0 w = length-of_fn 256 (ntt_bfly len (λ b. zetas (m0 + 1 + b)) w)
+
+-- NTT_start for the whole layer: Q blocks of 2·len.
+pub ntt-layer : (len m0 Q : ℕ) (w : List ℕ) → 1 ≤ len → 2 * len * Q ≡ 256 → Q ≤ 256 → length w ≡ 256
+  → NTT_start 256 len 0 m0 w ≡ (m0 + Q, ntt_layer len m0 w)
+unfolding ntt_layer
+ntt-layer len m0 Q w l1 hQ qle lw =
+  let e0 : 2 * len * 0 ≡ 0 = omega in
+  let em : m0 + 0 ≡ m0 = omega in
+  sym (ap₂ (λ s m. NTT_start 256 len s m w) e0 em)
+    ∙ nttstart-get len m0 Q w 256 0 w l1 hQ lw (omega) (omega (qle)) (λ i hi. absurd (omega hi)) (λ i hi. refl)
+
+-- NTT (Algorithm 41) is its eight layers, len from 128 down to 1.
+pub NTT-layers : (w : List ℕ) → length w ≡ 256
+  → NTT w ≡ ntt_layer 1 127 (ntt_layer 2 63 (ntt_layer 4 31 (ntt_layer 8 15 (ntt_layer 16 7 (ntt_layer 32 3 (ntt_layer 64 1 (ntt_layer 128 0 w)))))))
+unfolding NTT
+NTT-layers w lw =
+  let w1 = ntt_layer 128 0 w in
+  let w2 = ntt_layer 64 1 w1 in
+  let w3 = ntt_layer 32 3 w2 in
+  let w4 = ntt_layer 16 7 w3 in
+  let w5 = ntt_layer 8 15 w4 in
+  let w6 = ntt_layer 4 31 w5 in
+  let w7 = ntt_layer 2 63 w6 in
+  ap (λ r. NTT_len 8 64 r.0 r.1) (ntt-layer 128 0 1 w (omega) refl (omega) lw)
+    ∙ ap (λ r. NTT_len 7 32 r.0 r.1) (ntt-layer 64 1 2 w1 (omega) refl (omega) (length-ntt_layer 128 0 w))
+    ∙ ap (λ r. NTT_len 6 16 r.0 r.1) (ntt-layer 32 3 4 w2 (omega) refl (omega) (length-ntt_layer 64 1 w1))
+    ∙ ap (λ r. NTT_len 5 8 r.0 r.1) (ntt-layer 16 7 8 w3 (omega) refl (omega) (length-ntt_layer 32 3 w2))
+    ∙ ap (λ r. NTT_len 4 4 r.0 r.1) (ntt-layer 8 15 16 w4 (omega) refl (omega) (length-ntt_layer 16 7 w3))
+    ∙ ap (λ r. NTT_len 3 2 r.0 r.1) (ntt-layer 4 31 32 w5 (omega) refl (omega) (length-ntt_layer 8 15 w4))
+    ∙ ap (λ r. NTT_len 2 1 r.0 r.1) (ntt-layer 2 63 64 w6 (omega) refl (omega) (length-ntt_layer 4 31 w5))
+    ∙ ap (λ r. NTT_len 1 0 r.0 r.1) (ntt-layer 1 127 128 w7 (omega) refl (omega) (length-ntt_layer 2 63 w6))
+
+-- ---- NTT⁻¹: one block, NTTInv_j
+
+pub inttj-get : (n z len j : ℕ) (w : List ℕ) (i : ℕ) → n ≤ len → j + len + n ≤ length w →
+    (length (NTTInv_j n z len j w) ≡ length w)
+  × ((j ≤ i) → (i < j + n) → get_or (NTTInv_j n z len j w) i 0 ≡ add_q (get_or w i 0) (get_or w (i + len) 0))
+  × ((j + len ≤ i) → (i < j + len + n) → get_or (NTTInv_j n z len j w) i 0 ≡ mul_q z (sub_q (get_or w (i - len) 0) (get_or w i 0)))
+  × (((i < j) ⊎ (((j + n ≤ i) × (i < j + len)) ⊎ (j + len + n ≤ i))) → get_or (NTTInv_j n z len j w) i 0 ≡ get_or w i 0)
+inttj-get zero z len j w i hn hl = (refl, λ a b. absurd (omega (a, b)), λ a b. absurd (omega (a, b)), λ c. refl)
+inttj-get (suc n) z len j w i hn hl =
+  let t = get_or w j 0 in
+  let A = add_q t (get_or w (j + len) 0) in
+  let w1 = set w j A in
+  let S = sub_q t (get_or w1 (j + len) 0) in
+  let w2 = set w1 (j + len) S in
+  let M = mul_q z (get_or w2 (j + len) 0) in
+  let w3 = set w2 (j + len) M in
+  let ne : j + len ≢ j = λ e. absurd (omega (e, hn)) in
+  let lw1 : length w1 ≡ length w = length-set w j A in
+  let lw2 : length w2 ≡ length w = length-set w1 (j + len) S ∙ lw1 in
+  let lw3 : length w3 ≡ length w = length-set w2 (j + len) M ∙ lw2 in
+  let g1 : get_or w1 (j + len) 0 ≡ get_or w (j + len) 0 = get_or-set-ne w j (j + len) A 0 (λ e. ne (sym e)) in
+  let g2 : get_or w2 (j + len) 0 ≡ S = get_or-set_same w1 (j + len) S 0 (omega (lw1, hl)) in
+  let at_j : get_or w3 j 0 ≡ add_q (get_or w j 0) (get_or w (j + len) 0) =
+    get_or-set-ne w2 (j + len) j M 0 ne ∙ get_or-set-ne w1 (j + len) j S 0 ne ∙ get_or-set_same w j A 0 (omega hl) in
+  let at_jl : get_or w3 (j + len) 0 ≡ mul_q z (sub_q (get_or w j 0) (get_or w (j + len) 0)) =
+    get_or-set_same w2 (j + len) M 0 (omega (lw2, hl)) ∙ ap (mul_q z) (g2 ∙ ap (sub_q t) g1) in
+  let other : (k : ℕ) → k ≢ j → k ≢ j + len → get_or w3 k 0 ≡ get_or w k 0 =
+    λ k a b. get_or-set-ne w2 (j + len) k M 0 (λ e. b (sym e)) ∙ get_or-set-ne w1 (j + len) k S 0 (λ e. b (sym e))
+      ∙ get_or-set-ne w j k A 0 (λ e. a (sym e)) in
+  let ih = inttj-get n z len (suc j) w3 i (omega hn) (omega (lw3, hl)) in
+  ( ih.0 ∙ lw3
+  , λ a b.
+      let cases : (i ≡ j) ⊎ (suc j ≤ i) = omega a in
+      elim cases [
+        | inl e ↦
+            ih.3 (inl (omega e)) ∙ ap (λ y. get_or w3 y 0) e ∙ at_j
+              ∙ ap (λ y. add_q (get_or w y 0) (get_or w (y + len) 0)) (sym e)
+        | inr g ↦
+            ih.1 g (omega b)
+              ∙ ap₂ (λ u v. add_q u v)
+                  (other i (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, b, hn))))
+                  (other (i + len) (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, g))))
+      ]
+  , λ a b.
+      let cases : (i ≡ j + len) ⊎ (suc j + len ≤ i) = omega a in
+      elim cases [
+        | inl e ↦
+            ih.3 (inr (inl (omega (e, hn), omega e))) ∙ ap (λ y. get_or w3 y 0) e ∙ at_jl
+              ∙ ap₂ (λ u v. mul_q z (sub_q (get_or w u 0) (get_or w v 0))) (omega e) (sym e)
+        | inr g ↦
+            ih.2 g (omega b)
+              ∙ ap₂ (λ u v. mul_q z (sub_q u v))
+                  (other (i - len) (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, b, hn))))
+                  (other i (λ e. absurd (omega (e, g))) (λ e. absurd (omega (e, g))))
+      ]
+  , λ c.
+      elim c [
+        | inl lo ↦ ih.3 (inl (omega lo)) ∙ other i (λ e. absurd (omega (e, lo))) (λ e. absurd (omega (e, lo)))
+        | inr r ↦
+            elim r [
+              | inl mid ↦
+                  ih.3 (inr (inl (omega mid.0, omega mid.1)))
+                    ∙ other i (λ e. absurd (omega (e, mid.0))) (λ e. absurd (omega (e, mid.1)))
+              | inr hi ↦ ih.3 (inr (inr (omega hi))) ∙ other i (λ e. absurd (omega (e, hi))) (λ e. absurd (omega (e, hi)))
+            ]
+      ]
+  )
+
+-- ---- NTT⁻¹: one layer, NTTInv_start from m0 down; block b has ζ = −zetas[m0 − 1 − b].
+
+intt-done : (len m0 Q k : ℕ) (w0 w : List ℕ) → 2 * len * Q ≡ 256 → length w ≡ 256 → k ≡ Q
+  → ((i : ℕ) → i < 2 * len * k → get_or w i 0 ≡ intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0 i)
+  → ◌≡◌ {A = ℕ × List ℕ} (m0 - k, w) (m0 - Q, of_fn 256 (intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0))
+intt-done len m0 Q k w0 w hQ lw e h1 =
+  let F = intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0 in
+  let full : 2 * len * k ≡ 256 = ap (λ y. 2 * len * y) e ∙ hQ in
+  let lists : w ≡ of_fn 256 F =
+    ext_get_or 0 w (of_fn 256 F) (lw ∙ sym (length-of_fn 256 F))
+      (λ i hi. h1 i (omega (hi, lw, full)) ∙ sym (get_or-of_fn 256 F i 0 (omega (hi, lw)))) in
+  ap₂ (λ a b. (a, b)) (ap (λ y. m0 - y) e) lists
+
+pub inttstart-get : (len m0 Q : ℕ) (w0 : List ℕ) (fuel k : ℕ) (w : List ℕ) →
+    1 ≤ len → 2 * len * Q ≡ 256 → length w ≡ 256 → k ≤ Q → Q ≤ k + fuel
+  → ((i : ℕ) → i < 2 * len * k → get_or w i 0 ≡ intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0 i)
+  → ((i : ℕ) → 2 * len * k ≤ i → get_or w i 0 ≡ get_or w0 i 0)
+  → NTTInv_start fuel len (2 * len * k) (m0 - k) w ≡ (m0 - Q, of_fn 256 (intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0))
+inttstart-get len m0 Q w0 zero k w l1 hQ lw kq qk h1 h2 =
+  intt-done len m0 Q k w0 w hQ lw (omega (kq, qk)) h1
+inttstart-get len m0 Q w0 (suc f) k w l1 hQ lw kq qk h1 h2 =
+  let cases : (k ≡ Q) ⊎ (k < Q) = omega kq in
+  elim cases [
+    | inl e ↦
+        let c : ltb (2 * len * k) 256 ≡ false = grind (hQ, e) in
+        rw c (intt-done len m0 Q k w0 w hQ lw e h1)
+    | inr lt ↦
+        let s = 2 * len * k in
+        let nxt : 2 * len * (k + 1) ≤ 256 = omega (mul-le-mul_left {m = k + 1} {n = Q} (2 * len) (omega lt), hQ) in
+        let c : ltb s 256 ≡ true = grind (nxt) in
+        let z = neg_q (zetas (m0 - k - 1)) in
+        let w' = NTTInv_j len z len s w in
+        let F = intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w0 in
+        let ez : z ≡ neg_q (zetas (m0 - 1 - k)) = ap (λ y. neg_q (zetas y)) (omega) in
+        let J = λ (i : ℕ). inttj-get len z len s w i (omega) (omega (lw, nxt)) in
+        let h1' : (i : ℕ) → i < 2 * len * (k + 1) → get_or w' i 0 ≡ F i =
+          λ i hi.
+            let where3 : (i < s) ⊎ ((s ≤ i) × (i < s + len)) ⊎ ((s + len ≤ i) × (i < s + 2 * len)) = omega (hi) in
+            elim where3 [
+              | inl lo ↦ (J i).3 (inl lo) ∙ h1 i lo
+              | inr r ↦ elim r [
+                  | inl a ↦
+                      (J i).1 a.0 a.1
+                        ∙ ap₂ (λ u v. add_q u v) (h2 i a.0) (h2 (i + len) (omega a.0))
+                        ∙ sym (ibfly-lo len (λ b. neg_q (zetas (m0 - 1 - b))) w0 k i a.0 a.1)
+                  | inr b ↦
+                      (J i).2 b.0 (omega b.1)
+                        ∙ ap₂ (λ u v. mul_q z (sub_q u v)) (h2 (i - len) (omega b.0)) (h2 i (omega b.0))
+                        ∙ ap (λ x. mul_q x (sub_q (get_or w0 (i - len) 0) (get_or w0 i 0))) ez
+                        ∙ sym (ibfly-hi len (λ b. neg_q (zetas (m0 - 1 - b))) w0 k i b.0 (omega b.1))
+                ]
+            ] in
+        let h2' : (i : ℕ) → 2 * len * (k + 1) ≤ i → get_or w' i 0 ≡ get_or w0 i 0 =
+          λ i hi. (J i).3 (inr (inr (omega hi))) ∙ h2 i (omega hi) in
+        let rec = inttstart-get len m0 Q w0 f (k + 1) w' l1 hQ ((J 0).0 ∙ lw) (omega lt) (omega qk) h1' h2' in
+        let es : s + 2 * len ≡ 2 * len * (k + 1) = omega in
+        let em : m0 - k - 1 ≡ m0 - (k + 1) = omega in
+        rw c (ap₂ (λ a m. NTTInv_start f len a m w') es em ∙ rec)
+  ]
+
+pub intt_layer : ℕ → ℕ → List ℕ → List ℕ
+intt_layer len m0 w = of_fn 256 (intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w)
+
+pub length-intt_layer : (len m0 : ℕ) (w : List ℕ) → length (intt_layer len m0 w) ≡ 256
+unfolding intt_layer
+length-intt_layer len m0 w = length-of_fn 256 (intt_bfly len (λ b. neg_q (zetas (m0 - 1 - b))) w)
+
+pub intt-layer : (len m0 Q : ℕ) (w : List ℕ) → 1 ≤ len → 2 * len * Q ≡ 256 → Q ≤ 256 → length w ≡ 256
+  → NTTInv_start 256 len 0 m0 w ≡ (m0 - Q, intt_layer len m0 w)
+unfolding intt_layer
+intt-layer len m0 Q w l1 hQ qle lw =
+  let e0 : 2 * len * 0 ≡ 0 = omega in
+  let em : m0 - 0 ≡ m0 = omega in
+  sym (ap₂ (λ s m. NTTInv_start 256 len s m w) e0 em)
+    ∙ inttstart-get len m0 Q w 256 0 w l1 hQ lw (omega) (omega (qle)) (λ i hi. absurd (omega hi)) (λ i hi. refl)
+
+-- NTT⁻¹ (Algorithm 42) is its eight layers, len from 1 up to 128, then the product by 256⁻¹.
+pub NTTInv-layers : (w : List ℕ) → length w ≡ 256
+  → NTTInv w ≡ map (λ c. mul_q 8347681 c)
+      (intt_layer 128 2 (intt_layer 64 4 (intt_layer 32 8 (intt_layer 16 16 (intt_layer 8 32 (intt_layer 4 64 (intt_layer 2 128 (intt_layer 1 256 w))))))))
+unfolding NTTInv
+NTTInv-layers w lw =
+  let w1 = intt_layer 1 256 w in
+  let w2 = intt_layer 2 128 w1 in
+  let w3 = intt_layer 4 64 w2 in
+  let w4 = intt_layer 8 32 w3 in
+  let w5 = intt_layer 16 16 w4 in
+  let w6 = intt_layer 32 8 w5 in
+  let w7 = intt_layer 64 4 w6 in
+  ap (map (λ c. mul_q 8347681 c)) (
+    ap (λ r. NTTInv_len 8 2 r.0 r.1) (intt-layer 1 256 128 w (omega) refl (omega) lw)
+    ∙ ap (λ r. NTTInv_len 7 4 r.0 r.1) (intt-layer 2 128 64 w1 (omega) refl (omega) (length-intt_layer 1 256 w))
+    ∙ ap (λ r. NTTInv_len 6 8 r.0 r.1) (intt-layer 4 64 32 w2 (omega) refl (omega) (length-intt_layer 2 128 w1))
+    ∙ ap (λ r. NTTInv_len 5 16 r.0 r.1) (intt-layer 8 32 16 w3 (omega) refl (omega) (length-intt_layer 4 64 w2))
+    ∙ ap (λ r. NTTInv_len 4 32 r.0 r.1) (intt-layer 16 16 8 w4 (omega) refl (omega) (length-intt_layer 8 32 w3))
+    ∙ ap (λ r. NTTInv_len 3 64 r.0 r.1) (intt-layer 32 8 4 w5 (omega) refl (omega) (length-intt_layer 16 16 w4))
+    ∙ ap (λ r. NTTInv_len 2 128 r.0 r.1) (intt-layer 64 4 2 w6 (omega) refl (omega) (length-intt_layer 32 8 w5))
+    ∙ ap (λ r. NTTInv_len 1 256 r.0 r.1) (intt-layer 128 2 1 w7 (omega) refl (omega) (length-intt_layer 64 4 w6)))

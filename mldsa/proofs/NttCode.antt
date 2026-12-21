@@ -1,0 +1,190 @@
+-- How the code's NTT layers meet the twin's: a polynomial's coefficients, unit by unit
+-- (`coeffs-at`), a layer done everywhere (`agree-all`), and a butterfly inside one SIMD unit seen
+-- from the whole polynomial (`bfly-unit-*`).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map, map-append
+from native.List use get_elem?, get_or, ext_get_or, get_or-append, get_or-append_right, length-map
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.fips204.specs.Fips204 use add_q, sub_q, mul_q
+from Rattle.mldsa.specs use zq, zq_at, coeffs, flatten, coeffs_agree, ntt_bfly, intt_bfly
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.crate.proofs.Compose use length-flatten
+
+-- Coefficient 8j + t of a polynomial's units is coefficient t of unit j.
+pub coeffs-at : (us : List Coefficients) (j t : ℕ) (u : Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8)
+  → get_elem? us j ≡ Some u → t < 8 → get_or (coeffs us) (8 * j + t) 0 ≡ zq_at u.values t
+coeffs-at [] j t u each at lt = absurd (cc at)
+coeffs-at (u0 ∷ us) zero t u each at lt =
+  let e : u0 ≡ u = cc at in
+  let l0 : length (map zq u0.values) ≡ 8 = length-map u0.values zq ∙ each 0 u0 refl in
+  ap (λ L. get_or L (8 * 0 + t) 0) (map-append zq u0.values (flatten us))
+    ∙ get_or-append (map zq u0.values) (map zq (flatten us)) 0 (8 * 0 + t) (omega (l0, lt))
+    ∙ ap₂ (λ x v. get_or (map zq v.values) x 0) (omega) e
+coeffs-at (u0 ∷ us) (suc j) t u each at lt =
+  let l0 : length (map zq u0.values) ≡ 8 = length-map u0.values zq ∙ each 0 u0 refl in
+  ap (λ L. get_or L (8 * suc j + t) 0) (map-append zq u0.values (flatten us))
+    ∙ get_or-append_right (map zq u0.values) (map zq (flatten us)) 0 (8 * suc j + t) (omega l0)
+    ∙ ap (λ x. get_or (map zq (flatten us)) x 0) (omega l0)
+    ∙ coeffs-at us j t u (λ k v a. each (suc k) v a) at lt
+
+pub coeffs-length : (us : List Coefficients)
+  → ((k : ℕ) (v : Coefficients) → get_elem? us k ≡ Some v → length v.values ≡ 8)
+  → length (coeffs us) ≡ 8 * length us
+coeffs-length us each = length-map (flatten us) zq ∙ length-flatten us each
+
+-- A layer done in every unit is the layer.
+pub agree-all : (f : ℕ → ℕ) (w cs : List ℕ) → length cs ≡ 256 → coeffs_agree (λ j. ltb j 32) f w cs
+  → cs ≡ of_fn 256 f
+agree-all f w cs lc h =
+  ext_get_or 0 cs (of_fn 256 f) (lc ∙ sym (length-of_fn 256 f))
+    (λ i hi.
+      let c : ltb (i / 8) 32 ≡ true = grind (hi, lc) in
+      h i (omega (hi, lc)) ∙ ap (λ b. cond b (f i) (get_or w i 0)) c ∙ sym (get_or-of_fn 256 f i 0 (omega (hi, lc))))
+
+-- Before a layer starts, nothing is done.
+pub agree-none : (f : ℕ → ℕ) (w : List ℕ) → coeffs_agree (λ j. ltb j 0) f w w
+agree-none f w i hi =
+  let c : ltb (i / 8) 0 ≡ false = grind in
+  sym (ap (λ b. cond b (f i) (get_or w i 0)) c)
+
+-- A butterfly inside unit J, seen from the whole polynomial: the unit's blocks are blocks
+-- (8/(2·len))·J on of the polynomial, and a partner is in the same unit.
+pub bfly-unit-1 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → ntt_bfly 1 zf w (8 * J + t) ≡ ntt_bfly 1 (λ b. zf (4 * J + b)) u t
+bfly-unit-1 zf w u J t lt h =
+  let dq : (8 * J + t) / 2 ≡ 4 * J + t / 2 = omega in
+  let mq : (8 * J + t) % 2 ≡ t % 2 = omega in
+  let cases : (t % 2 < 1) ⊎ (1 ≤ t % 2) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 2) 1 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 1) 0 ≡ get_or u (t + 1) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 1) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 2) 1 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 1) 0 ≡ get_or u (t - 1) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 1) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]
+
+pub ibfly-unit-1 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → intt_bfly 1 zf w (8 * J + t) ≡ intt_bfly 1 (λ b. zf (4 * J + b)) u t
+ibfly-unit-1 zf w u J t lt h =
+  let dq : (8 * J + t) / 2 ≡ 4 * J + t / 2 = omega in
+  let mq : (8 * J + t) % 2 ≡ t % 2 = omega in
+  let cases : (t % 2 < 1) ⊎ (1 ≤ t % 2) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 2) 1 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 1) 0 ≡ get_or u (t + 1) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 1) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 2) 1 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 1) 0 ≡ get_or u (t - 1) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 1) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]
+
+pub bfly-unit-2 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → ntt_bfly 2 zf w (8 * J + t) ≡ ntt_bfly 2 (λ b. zf (2 * J + b)) u t
+bfly-unit-2 zf w u J t lt h =
+  let dq : (8 * J + t) / 4 ≡ 2 * J + t / 4 = omega in
+  let mq : (8 * J + t) % 4 ≡ t % 4 = omega in
+  let cases : (t % 4 < 2) ⊎ (2 ≤ t % 4) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 4) 2 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 2) 0 ≡ get_or u (t + 2) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 2) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 4) 2 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 2) 0 ≡ get_or u (t - 2) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 2) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]
+
+pub ibfly-unit-2 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → intt_bfly 2 zf w (8 * J + t) ≡ intt_bfly 2 (λ b. zf (2 * J + b)) u t
+ibfly-unit-2 zf w u J t lt h =
+  let dq : (8 * J + t) / 4 ≡ 2 * J + t / 4 = omega in
+  let mq : (8 * J + t) % 4 ≡ t % 4 = omega in
+  let cases : (t % 4 < 2) ⊎ (2 ≤ t % 4) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 4) 2 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 2) 0 ≡ get_or u (t + 2) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 2) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 4) 2 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 2) 0 ≡ get_or u (t - 2) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 2) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]
+
+pub bfly-unit-4 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → ntt_bfly 4 zf w (8 * J + t) ≡ ntt_bfly 4 (λ b. zf (1 * J + b)) u t
+bfly-unit-4 zf w u J t lt h =
+  let dq : (8 * J + t) / 8 ≡ 1 * J + t / 8 = omega in
+  let mq : (8 * J + t) % 8 ≡ t % 8 = omega in
+  let cases : (t % 8 < 4) ⊎ (4 ≤ t % 8) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 8) 4 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 4) 0 ≡ get_or u (t + 4) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 4) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 8) 4 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 4) 0 ≡ get_or u (t - 4) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 4) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]
+
+pub ibfly-unit-4 : (zf : ℕ → ℕ) (w u : List ℕ) (J t : ℕ) → t < 8
+  → ((s : ℕ) → s < 8 → get_or u s 0 ≡ get_or w (8 * J + s) 0)
+  → intt_bfly 4 zf w (8 * J + t) ≡ intt_bfly 4 (λ b. zf (1 * J + b)) u t
+ibfly-unit-4 zf w u J t lt h =
+  let dq : (8 * J + t) / 8 ≡ 1 * J + t / 8 = omega in
+  let mq : (8 * J + t) % 8 ≡ t % 8 = omega in
+  let cases : (t % 8 < 4) ⊎ (4 ≤ t % 8) = omega in
+  elim cases [
+    | inl lo ↦
+        let c : ltb (t % 8) 4 ≡ true = grind lo in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t + 4) 0 ≡ get_or u (t + 4) 0 =
+          ap (λ x. get_or w x 0) (omega) ∙ sym (h (t + 4) (omega (lo, lt))) in
+        rw (dq, mq, c, a0, a1) refl
+    | inr hi ↦
+        let c : ltb (t % 8) 4 ≡ false = grind hi in
+        let a0 : get_or w (8 * J + t) 0 ≡ get_or u t 0 = sym (h t lt) in
+        let a1 : get_or w (8 * J + t - 4) 0 ≡ get_or u (t - 4) 0 =
+          ap (λ x. get_or w x 0) (omega hi) ∙ sym (h (t - 4) (omega lt)) in
+        rw (dq, mq, c, a0, a1) refl
+  ]

@@ -16,6 +16,10 @@ from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.fips204.specs.Fips204 use HintBitPack_i, HintBitPack_j, vec_at, ω, HintBitUnpack_i, HintBitUnpack_while
 from std.Option use Option, some, none
 from native.List use set
+from Rattle.fips204.specs.Fips204 use H, G, add_q
+from native.List use get_or
+from Rattle.sha3.types use sponge-KeccakState as KeccakState
+from Rattle.sha3.specs.State use Absorbed, Holds
 from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
     polynomial-PolynomialRingElement as PolynomialRingElement, ml_dsa_generic-ParameterSet as ParameterSet
@@ -329,3 +333,64 @@ hint_unpack_row p n i First Index stop y h =
     elim (HintBitUnpack_while (stop - Index) First Index y (vec_at h i)) [
       none ↦ none
     | some r ↦ HintBitUnpack_i n p (suc i) r.0 y (set h i r.1) ]
+
+-- ---- SHAKE: rattle-sha3's KeccakState, as its contracts describe it
+
+-- A SHAKE state of rattle-sha3 (padding byte 0x1f) at R bytes a block, 136 for SHAKE256 and 168
+-- for SHAKE128, that has absorbed the bytes m and not yet squeezed.
+abbrev pub shake_absorbing : ℕ → KeccakState → List ℕ → Type 0
+shake_absorbing R st m = Absorbed st m × (st.input_block_size ≡ R) × (st.padding_value ≡ 31)
+
+-- The same, once it has given the first j bytes of its output (j = 0 while it absorbs).
+abbrev pub shake_at : ℕ → KeccakState → List ℕ → ℕ → Type 0
+shake_at R st m j = Holds st m j × (st.input_block_size ≡ R) × (st.padding_value ≡ 31)
+
+-- Bytes j to j + n − 1 of SHAKE256(m) and of SHAKE128(m): the twin's H and G (FIPS 204, §3.7).
+abbrev pub H_from : List ℕ → ℕ → ℕ → List ℕ
+H_from m j n = drop j (H m (j + n))
+
+abbrev pub G_from : List ℕ → ℕ → ℕ → List ℕ
+G_from m j n = drop j (G m (j + n))
+
+-- ---- The NTT (FIPS 204, Algorithms 41 and 42), one layer at a time
+
+-- A polynomial's units read as the twin's coefficients: `poly` of the polynomial they make up.
+abbrev pub coeffs : List Coefficients → List ℕ
+coeffs us = map zq (flatten us)
+
+-- The ζ that a constant z in Montgomery form stands for: z · 2^-32 in ℤ_q, what a Montgomery
+-- product by z multiplies by.
+abbrev pub mont_zeta : ℤ → ℕ
+mont_zeta z = mul_q (zq z) MONT_R_INV
+
+-- Coefficient i after one pass of NTT's outer loop (Algorithm 41, steps 4 to 12, for one len):
+-- in blocks of 2·len coefficients, block b with ζ z b, it is ŵ[i] + z b · ŵ[i + len] in a
+-- block's first half and ŵ[i − len] − z b · ŵ[i] in its second.
+abbrev pub ntt_bfly : ℕ → (ℕ → ℕ) → List ℕ → ℕ → ℕ
+ntt_bfly len z w i =
+    let b = i / (2 * len) in
+    cond (ltb (i % (2 * len)) len)
+      (add_q (get_or w i 0) (mul_q (z b) (get_or w (i + len) 0)))
+      (sub_q (get_or w (i - len) 0) (mul_q (z b) (get_or w i 0)))
+
+-- The same for NTT⁻¹ (Algorithm 42, steps 4 to 13): w[i] + w[i + len] in a block's first half,
+-- z b · (w[i − len] − w[i]) in its second.
+abbrev pub intt_bfly : ℕ → (ℕ → ℕ) → List ℕ → ℕ → ℕ
+intt_bfly len z w i =
+    let b = i / (2 * len) in
+    cond (ltb (i % (2 * len)) len)
+      (add_q (get_or w i 0) (get_or w (i + len) 0))
+      (mul_q (z b) (sub_q (get_or w (i - len) 0) (get_or w i 0)))
+
+-- The coefficients cs hold f's values in the units j (of 8 coefficients) that done marks, and
+-- w's elsewhere: a layer of the NTT on w, part done.
+abbrev pub coeffs_agree : (ℕ → Bool) → (ℕ → ℕ) → List ℕ → List ℕ → Type 0
+coeffs_agree done f w cs = (i : ℕ) → i < 256 → get_or cs i 0 ≡ cond (done (i / 8)) (f i) (get_or w i 0)
+
+-- Coefficient i of a SIMD unit's values, read in ℤ_q (0 past its end).
+abbrev pub zq_at : List ℤ → ℕ → ℕ
+zq_at xs i = get_or (map zq xs) i 0
+
+-- The ζ of block b of a unit, from the list zs of Montgomery-form constants that the code passes.
+abbrev pub zeta_of : List ℤ → ℕ → ℕ
+zeta_of zs b = mont_zeta (get_or zs b (pos 0))

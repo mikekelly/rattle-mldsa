@@ -24,6 +24,8 @@ from Rattle.mldsa.crate.proofs.Arrays use
 from Rattle.mldsa.specs use polys_bounded, polys_ranged, units_bounded, rows_ranged, valid_params, ntt_bound, eta_value, eta_chunk, sums
 from Rattle.mldsa.types use ml_dsa_generic-ParameterSet as ParameterSet
 from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-requires-goal,
+    ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-requires-goal,
     ml_dsa_generic-generate_key_pair-sample_s1_and_s2-requires-goal,
     ml_dsa_generic-generate_key_pair-matrix_flat-requires-goal,
     ml_dsa_generic-generate_key_pair-ntt-requires-goal,
@@ -182,8 +184,8 @@ ml_dsa_generic-generate_key_pair-generate_serialized-2-requires known =
     ∙ ap (λ w. take rows w) (lend9.1 ∙ ap (λ x. x ++ drop rows known.borrow-index-5.new) known.end-value-6)
     ∙ take-lend known.borrow-index-5.new known.borrow-6.new rows len6 in
   record {
-    unnamed-1 = ( grind (known.split_at-seed_for_a.ensures.front, lengths, known.ranges-returned-seed_expanded.seed_expanded-length)
-      , grind (known.split_at-seed_for_error_vectors.ensures.rest, known.split_at-seed_for_a.ensures.rest, lengths,
+    unnamed-1 = ( grind only (known.split_at-seed_for_a.ensures.front, lengths, known.ranges-returned-seed_expanded.seed_expanded-length)
+      , grind only (known.split_at-seed_for_error_vectors.ensures.rest, known.split_at-seed_for_a.ensures.rest, lengths,
           known.ranges-returned-seed_expanded.seed_expanded-length)
       , omega (vp));
     unnamed-2 = grind (known.requires.unnamed-2, known.index-12.ensures.value, t0_is, len6, lengths, known.ranges-returned-s1_s2.s1_s2-length,
@@ -553,3 +555,18 @@ ml_dsa_generic-verify_internal-prove-5 known =
   let r : polys_ranged (pos 0) (pos 15) (take known.args.p.rows_in_a known.borrow-index-7.new) =
     rw (lend.1, known.end-value-7) (pr-lent _ _ _ _ _ len known.use_hint.ensures.value) in
   r
+
+-- The norm checks of a signing attempt: z = y + cs1 and w0 - cs2 are within FIELD_MAX.
+pub ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-requires {𝓁} : ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-requires known =
+  let vp = known.requires.unnamed-1 in
+  ( grind only (signed, with_powers, vp.5, vp.8, beta-small known.args.p vp)
+  , rw known.index-23.ensures.value (pb-mono _ 8380416 _ (omega) known.prove-11)
+  )
+
+pub ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-requires {𝓁} : ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-requires known =
+  let vp = known.requires.unnamed-1 in
+  ( grind only (signed, vp.7, vp.8, beta-small known.args.p vp)
+  , rw known.index-else-vector_infinity_norm_exceeds.ensures.value (pb-mono _ 8380416 _ (omega) known.prove-12)
+  )

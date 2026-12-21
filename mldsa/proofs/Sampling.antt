@@ -11,12 +11,13 @@ from RattleGenerated.Prelude use
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set
 from Rattle.mldsa.crate.proofs.Lemmas use
     ranged-lend-from, bounded-lend-from, rows_ranged-set, units_ranged-from-array, units_bounded-of-ranged,
-    polys_bounded-set, at-replicated, at-unwritten, changed_below-new, ranged-zeros, rows-zeros4
+    polys_bounded-set, at-replicated, at-unwritten, at-written, changed_below-new, ranged-zeros, rows-zeros4
 from Rattle.mldsa.specs use ranged, bounded, kept_or_in, units_ranged
 from RattleIntegers.Integer use neg_ℤ
 from std.Path use ap, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, replicate
 from Rattle.mldsa.crate.needs use
+    sample-sample_four_error_ring_elements-loop-done0-init-goal,
     sample-rejection_sample_less_than_field_modulus-loop-i-preserved-goal,
     sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved-goal,
     sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved-goal,
@@ -174,3 +175,43 @@ samplex4-matrix_flat-loop-start_index-init known =
 pub sample-sample_challenge_ring_element-returns {𝓁} : sample-sample_challenge_ring_element-returns-goal {𝓁}
 sample-sample_challenge_ring_element-returns known =
   units_ranged-from-array (neg_ℤ (pos 1)) (pos 1) known.loop-done.result _ known.loop-done.invariant.2 known.from_i32_array.ensures.value
+
+-- The four buffers, each written once by its sampler, are each within b.
+out4-bounded : (b : ℕ) (r0 r1 r2 r3 : List ℤ) → bounded b r0 → bounded b r1 → bounded b r2 → bounded b r3
+  → (k : ℕ) (r : List ℤ) → get_elem? (set (set (set (set (replicate 4 (replicate 263 (pos 0))) 0 r0) 1 r1) 2 r2) 3 r3) k ≡ Some r
+  → bounded b r
+out4-bounded b r0 r1 r2 r3 h0 h1 h2 h3 k r at =
+  let O1 = set (replicate 4 (replicate 263 (pos 0))) 0 r0 in
+  let O2 = set O1 1 r1 in
+  let O3 = set O2 2 r2 in
+  let c : (k ≡ 3) ⊎ ((k ≡ 2) ⊎ ((k ≡ 1) ⊎ ((k ≡ 0) ⊎ (3 < k)))) = omega in
+  elim c [
+    | inl e3 ↦ rw (at-written O3 3 r3 r (grind (lengths)) (subst (λ x. get_elem? (set O3 3 r3) x ≡ Some r) e3 at)) h3
+    | inr c2 ↦
+        let a3 : get_elem? O3 k ≡ Some r = at-unwritten O3 3 k r3 (λ e. absurd (omega (e, c2))) at in
+        elim c2 [
+          | inl e2 ↦ rw (at-written O2 2 r2 r (grind (lengths)) (subst (λ x. get_elem? (set O2 2 r2) x ≡ Some r) e2 a3)) h2
+          | inr c1 ↦
+              let a2 : get_elem? O2 k ≡ Some r = at-unwritten O2 2 k r2 (λ e. absurd (omega (e, c1))) a3 in
+              elim c1 [
+                | inl e1 ↦ rw (at-written O1 1 r1 r (grind (lengths)) (subst (λ x. get_elem? (set O1 1 r1) x ≡ Some r) e1 a2)) h1
+                | inr c0 ↦
+                    let a1 : get_elem? O1 k ≡ Some r = at-unwritten O1 1 k r1 (λ e. absurd (omega (e, c0))) a2 in
+                    elim c0 [
+                      | inl e0 ↦ rw (at-written (replicate 4 (replicate 263 (pos 0))) 0 r0 r (grind (lengths)) (subst (λ x. get_elem? O1 x ≡ Some r) e0 a1)) h0
+                      | inr big ↦ zero-out b k r (at-unwritten _ 0 k r0 (λ e. absurd (omega (e, big))) a1)
+                    ]
+              ]
+        ]
+  ]
+
+pub sample-sample_four_error_ring_elements-loop-done0-init {𝓁} : sample-sample_four_error_ring_elements-loop-done0-init-goal {𝓁}
+sample-sample_four_error_ring_elements-loop-done0-init known =
+  let e0 = known.rejection_sample_less_than_eta-done0.ensures.value in
+  let e1 = known.rejection_sample_less_than_eta-done1.ensures.value in
+  let e2 = known.rejection_sample_less_than_eta-done2.ensures.value in
+  let e3 = known.rejection_sample_less_than_eta-done3.ensures.value in
+  ( e0.0, e1.0, e2.0, e3.0
+  , grind only (lengths)
+  , out4-bounded _ _ _ _ _ e0.1 e1.1 e2.1 e3.1
+  )

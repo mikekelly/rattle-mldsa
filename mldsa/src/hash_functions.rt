@@ -28,6 +28,8 @@ pub(crate) mod portable {
     use super::{shake128, shake256};
     use sha3::KeccakState;
 
+    ghost { use Rattle.fips204.specs.Fips204 as fips };
+
     /// Portable SHAKE 128 x4 state.
     ///
     /// We're using a portable implementation so this is actually sequential.
@@ -41,7 +43,12 @@ pub(crate) mod portable {
 
     impl Shake128X4 {
         #[inline(always)]
-        pub(crate) fn init_absorb(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake128X4 {
+        pub(crate) fn init_absorb(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake128X4
+            ensures {
+                specs.shake_at 168 result.state0 input0.now 0 × specs.shake_at 168 result.state1 input1.now 0
+                    × specs.shake_at 168 result.state2 input2.now 0 × specs.shake_at 168 result.state3 input3.now 0
+            }
+        {
             let mut state0 = KeccakState::shake128();
             state0.append(input0);
 
@@ -69,7 +76,24 @@ pub(crate) mod portable {
             out1: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
             out2: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
             out3: &mut [u8; shake128::FIVE_BLOCKS_SIZE],
-        ) {
+        )
+            ensures s0 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state0 m j
+                    → (out0.new ≡ specs.G_from m j 840) × specs.shake_at 168 self.new.state0 m (j + 840)
+            }
+            ensures s1 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state1 m j
+                    → (out1.new ≡ specs.G_from m j 840) × specs.shake_at 168 self.new.state1 m (j + 840)
+            }
+            ensures s2 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state2 m j
+                    → (out2.new ≡ specs.G_from m j 840) × specs.shake_at 168 self.new.state2 m (j + 840)
+            }
+            ensures s3 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state3 m j
+                    → (out3.new ≡ specs.G_from m j 840) × specs.shake_at 168 self.new.state3 m (j + 840)
+            }
+        {
             self.state0.extract(out0, false);
             self.state1.extract(out1, false);
             self.state2.extract(out2, false);
@@ -84,7 +108,24 @@ pub(crate) mod portable {
             [u8; shake128::BLOCK_SIZE],
             [u8; shake128::BLOCK_SIZE],
             [u8; shake128::BLOCK_SIZE],
-        ) {
+        )
+            ensures s0 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state0 m j
+                    → (result.0 ≡ specs.G_from m j 168) × specs.shake_at 168 self.new.state0 m (j + 168)
+            }
+            ensures s1 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state1 m j
+                    → (result.1 ≡ specs.G_from m j 168) × specs.shake_at 168 self.new.state1 m (j + 168)
+            }
+            ensures s2 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state2 m j
+                    → (result.2 ≡ specs.G_from m j 168) × specs.shake_at 168 self.new.state2 m (j + 168)
+            }
+            ensures s3 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 168 self.old.state3 m j
+                    → (result.3 ≡ specs.G_from m j 168) × specs.shake_at 168 self.new.state3 m (j + 168)
+            }
+        {
             let mut out0 = [0u8; shake128::BLOCK_SIZE];
             self.state0.extract(&mut out0, false);
             let mut out1 = [0u8; shake128::BLOCK_SIZE];
@@ -106,26 +147,40 @@ pub(crate) mod portable {
 
     impl Shake256 {
         #[inline(always)]
-        pub(crate) fn shake256(input: &[u8], out: &mut [u8]) {
+        pub(crate) fn shake256(input: &[u8], out: &mut [u8])
+            ensures { out.new ≡ fips.H input.now (length out.old) }
+        {
             sha3::shake256(input, out);
         }
 
         #[inline(always)]
-        pub(crate) fn init_absorb_final(input: &[u8]) -> Shake256 {
+        pub(crate) fn init_absorb_final(input: &[u8]) -> Shake256
+            ensures { specs.shake_at 136 result.state input.now 0 }
+        {
             let mut state = KeccakState::shake256();
             state.append(input);
             Shake256 { state }
         }
 
         #[inline(always)]
-        pub(crate) fn squeeze_first_block(&mut self) -> [u8; shake256::BLOCK_SIZE] {
+        pub(crate) fn squeeze_first_block(&mut self) -> [u8; shake256::BLOCK_SIZE]
+            ensures {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state m j
+                    → (result ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state m (j + 136)
+            }
+        {
             let mut out = [0u8; shake256::BLOCK_SIZE];
             self.state.extract(&mut out, false);
             out
         }
 
         #[inline(always)]
-        pub(crate) fn squeeze_next_block(&mut self) -> [u8; shake256::BLOCK_SIZE] {
+        pub(crate) fn squeeze_next_block(&mut self) -> [u8; shake256::BLOCK_SIZE]
+            ensures {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state m j
+                    → (result ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state m (j + 136)
+            }
+        {
             let mut out = [0u8; shake256::BLOCK_SIZE];
             self.state.extract(&mut out, false);
             out
@@ -145,7 +200,12 @@ pub(crate) mod portable {
 
     impl Shake256X4 {
         #[inline(always)]
-        pub(crate) fn init_absorb_x4(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake256X4 {
+        pub(crate) fn init_absorb_x4(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake256X4
+            ensures {
+                specs.shake_at 136 result.state0 input0.now 0 × specs.shake_at 136 result.state1 input1.now 0
+                    × specs.shake_at 136 result.state2 input2.now 0 × specs.shake_at 136 result.state3 input3.now 0
+            }
+        {
             let mut state0 = KeccakState::shake256();
             state0.append(input0);
 
@@ -174,7 +234,24 @@ pub(crate) mod portable {
             [u8; shake256::BLOCK_SIZE],
             [u8; shake256::BLOCK_SIZE],
             [u8; shake256::BLOCK_SIZE],
-        ) {
+        )
+            ensures s0 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state0 m j
+                    → (result.0 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state0 m (j + 136)
+            }
+            ensures s1 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state1 m j
+                    → (result.1 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state1 m (j + 136)
+            }
+            ensures s2 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state2 m j
+                    → (result.2 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state2 m (j + 136)
+            }
+            ensures s3 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state3 m j
+                    → (result.3 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state3 m (j + 136)
+            }
+        {
             let mut out0 = [0u8; shake256::BLOCK_SIZE];
             self.state0.extract(&mut out0, false);
             let mut out1 = [0u8; shake256::BLOCK_SIZE];
@@ -195,7 +272,24 @@ pub(crate) mod portable {
             [u8; shake256::BLOCK_SIZE],
             [u8; shake256::BLOCK_SIZE],
             [u8; shake256::BLOCK_SIZE],
-        ) {
+        )
+            ensures s0 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state0 m j
+                    → (result.0 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state0 m (j + 136)
+            }
+            ensures s1 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state1 m j
+                    → (result.1 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state1 m (j + 136)
+            }
+            ensures s2 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state2 m j
+                    → (result.2 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state2 m (j + 136)
+            }
+            ensures s3 {
+                (m : List ℕ) (j : ℕ) → specs.shake_at 136 self.old.state3 m j
+                    → (result.3 ≡ specs.H_from m j 136) × specs.shake_at 136 self.new.state3 m (j + 136)
+            }
+        {
             let mut out0 = [0u8; shake256::BLOCK_SIZE];
             self.state0.extract(&mut out0, false);
             let mut out1 = [0u8; shake256::BLOCK_SIZE];
@@ -218,7 +312,12 @@ pub(crate) mod portable {
             out1: &mut [u8],
             out2: &mut [u8],
             out3: &mut [u8],
-        ) {
+        )
+            ensures {
+                (out0.new ≡ fips.H input0.now (length out0.old)) × (out1.new ≡ fips.H input1.now (length out1.old))
+                    × (out2.new ≡ fips.H input2.now (length out2.old)) × (out3.new ≡ fips.H input3.now (length out3.old))
+            }
+        {
             Shake256::shake256(input0, out0);
             Shake256::shake256(input1, out1);
             Shake256::shake256(input2, out2);
@@ -232,21 +331,29 @@ pub(crate) mod portable {
     }
 
     impl Shake256Xof {
-        pub(crate) fn init() -> Shake256Xof {
+        pub(crate) fn init() -> Shake256Xof
+            ensures { specs.shake_absorbing 136 result.state [] }
+        {
             Shake256Xof {
                 state: KeccakState::shake256(),
             }
         }
 
-        pub(crate) fn absorb(&mut self, input: &[u8]) {
+        pub(crate) fn absorb(&mut self, input: &[u8])
+            ensures { (m : List ℕ) → specs.shake_absorbing 136 self.old.state m → specs.shake_absorbing 136 self.new.state (m ++ input.now) }
+        {
             self.state.append(input);
         }
 
-        pub(crate) fn absorb_final(&mut self, input: &[u8]) {
+        pub(crate) fn absorb_final(&mut self, input: &[u8])
+            ensures { (m : List ℕ) → specs.shake_absorbing 136 self.old.state m → specs.shake_absorbing 136 self.new.state (m ++ input.now) }
+        {
             self.state.append(input);
         }
 
-        pub(crate) fn squeeze(&mut self, out: &mut [u8]) {
+        pub(crate) fn squeeze(&mut self, out: &mut [u8])
+            ensures { (m : List ℕ) → specs.shake_absorbing 136 self.old.state m → out.new ≡ fips.H m (length out.old) }
+        {
             self.state.extract(out, false)
         }
     }

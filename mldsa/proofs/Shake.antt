@@ -1,0 +1,212 @@
+-- SHAKE in the twin and in the code. The twin's H and G (FIPS 204 §3.7) are rattle-sha3's
+-- output stream at 136 and 168 bytes a block, and the twin's incremental XOF (XOF_Absorb, then
+-- XOF_Squeeze after XOF_Squeeze) gives that stream's bytes one after another: §3.7's requirement
+-- that successive squeezes give SHAKE's output, which docs/SPEC-REVIEW.md (departure 4) had left
+-- to the known answers. The states that the twin reaches from XOF_Init by one Absorb and any
+-- number of Squeezes are `xof_state R m j`: the bytes m absorbed, j bytes given.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from native.List use
+    get_or, ext_get_or, get_or-append, get_or-append_right, get_or-take, get_or-drop, length-append, length-take,
+    length-take_of_le, length-drop
+from native.Nat use
+    div-add-mod, mod_def, div-eq_of_lt-le, div-div-eq-div-mul, mod-lt, div-lt_iff_lt-mul, le-div_iff_mul-le, zero-div,
+    le-mul_of_pos_right, div-mul-le_self
+from Rattle.fips202.specs.Fips202 use
+    KECCAK_f, SHAKE128, SHAKE256, SPONGE_absorb, Trunc, bit, bitsToBytes, byte_at, bytesToBits, shake128, shake256,
+    xofSuffix, pad10*1
+from Rattle.sha3.specs.Sponge use absorbed, iterate, out_byte, output, domain
+from Rattle.sha3.specs.Lemmas.Output use
+    squeeze-stream, length-SPONGE_absorb, length-iterate, length-KECCAK_f, output-shake256, output-shake128,
+    output-at, output-length, absorbed-eq, byte_at-ext, get_or-bitsToBytes, length-bitsToBytes
+from Rattle.fips204.specs.Fips204 use
+    H, H_bits, G, BitsToBytes, BytesToBits, XOF_State, XOF_Init, XOF_Absorb, XOF_Squeeze, XOF_squeeze_bits,
+    H_rate, G_rate
+from Rattle.fips204.specs.Conversions use BytesToBits-eq, BitsToBytes-eq
+
+-- ---- H and G are rattle-sha3's output stream
+
+pub length-SHAKE256 : (M : List Bool) (d : ℕ) → length (SHAKE256 M d) ≡ d
+unfolding SHAKE256
+length-SHAKE256 M d =
+  (squeeze-stream 1088 d (SPONGE_absorb KECCAK_f 1088 ((M ++ xofSuffix) ++ pad10*1 1088 (length (M ++ xofSuffix))))
+     (omega) (omega) (length-SPONGE_absorb 1088 ((M ++ xofSuffix) ++ pad10*1 1088 (length (M ++ xofSuffix))))).0
+
+pub length-SHAKE128 : (M : List Bool) (d : ℕ) → length (SHAKE128 M d) ≡ d
+unfolding SHAKE128
+length-SHAKE128 M d =
+  (squeeze-stream 1344 d (SPONGE_absorb KECCAK_f 1344 ((M ++ xofSuffix) ++ pad10*1 1344 (length (M ++ xofSuffix))))
+     (omega) (omega) (length-SPONGE_absorb 1344 ((M ++ xofSuffix) ++ pad10*1 1344 (length (M ++ xofSuffix))))).0
+
+-- H(str, n) is rattle-sha3's `output 136 31 str n`, SHAKE256 on bytes.
+pub output-H : (m : List ℕ) (n : ℕ) → output 136 31 m n ≡ H m n
+unfolding H H_bits shake256
+output-H m n =
+  let X = SHAKE256 (BytesToBits m) (8 * n) in
+  let l8 : length X % 8 ≡ 0 = omega (length-SHAKE256 (BytesToBits m) (8 * n)) in
+  output-shake256 m n
+  ∙ ap (λ B. bitsToBytes (SHAKE256 B (8 * n))) (sym (BytesToBits-eq m))
+  ∙ sym (BitsToBytes-eq X l8)
+
+-- G(str, n) is rattle-sha3's `output 168 31 str n`, SHAKE128 on bytes.
+pub output-G : (m : List ℕ) (n : ℕ) → output 168 31 m n ≡ G m n
+unfolding G shake128
+output-G m n =
+  let X = SHAKE128 (BytesToBits m) (8 * n) in
+  let l8 : length X % 8 ≡ 0 = omega (length-SHAKE128 (BytesToBits m) (8 * n)) in
+  output-shake128 m n
+  ∙ ap (λ B. bitsToBytes (SHAKE128 B (8 * n))) (sym (BytesToBits-eq m))
+  ∙ sym (BitsToBytes-eq X l8)
+
+-- ---- The XOF's states
+
+-- The bits of the first t blocks of r bits squeezed from S0.
+abbrev pub zbits : ℕ → List Bool → ℕ → List Bool
+zbits r S0 zero = []
+zbits r S0 (suc t) = zbits r S0 t ++ Trunc r (iterate t S0)
+
+-- The state with t blocks appended to Z and x bits given.
+abbrev pub xof_st : ℕ → List Bool → ℕ → ℕ → XOF_State
+xof_st r S0 t x = record { S = iterate t S0; Z = zbits r S0 t; x = x }
+
+-- The XOF state at R bytes a block with the bytes m absorbed and j bytes given.
+abbrev pub xof_state : ℕ → List ℕ → ℕ → XOF_State
+xof_state R m j = xof_st (8 * R) (absorbed R 31 m) ((j - 1) / R) (8 * j)
+
+pub length-zbits : (r : ℕ) (S0 : List Bool) (t : ℕ) → r ≤ 1600 → length S0 ≡ 1600 → length (zbits r S0 t) ≡ t * r
+length-zbits r S0 zero rl hS = omega
+length-zbits r S0 (suc t) rl hS =
+  let lT : length (Trunc r (iterate t S0)) ≡ r = length-take_of_le r (iterate t S0) (omega (length-iterate t S0 hS, rl)) in
+  length-append (zbits r S0 t) (Trunc r (iterate t S0)) ∙ omega (length-zbits r S0 t rl hS, lT)
+
+-- Bit k of the blocks squeezed is bit k mod r of the state after k / r permutations.
+pub bit-zbits : (r : ℕ) (S0 : List Bool) (t k : ℕ) → 0 < r → r ≤ 1600 → length S0 ≡ 1600 → k < t * r
+  → bit (zbits r S0 t) k ≡ bit (iterate (k / r) S0) (k % r)
+bit-zbits r S0 zero k pr rl hS lt = absurd (omega lt)
+bit-zbits r S0 (suc t) k pr rl hS lt =
+  let lZ : length (zbits r S0 t) ≡ t * r = length-zbits r S0 t rl hS in
+  let split : (k < t * r) ⊎ (t * r ≤ k) = omega in
+  elim split [
+    | inl lo ↦ get_or-append (zbits r S0 t) (Trunc r (iterate t S0)) false k (omega (lZ, lo)) ∙ bit-zbits r S0 t k pr rl hS lo
+    | inr hi ↦
+        let dq : k / r ≡ t = div-eq_of_lt-le r hi (omega lt) in
+        let mq : k % r ≡ k - t * r = mod_def k r ∙ ap (λ y. k - r * y) dq ∙ omega in
+        get_or-append_right (zbits r S0 t) (Trunc r (iterate t S0)) false k (omega (lZ, hi))
+        ∙ get_or-take r (iterate t S0) (k - length (zbits r S0 t)) false (omega (lZ, lt))
+        ∙ ap₂ (λ a c. bit (iterate a S0) c) (sym dq) (ap (λ y. k - y) lZ ∙ sym mq)
+  ]
+
+-- XOF_squeeze_bits from a state with t blocks appended: it appends blocks until it holds x + n
+-- bits, that is up to block (x + n − 1) / r, and gives bits x to x + n − 1.
+pub squeeze-run : (r n x : ℕ) (S0 : List Bool) (fuel t : ℕ) → 0 < r → r ≤ 1600 → length S0 ≡ 1600
+  → x + n ≤ (t + fuel + 1) * r
+  → XOF_squeeze_bits fuel r (xof_st r S0 t x) n
+    ≡ (xof_st r S0 (max t ((x + n - 1) / r)) (x + n), take n (drop x (zbits r S0 (suc (max t ((x + n - 1) / r))))))
+squeeze-run r n x S0 zero t pr rl hS room =
+  let lt : (x + n - 1) / r < t + 1 = (div-lt_iff_lt-mul {k = r} {x = x + n - 1} {y = t + 1} pr).1 (omega (room)) in
+  let fin : max t ((x + n - 1) / r) ≡ t = omega (lt) in
+  rw fin refl
+squeeze-run r n x S0 (suc fuel) t pr rl hS room =
+  let lZ : length (zbits r S0 t) ≡ t * r = length-zbits r S0 t rl hS in
+  let cases : (x + n ≤ (t + 1) * r) ⊎ ((t + 1) * r < x + n) = omega in
+  elim cases [
+    | inl fits ↦
+        let c : ltb (length (zbits r S0 t) + r) (x + n) ≡ false = grind (lZ, fits) in
+        let lt : (x + n - 1) / r < t + 1 = (div-lt_iff_lt-mul {k = r} {x = x + n - 1} {y = t + 1} pr).1 (omega (fits)) in
+        let fin : max t ((x + n - 1) / r) ≡ t = omega (lt) in
+        rw (c, fin) refl
+    | inr more ↦
+        let c : ltb (length (zbits r S0 t) + r) (x + n) ≡ true = grind (lZ, more) in
+        let ge : t + 1 ≤ (x + n - 1) / r = (le-div_iff_mul-le {k = r} {x = t + 1} {y = x + n - 1} pr).1 (omega (more)) in
+        let fin : max t ((x + n - 1) / r) ≡ max (suc t) ((x + n - 1) / r) = omega (ge) in
+        let room' : x + n ≤ (suc t + fuel + 1) * r = omega (room) in
+        rw (c, fin) (squeeze-run r n x S0 fuel (suc t) pr rl hS room')
+  ]
+
+pub length-absorbed : (R : ℕ) (m : List ℕ) → 0 < R → length (absorbed R 31 m) ≡ 1600
+length-absorbed R m pr =
+  ap length (sym (absorbed-eq R 31 m pr (inr refl)))
+    ∙ length-SPONGE_absorb (8 * R) ((bytesToBits m ++ domain 31) ++ pad10*1 (8 * R) (length (bytesToBits m ++ domain 31)))
+
+-- (8a − 1)/(8R) is (a − 1)/R: the block that holds the last bit of byte a − 1.
+last-block : (R a : ℕ) → (8 * a - 1) / (8 * R) ≡ (a - 1) / R
+last-block R a =
+  let e8 : (8 * a - 1) / 8 ≡ a - 1 = omega in
+  sym (div-div-eq-div-mul (8 * a - 1) 8 R) ∙ ap (λ y. y / R) e8
+
+-- XOF_Absorb from XOF_Init is the state with nothing given.
+pub xof-absorb : (R : ℕ) (m : List ℕ) → 0 < R → XOF_Absorb (8 * R) XOF_Init m ≡ xof_state R m 0
+xof-absorb R m pr =
+  let S0 = absorbed R 31 m in
+  let e0 : (0 - 1) / R ≡ 0 = zero-div R in
+  let eS : SPONGE_absorb KECCAK_f (8 * R) ((BytesToBits m ++ xofSuffix) ++ pad10*1 (8 * R) (length (BytesToBits m ++ xofSuffix))) ≡ S0 =
+    ap (λ B. SPONGE_absorb KECCAK_f (8 * R) ((B ++ xofSuffix) ++ pad10*1 (8 * R) (length (B ++ xofSuffix)))) (BytesToBits-eq m)
+    ∙ absorbed-eq R 31 m pr (inr refl) in
+  rw (e0, eS) refl
+
+-- Bit 8i + z of the bits from 8j on is bit 8((j + i) mod R) + z of the state after (j + i)/R
+-- permutations.
+stream-bit : (R J z : ℕ) → 0 < R → z < 8
+  → ((8 * J + z) / (8 * R) ≡ J / R) × ((8 * J + z) % (8 * R) ≡ 8 * (J % R) + z)
+stream-bit R J z pr hz =
+  let e8 : (8 * J + z) / 8 ≡ J = omega in
+  let dq : (8 * J + z) / (8 * R) ≡ J / R = sym (div-div-eq-div-mul (8 * J + z) 8 R) ∙ ap (λ y. y / R) e8 in
+  let dm : R * (J / R) + J % R ≡ J = div-add-mod J R in
+  let md : J % R ≡ J - R * (J / R) = mod_def J R in
+  (dq, mod_def (8 * J + z) (8 * R) ∙ ap (λ y. 8 * J + z - 8 * R * y) dq ∙ omega (dm, md))
+
+-- §3.7: a Squeeze of n bytes from the state with j bytes given gives bytes j to j + n − 1 of
+-- SHAKE's output, and the state with j + n bytes given.
+pub xof-squeeze : (R : ℕ) (m : List ℕ) (j n : ℕ) → 0 < R → R < 200 → R % 8 ≡ 0
+  → XOF_Squeeze (8 * R) (xof_state R m j) n ≡ (xof_state R m (j + n), drop j (output R 31 m (j + n)))
+xof-squeeze R m j n pr rl r8 =
+  let S0 = absorbed R 31 m in
+  let hS : length S0 ≡ 1600 = length-absorbed R m pr in
+  let r = 8 * R in
+  let T = (j - 1) / R in
+  let T' = (j + n - 1) / R in
+  let hj : j - 1 < (T + 1) * R = (div-lt_iff_lt-mul {k = R} {x = j - 1} {y = T + 1} pr).0 (omega) in
+  let hn : n ≤ n * R = le-mul_of_pos_right n pr in
+  let room : 8 * j + 8 * n ≤ (T + 8 * n + 1) * r = omega (hj, hn) in
+  let run = squeeze-run r (8 * n) (8 * j) S0 (8 * n) T (omega pr) (omega rl) hS room in
+  let lb : (8 * j + 8 * n - 1) / r ≡ T' =
+    ap (λ y. y / r) (omega) ∙ last-block R (j + n) in
+  let tle : T ≤ T' =
+    (le-div_iff_mul-le {k = R} {x = T} {y = j + n - 1} pr).1 (omega (div-mul-le_self (j - 1) R)) in
+  let fin : max T ((8 * j + 8 * n - 1) / r) ≡ T' = ap (max T) lb ∙ omega (tle) in
+  let Zs = zbits r S0 (suc T') in
+  let hT' : j + n - 1 < (T' + 1) * R = (div-lt_iff_lt-mul {k = R} {x = j + n - 1} {y = T' + 1} pr).0 (omega) in
+  let lZs : length Zs ≡ (suc T') * r = length-zbits r S0 (suc T') (omega rl) hS in
+  let X = take (8 * n) (drop (8 * j) Zs) in
+  let lX : length X ≡ 8 * n =
+    length-take_of_le (8 * n) (drop (8 * j) Zs) (omega (length-drop (8 * j) Zs, lZs, hT')) in
+  let L = output R 31 m (j + n) in
+  let lL : length L ≡ j + n = output-length R 31 m (j + n) pr rl r8 in
+  let bytes : BitsToBytes X ≡ drop j L =
+    BitsToBytes-eq X (omega lX)
+    ∙ ext_get_or 0 (bitsToBytes X) (drop j L)
+        (length-bitsToBytes X ∙ omega (lX, length-drop j L, lL))
+        (λ i hi.
+          let hin : i < n = omega (hi, length-bitsToBytes X, lX) in
+          let bits : (z : ℕ) → z < 8 → bit X (8 * i + z) ≡ bit (iterate ((j + i) / R) S0) (8 * ((j + i) % R) + z) =
+            λ z hz.
+              let sb = stream-bit R (j + i) z pr hz in
+              let k = 8 * (j + i) + z in
+              get_or-take (8 * n) (drop (8 * j) Zs) (8 * i + z) false (omega (hin, hz))
+              ∙ get_or-drop (8 * j) Zs (8 * i + z) false
+              ∙ ap (λ y. bit Zs y) (omega)
+              ∙ bit-zbits r S0 (suc T') k (omega pr) (omega rl) hS (omega (hT', hin, hz))
+              ∙ ap₂ (λ a c. bit (iterate a S0) c) sb.0 sb.1 in
+          get_or-bitsToBytes X i (omega (hin, lX))
+          ∙ byte_at-ext X (iterate ((j + i) / R) S0) i ((j + i) % R) bits
+          ∙ sym (output-at R 31 m (j + n) (j + i) pr rl r8 (inr refl) (omega hin))
+          ∙ sym (get_or-drop j L i 0)) in
+  let ex : 8 * j + 8 * n ≡ 8 * (j + n) = omega in
+  ap (λ s. (s.0, BitsToBytes s.1)) run
+    ∙ ap (λ t. (xof_st r S0 t (8 * j + 8 * n), BitsToBytes (take (8 * n) (drop (8 * j) (zbits r S0 (suc t)))))) fin
+    ∙ ap₂ (λ a b. (a, b)) (ap (λ x. xof_st r S0 T' x) ex) bytes

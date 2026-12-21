@@ -1,0 +1,242 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Hash ⦃this_target : ThisTarget⦄ where
+
+-- The SHAKE wrappers of src/hash_functions.rt: each is rattle-sha3's KeccakState, whose contracts
+-- (`append`, `extract`) give the twin's H and G (`output-H`, `output-G` in Shake.antt).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from native.List use length-replicate
+from Rattle.sha3.types use sponge-KeccakState as KeccakState
+from Rattle.sha3.specs.State use Absorbed, Holds, Squeezed
+from Rattle.sha3.specs.Sponge use output
+from Rattle.sha3.specs.Lemmas.Output use output-shake256
+from Rattle.mldsa.specs use shake_at, shake_absorbing, H_from, G_from
+from Rattle.fips204.specs.Fips204 use H, G
+from Rattle.mldsa.crate.proofs.Shake use output-H, output-G
+from Rattle.mldsa.crate.needs use
+    hash_functions-portable-impl-Shake128X4-init_absorb-returns-goal,
+    hash_functions-portable-impl-Shake256X4-init_absorb_x4-returns-goal,
+    hash_functions-portable-impl-Shake256-init_absorb_final-returns-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s0-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s1-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s2-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s3-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s0-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s1-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s2-goal,
+    hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s3-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s0-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s1-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s2-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s3-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s0-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s1-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s2-goal,
+    hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s3-goal,
+    hash_functions-portable-impl-Shake256-squeeze_first_block-returns-goal,
+    hash_functions-portable-impl-Shake256-squeeze_next_block-returns-goal,
+    hash_functions-portable-impl-Shake256-shake256-returns-goal,
+    hash_functions-portable-impl-Shake256Xof-squeeze-returns-goal
+
+-- A state fresh from its constructor, that has then absorbed the bytes m.
+pub fresh : (R : ℕ) (s0 s1 : KeccakState) (m : List ℕ)
+  → Absorbed s0 [] → (s0.input_block_size ≡ R) × (s0.padding_value ≡ 31)
+  → ((x : List ℕ) → Absorbed s0 x → Absorbed s1 (x ++ m))
+  → (s1.input_block_size ≡ s0.input_block_size) × (s1.padding_value ≡ s0.padding_value)
+  → shake_at R s1 m 0
+fresh R s0 s1 m a v ab k = (inl (ab [] a, refl), k.0 ∙ v.0, k.1 ∙ v.1)
+
+-- One extract from a state that has given j bytes: the next bytes of the stream.
+pub squeezes : (R : ℕ) (old new : KeccakState) (oo on : List ℕ) (m : List ℕ) (j : ℕ)
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → on ≡ drop j (output old.input_block_size old.padding_value m (j + length oo)))
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → false ≡ false → Squeezed new m (j + length oo))
+  → (new.input_block_size ≡ old.input_block_size) × (new.padding_value ≡ old.padding_value)
+  → shake_at R old m j
+  → (on ≡ drop j (output R 31 m (j + length oo))) × shake_at R new m (j + length oo)
+squeezes R old new oo on m j out sq k st =
+  ( out m j st.0 ∙ ap₂ (λ r p. drop j (output r p m (j + length oo))) st.1 st.2
+  , (inr (sq m j st.0 refl), k.0 ∙ st.1, k.1 ∙ st.2) )
+
+-- The same, read as the twin's H or G.
+pub squeezes-G : (old new : KeccakState) (oo on : List ℕ) (m : List ℕ) (j n : ℕ)
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → on ≡ drop j (output old.input_block_size old.padding_value m (j + length oo)))
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → false ≡ false → Squeezed new m (j + length oo))
+  → (new.input_block_size ≡ old.input_block_size) × (new.padding_value ≡ old.padding_value)
+  → length oo ≡ n → shake_at 168 old m j
+  → (on ≡ G_from m j n) × shake_at 168 new m (j + n)
+squeezes-G old new oo on m j n out sq k ln st =
+  let r = squeezes 168 old new oo on m j out sq k st in
+  ( r.0 ∙ ap (λ c. drop j (output 168 31 m (j + c))) ln ∙ ap (drop j) (output-G m (j + n))
+  , subst (λ c. shake_at 168 new m (j + c)) ln r.1 )
+
+pub squeezes-H : (old new : KeccakState) (oo on : List ℕ) (m : List ℕ) (j n : ℕ)
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → on ≡ drop j (output old.input_block_size old.padding_value m (j + length oo)))
+  → ((m : List ℕ) (j : ℕ) → Holds old m j → false ≡ false → Squeezed new m (j + length oo))
+  → (new.input_block_size ≡ old.input_block_size) × (new.padding_value ≡ old.padding_value)
+  → length oo ≡ n → shake_at 136 old m j
+  → (on ≡ H_from m j n) × shake_at 136 new m (j + n)
+squeezes-H old new oo on m j n out sq k ln st =
+  let r = squeezes 136 old new oo on m j out sq k st in
+  ( r.0 ∙ ap (λ c. drop j (output 136 31 m (j + c))) ln ∙ ap (drop j) (output-H m (j + n))
+  , subst (λ c. shake_at 136 new m (j + c)) ln r.1 )
+
+pub hash_functions-portable-impl-Shake128X4-init_absorb-returns {𝓁} : hash_functions-portable-impl-Shake128X4-init_absorb-returns-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-init_absorb-returns known =
+  ( fresh 168 known.shake128-state0.result known.borrow-append.new known.args.input0.now known.shake128-state0.ensures.value known.shake128-state0.ensures.variant known.append.ensures.absorbs known.append.ensures.kept
+  , fresh 168 known.shake128-state1.result known.borrow-append-2.new known.args.input1.now known.shake128-state1.ensures.value known.shake128-state1.ensures.variant known.append-2.ensures.absorbs known.append-2.ensures.kept
+  , fresh 168 known.shake128-state2.result known.borrow-append-3.new known.args.input2.now known.shake128-state2.ensures.value known.shake128-state2.ensures.variant known.append-3.ensures.absorbs known.append-3.ensures.kept
+  , fresh 168 known.shake128-state3.result known.borrow-append-4.new known.args.input3.now known.shake128-state3.ensures.value known.shake128-state3.ensures.variant known.append-4.ensures.absorbs known.append-4.ensures.kept )
+
+pub hash_functions-portable-impl-Shake256X4-init_absorb_x4-returns {𝓁} : hash_functions-portable-impl-Shake256X4-init_absorb_x4-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-init_absorb_x4-returns known =
+  ( fresh 136 known.shake256-state0.result known.borrow-append.new known.args.input0.now known.shake256-state0.ensures.value known.shake256-state0.ensures.variant known.append.ensures.absorbs known.append.ensures.kept
+  , fresh 136 known.shake256-state1.result known.borrow-append-2.new known.args.input1.now known.shake256-state1.ensures.value known.shake256-state1.ensures.variant known.append-2.ensures.absorbs known.append-2.ensures.kept
+  , fresh 136 known.shake256-state2.result known.borrow-append-3.new known.args.input2.now known.shake256-state2.ensures.value known.shake256-state2.ensures.variant known.append-3.ensures.absorbs known.append-3.ensures.kept
+  , fresh 136 known.shake256-state3.result known.borrow-append-4.new known.args.input3.now known.shake256-state3.ensures.value known.shake256-state3.ensures.variant known.append-4.ensures.absorbs known.append-4.ensures.kept )
+
+pub hash_functions-portable-impl-Shake256-init_absorb_final-returns {𝓁} : hash_functions-portable-impl-Shake256-init_absorb_final-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256-init_absorb_final-returns known =
+  fresh 136 known.shake256-state.result known.borrow-append.new known.args.input.now known.shake256-state.ensures.value
+    known.shake256-state.ensures.variant known.append.ensures.absorbs known.append.ensures.kept
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s0 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s0-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s0 known m j st =
+  let e : known.args.self.new.state0 ≡ known.borrow-extract-2.new = ap (λ s. s.state0) known.end-self in
+  let r = squeezes-G known.args.self.old.state0 known.borrow-extract-2.new known.args.out0.old known.args.out0.new m j 840
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept known.ranges.out0-length st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 840)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s1 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s1-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s1 known m j st =
+  let e : known.args.self.new.state1 ≡ known.borrow-extract-4.new = ap (λ s. s.state1) known.end-self in
+  let r = squeezes-G known.args.self.old.state1 known.borrow-extract-4.new known.args.out1.old known.args.out1.new m j 840
+    known.extract-2.ensures.output known.extract-2.ensures.squeezed known.extract-2.ensures.kept known.ranges.out1-length st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 840)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s2 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s2-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s2 known m j st =
+  let e : known.args.self.new.state2 ≡ known.borrow-extract-6.new = ap (λ s. s.state2) known.end-self in
+  let r = squeezes-G known.args.self.old.state2 known.borrow-extract-6.new known.args.out2.old known.args.out2.new m j 840
+    known.extract-3.ensures.output known.extract-3.ensures.squeezed known.extract-3.ensures.kept known.ranges.out2-length st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 840)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s3 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s3-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_first_five_blocks-returns-clause-s3 known m j st =
+  let e : known.args.self.new.state3 ≡ known.borrow-extract-8.new = ap (λ s. s.state3) known.end-self in
+  let r = squeezes-G known.args.self.old.state3 known.borrow-extract-8.new known.args.out3.old known.args.out3.new m j 840
+    known.extract-4.ensures.output known.extract-4.ensures.squeezed known.extract-4.ensures.kept known.ranges.out3-length st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 840)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s0 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s0-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s0 known m j st =
+  let e : known.args.self.new.state0 ≡ known.borrow-extract-2.new = ap (λ s. s.state0) known.end-self in
+  let r = squeezes-G known.args.self.old.state0 known.borrow-extract-2.new _ known.borrow-extract.new m j 168
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 168)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s1 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s1-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s1 known m j st =
+  let e : known.args.self.new.state1 ≡ known.borrow-extract-4.new = ap (λ s. s.state1) known.end-self in
+  let r = squeezes-G known.args.self.old.state1 known.borrow-extract-4.new _ known.borrow-extract-3.new m j 168
+    known.extract-2.ensures.output known.extract-2.ensures.squeezed known.extract-2.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 168)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s2 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s2-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s2 known m j st =
+  let e : known.args.self.new.state2 ≡ known.borrow-extract-6.new = ap (λ s. s.state2) known.end-self in
+  let r = squeezes-G known.args.self.old.state2 known.borrow-extract-6.new _ known.borrow-extract-5.new m j 168
+    known.extract-3.ensures.output known.extract-3.ensures.squeezed known.extract-3.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 168)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s3 {𝓁} : hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s3-goal {𝓁}
+hash_functions-portable-impl-Shake128X4-squeeze_next_block-returns-clause-s3 known m j st =
+  let e : known.args.self.new.state3 ≡ known.borrow-extract-8.new = ap (λ s. s.state3) known.end-self in
+  let r = squeezes-G known.args.self.old.state3 known.borrow-extract-8.new _ known.borrow-extract-7.new m j 168
+    known.extract-4.ensures.output known.extract-4.ensures.squeezed known.extract-4.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 168 s m (j + 168)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s0 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s0-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s0 known m j st =
+  let e : known.args.self.new.state0 ≡ known.borrow-extract-2.new = ap (λ s. s.state0) known.end-self in
+  let r = squeezes-H known.args.self.old.state0 known.borrow-extract-2.new _ known.borrow-extract.new m j 136
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s1 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s1-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s1 known m j st =
+  let e : known.args.self.new.state1 ≡ known.borrow-extract-4.new = ap (λ s. s.state1) known.end-self in
+  let r = squeezes-H known.args.self.old.state1 known.borrow-extract-4.new _ known.borrow-extract-3.new m j 136
+    known.extract-2.ensures.output known.extract-2.ensures.squeezed known.extract-2.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s2 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s2-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s2 known m j st =
+  let e : known.args.self.new.state2 ≡ known.borrow-extract-6.new = ap (λ s. s.state2) known.end-self in
+  let r = squeezes-H known.args.self.old.state2 known.borrow-extract-6.new _ known.borrow-extract-5.new m j 136
+    known.extract-3.ensures.output known.extract-3.ensures.squeezed known.extract-3.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s3 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s3-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_first_block_x4-returns-clause-s3 known m j st =
+  let e : known.args.self.new.state3 ≡ known.borrow-extract-8.new = ap (λ s. s.state3) known.end-self in
+  let r = squeezes-H known.args.self.old.state3 known.borrow-extract-8.new _ known.borrow-extract-7.new m j 136
+    known.extract-4.ensures.output known.extract-4.ensures.squeezed known.extract-4.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s0 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s0-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s0 known m j st =
+  let e : known.args.self.new.state0 ≡ known.borrow-extract-2.new = ap (λ s. s.state0) known.end-self in
+  let r = squeezes-H known.args.self.old.state0 known.borrow-extract-2.new _ known.borrow-extract.new m j 136
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s1 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s1-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s1 known m j st =
+  let e : known.args.self.new.state1 ≡ known.borrow-extract-4.new = ap (λ s. s.state1) known.end-self in
+  let r = squeezes-H known.args.self.old.state1 known.borrow-extract-4.new _ known.borrow-extract-3.new m j 136
+    known.extract-2.ensures.output known.extract-2.ensures.squeezed known.extract-2.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s2 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s2-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s2 known m j st =
+  let e : known.args.self.new.state2 ≡ known.borrow-extract-6.new = ap (λ s. s.state2) known.end-self in
+  let r = squeezes-H known.args.self.old.state2 known.borrow-extract-6.new _ known.borrow-extract-5.new m j 136
+    known.extract-3.ensures.output known.extract-3.ensures.squeezed known.extract-3.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s3 {𝓁} : hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s3-goal {𝓁}
+hash_functions-portable-impl-Shake256X4-squeeze_next_block_x4-returns-clause-s3 known m j st =
+  let e : known.args.self.new.state3 ≡ known.borrow-extract-8.new = ap (λ s. s.state3) known.end-self in
+  let r = squeezes-H known.args.self.old.state3 known.borrow-extract-8.new _ known.borrow-extract-7.new m j 136
+    known.extract-4.ensures.output known.extract-4.ensures.squeezed known.extract-4.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256-squeeze_first_block-returns {𝓁} : hash_functions-portable-impl-Shake256-squeeze_first_block-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256-squeeze_first_block-returns known m j st =
+  let e : known.args.self.new.state ≡ known.borrow-extract-2.new = ap (λ s. s.state) known.end-self in
+  let r = squeezes-H known.args.self.old.state known.borrow-extract-2.new _ known.borrow-extract.new m j 136
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256-squeeze_next_block-returns {𝓁} : hash_functions-portable-impl-Shake256-squeeze_next_block-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256-squeeze_next_block-returns known m j st =
+  let e : known.args.self.new.state ≡ known.borrow-extract-2.new = ap (λ s. s.state) known.end-self in
+  let r = squeezes-H known.args.self.old.state known.borrow-extract-2.new _ known.borrow-extract.new m j 136
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (length-replicate _ 0) st in
+  (r.0, subst (λ s. shake_at 136 s m (j + 136)) (sym e) r.1)
+
+pub hash_functions-portable-impl-Shake256-shake256-returns {𝓁} : hash_functions-portable-impl-Shake256-shake256-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256-shake256-returns known =
+  known.end-out ∙ known.shake256.ensures.value
+    ∙ sym (output-shake256 known.args.input.now (length known.args.out.old)) ∙ output-H known.args.input.now (length known.args.out.old)
+
+pub hash_functions-portable-impl-Shake256Xof-squeeze-returns {𝓁} : hash_functions-portable-impl-Shake256Xof-squeeze-returns-goal {𝓁}
+hash_functions-portable-impl-Shake256Xof-squeeze-returns known m st =
+  let r = squeezes 136 known.args.self.old.state known.borrow-extract-2.new known.args.out.old known.borrow-extract.new m 0
+    known.extract.ensures.output known.extract.ensures.squeezed known.extract.ensures.kept (inl (st.0, refl), st.1, st.2) in
+  known.end-out ∙ r.0 ∙ output-H m (0 + length known.args.out.old) ∙ ap (H m) (omega)

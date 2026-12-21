@@ -55,6 +55,8 @@ from Rattle.mldsa.specs use
     eta_chunk
 from Rattle.mldsa.types use constants-Eta as Eta
 from Rattle.core.specs.Sequences.Slice use between
+from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs
+from Rattle.fips204.specs.Fips204 use zetas
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
 from Rattle.fips204.specs.Fips204 use UseHint, γ₂, sub_q, SimpleBitUnpack_i, BitUnpack_i, BytesToBits, SimpleBitPack, concat, SimpleBitUnpack, BitUnpack, BitPack, HintBitPack_i, ω, k,
