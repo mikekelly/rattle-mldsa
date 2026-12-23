@@ -77,6 +77,14 @@ pub zq-nat : (v : ℤ) → pos 0 ≤ℤ v → v <ℤ pos 8380417 → v ≡ pos (
 zq-nat (pos n) lo hi = grind (hi, integers)
 zq-nat (negsuc m) lo hi = absurd (grind (lo))
 
+-- When the bound is small, inputs may exceed the centred range.
+-- For |v| ≤ q − b, wrapping cannot turn a failed test into |v mod± q| < b.
+pub abs_q-wide : (v : ℤ) (b : ℕ) → 0 < b → b ≤ 4190208 → within (8380417 - b) v
+  → (in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) v → abs_q (zq v) < b)
+  × (abs_q (zq v) < b → in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) v)
+abs_q-wide (pos n) b pb bb w = (λ r. grind (r, w, integers), λ a. grind (a, w, integers))
+abs_q-wide (negsuc m) b pb bb w = (λ r. grind (r, w, integers), λ a. grind (a, w, integers))
+
 -- For |v| ≤ (q − 1)/2, the twin's |v mod± q| is |v|: below b exactly when v is in (−b, b).
 pub abs_q-range : (v : ℤ) (b : ℕ) → within 4190208 v
   → (in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) v → abs_q (zq v) < b)

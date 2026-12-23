@@ -12,14 +12,19 @@ itself (the twin), which the proofs and known answers cite. SHA-3 and SHAKE come
 [rattle-sha3](https://github.com/mikekelly/rattle-sha3).
 
 **Status:** research code. It has not been audited, constant time is not proved, and key
-generation and signing are tested only. Both verification functions are proved against the twin. Read
-[the claims](docs/CLAIMS.md) before relying on it.
+generation and signing are tested only as whole operations. Both verification functions
+are proved against the twin. Read [the claims](docs/CLAIMS.md) before relying on it.
 
 ## At a glance
 
 - **Proved:** safety. All of `mldsa` is `#[total]` (no panic, every index in bounds, no
-  overflow, every loop ends) except RejBoundedPoly, its callers and signing. Those are
-  `#[partial]` and `#[never_panics]`. Verification is total for both parameter sets.
+  overflow, every loop ends) except RejBoundedPoly and its callers. Those are
+  `#[partial]` and `#[never_panics]`. Verification and signing from an expanded key
+  are total for both parameter sets.
+- **Proved** for both sets, `sign` checks the context length and enforces the key policy
+  against the twin's skDecode. Both signing APIs return a zero buffer on error and
+  an encoding with bounded response and hint weight on success. Whether the signer
+  picks the twin's candidate remains open.
 - **Proved** (the `prove!`s: checked, not claimed): the coefficient bounds that libcrux's
   annotations state, and those that libcrux leaves unproved, hold.
 - **Proved:** the arithmetic, rounding, hint, norm-check and encoding kernels compute the

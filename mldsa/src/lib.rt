@@ -7,7 +7,8 @@
 //! The public API is in `ml_dsa_65` and `ml_dsa_87`: key generation from a 32-byte seed,
 //! signing (pure ML-DSA, with a context of at most 255 bytes) with the caller's 32 bytes of
 //! randomness, from a signing key or from the seed, and verification. Verification is
-//! total. Key generation and signing are `#[partial]` and `#[never_panics]`.
+//! total, as is signing with an expanded key. Key generation and signing from a seed
+//! are `#[partial]` and `#[never_panics]`.
 //! See docs/PORTING.md.
 
 #![targets("x86_64-linux")]

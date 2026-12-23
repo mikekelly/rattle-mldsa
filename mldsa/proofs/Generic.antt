@@ -20,7 +20,10 @@ from std.Option use some_inj
 from Rattle.mldsa.crate.proofs.Lemmas use polys_progress-all, polys_progress-set, units_bounded-mono, same-at
 from Rattle.mldsa.crate.proofs.Compose use changed_below-step
 from Rattle.mldsa.specs use poly
-from Rattle.fips204.specs.Fips204 use NTT
+from Rattle.fips204.specs.Fips204 use NTT, γ₁, β
+from Rattle.mldsa.crate.proofs.VerifyTwin use norm-code, β-small
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Syntax use i32
 from Rattle.mldsa.crate.proofs.Arrays use
     pb-zeros, pb-take, pb-lend, pb-mono, pr-zeros, pr-take, pr-lend, rr-zeros, rr-take, take-lend, eta-le4,
     chunk-pos, pb-lent, pr-lent, pb-of-ranged, pr-mono, rr-lend
@@ -207,6 +210,12 @@ ntt-ntt_vector-loop-i-preserved known =
   rw (known.wide_words.address_space, next)
     ( grind (lengths, inv.0)
     , polys_progress-set _ _ known.loop-i.vector i _ inv.1 known.ntt.ensures.value
+    , changed_below-step (λ k a b. poly b ≡ NTT (poly a)) known.args.vector.old known.loop-i.vector i
+        known.borrow-ntt.new inv.2 (omega (known.loop-i-test.is, known.len.ensures.value))
+        (λ a at_a.
+          let ea : a ≡ known.element-vector.value =
+            same-at _ i a _ (inv.2.2 i (omega) ∙ at_a) known.element-vector.is in
+          rw ea known.ntt.ensures.twin)
     )
 
 -- ---- sign_internal
@@ -413,22 +422,25 @@ ml_dsa_generic-sign_internal-loop-attempt-preserved known =
   let ds = known.sample_mask_vector.ensures.value.0 in
   let base_ds : known.borrow-sample_mask_vector.new ≤ 7 * known.attempt.result = omega (ds, inv.0, known.attempt.is, vp) in
   let base_attempt : known.attempt.result ≤ 814 = omega (known.attempt.is, known.loop-attempt-test.is) in
+  let next : known.borrow-sample_mask_vector.new ≡ known.attempt.result * cols =
+    ds ∙ ap (λ x. x + cols) (inv.5 known.loop-attempt-test.is)
+      ∙ sym (ap (λ i. i * cols) known.attempt.is ∙ add-mul known.loop-attempt.attempt 1 cols ∙ omega) in
   elim known.if-vector_infinity_norm_exceeds.branch [
-    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next)
   | inr way ↦
       elim way.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
         inl way2 ↦ rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
-            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next)
       | inr way2 ↦
           elim way2.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
             inl way3 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
                 way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
-                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next)
           | inr way3 ↦
               elim way3.if-ones_in_hint-max_ones_in_hint.branch [
                 inl way4 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
                     way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
-                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next)
               | inr way4 ↦
                   let sr_eq = way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is in
                   let h_eq = way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is in
@@ -454,6 +466,15 @@ ml_dsa_generic-sign_internal-loop-attempt-preserved known =
                     , λ sr e. let same = (some_inj).0 (sym sr_eq ∙ e) in rw (← same) sr_ok
                     , λ h e. let same = (some_inj).0 (sym h_eq ∙ e) in
                         rw (← same, hc_take, whole) (mh.0, few)
+                    , λ sr e fp pf.
+                        let b = γ₁ fp - β fp in
+                        let eb : (wrap i32 (pos 1 *ℤ pos (2 ^ known.args.p.gamma1_exponent))) -ℤ known.args.p.beta ≡ pos b =
+                          grind only (vp.5, pf.7, pf.5, β-small fp) in
+                        let nc = norm-code known.index-23.result.now b (omega (pf.5, β-small fp)) (omega pf.5)
+                          in_range known.index-23.range-items-simd_units-items-values-length in
+                        let same = (some_inj).0 (sym sr_eq ∙ e) in
+                        rw (← same, ← known.index-23.ensures.value) (nc.0 (rw eb at norm))
+                    , λ lt. absurd (omega lt)
                     )
               ]
           ]

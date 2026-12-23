@@ -1,7 +1,7 @@
 # Functional proofs of Verify and its kernels against the FIPS 204 twin
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
-and totality except for RejBoundedPoly, its callers and signing. The verification functions,
+and totality except for RejBoundedPoly and its callers. The verification functions,
 arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
 arithmetic on polynomials, the encodings of public keys and signatures and the decoding of s₁ and
 s₂ have functional contracts that cite the
@@ -123,12 +123,18 @@ coefficient is in (−bound, bound), and, for coefficients within (q − 1)/2, e
 `vector_infinity_norm_exceeds` gain the same `exact` clause, so the polynomial's and the vector's
 checks are exact too (signing's ‖z‖∞, ‖r₀‖∞ and ‖ct₀‖∞ checks and verification's ‖z‖∞ check).
 
-The two clauses have different reach. The `exact` one, a comparison of the stored integers with
-the bound, applies at every call. The `twin` one, FIPS 204's ‖w mod± q‖∞, needs every
-coefficient within ±4,190,208, (q − 1)/2, and only some calls establish that: verification's
-check of z (coefficients within 524,288) and the key policy's check of s1 and s2 (within 11) do;
-signing's checks of z, r₀ and ct₀ don't, since the bounds proved there are 4,735,466, 4,473,066
-and 4,211,178. At those three, the proved meaning is the integer comparison.
+The unit's `twin` clause needs every coefficient within ±4,190,208, (q − 1)/2.
+The vector's `twin` clause permits a larger interval for a smaller threshold.
+For 0 < b ≤ (q − 1)/2 and every coefficient x in [−(q − b), q − b], the
+measured result is exactly `leb b (vec_norm (map poly vector))`. In this
+interval, |x| < b is equivalent to |x mod± q| < b. In particular at |x| = q − b
+both comparisons fail. `abs_q-wide` proves that fact, and `norm-wide` lifts
+it to vectors using the existing proof of `vec_norm-lt`.
+
+The signer's ranges ±4,735,466 for z, ±4,473,066 for w₀ − cs₂ and ±4,211,178
+for ct₀ all fit, since no threshold exceeds 524,288. This proves what is
+measured for each input vector. Relating the second vector to the twin's
+LowBits(w − cs₂) remains open.
 
 ```
 fn secret_vectors_in_range(eta, s1, s2) -> bool                // src/ml_dsa_generic.rt
@@ -139,8 +145,8 @@ fn secret_vectors_in_range(eta, s1, s2) -> bool                // src/ml_dsa_gen
 
 The key policy's check. With its existing `result ≡ true → …`, it returns true exactly when
 every decoded coefficient of s1 and s2 is in [-η, η]. Proved by the default tactic from the
-vector check's `exact` clause, with bound η + 1. Signing's use of the result is not in a
-contract ([CLAIMS.md](CLAIMS.md#the-claims)).
+vector check's `exact` clause, with bound η + 1. The signing policy proof below connects
+this check to both public `sign` functions.
 
 ### Encodings of a SIMD unit (`src/simd/portable/encoding/`)
 
@@ -257,10 +263,8 @@ In FIPS 204's terms:
   after ρ;
 - the whole of sigEncode (Algorithm 26), its hint section HintBitPack (Algorithm 20) included. The
   clause assumes that the hint section is zeros on entry, as HintBitPack starts from 0^(ω + k) and
-  writes only the positions that it uses. That is a premise of the clause, not a `requires`, so
-  no call is checked against it: `sign` and `sign_from_seed` clear the signature, and
-  `sign_internal` writes nothing to it before the encoder, which is read in the code, not
-  proved;
+  writes only the positions that it uses. The public signing contracts discharge
+  that premise for both sets. The caller's initial buffer can contain any bytes.
 - sigDecode (Algorithm 27): c̃ and z, whether or not the hint then decodes; and the hint itself.
   The decoder returns `Ok` exactly when the twin's HintBitUnpack (Algorithm 21) gives a hint, which
   is then the one decoded, and `MalformedHintError` exactly when it gives ⊥: FIPS 204's refusals
@@ -393,16 +397,76 @@ The verification code and the standard's twin in the checkout stay unchanged.
 | State `params_of` for the other parameter set, once per set | Both `parameters` functions' `returns-clause-twin` |
 | Switch the message and context arguments, once per set | Both public `verify` functions' `returns-clause-twin` |
 
+## Signing from an expanded key
+
+The `policy` and `output` clauses in both public `sign` functions require no
+premises. `sign_from_seed` has the same `output` clause on return. The proofs
+use `SignCode.antt`, `SignTwin.antt` and the loop invariant in `Invariants.antt`.
+
+- `sign_mut` checks the context first. On a short context `sign_internal` tests
+  s₁ and s₂. `error-section` identifies each slice with the corresponding
+  BitUnpack input of skDecode. `error-norm` uses the decoder's bound of 11
+  to identify the closed interval [−η,η] with the twin's norm test < η + 1.
+  `sk-policy` joins those facts at the five key splits. The `twin` clause
+  on `deserialize_secret_vectors_then_ntt` also proves both transformed
+  vectors. `encoding::t0::deserialize_to_vector_then_ntt` proves the t₀
+  section's BitUnpacks followed by the NTT. These vector clauses apply
+  when the number of complete polynomials equals the destination length.
+- `sample_mask_vector` computes ExpandMask (Algorithm 34) for γ₁ = 2¹⁹ and
+  dimension ℓ. The invariant relates the first four simultaneous SHAKE256
+  outputs and each subsequent single output to the same sequence of BitUnpacks
+  of H(seed ‖ IntegerToBytes(κ + i, 2), 640). The returned counter is κ + ℓ.
+- Each attempt starts with counter `attempt * ℓ`. For the twin,
+  `split-sign-loop` proves that any successful prefix is final. After an
+  exhausted n-attempt prefix, the remaining computation starts at κ + nℓ.
+  This applies to n = 814 with the remaining 2⁶⁴ − 814 attempts. The
+  splitting law is a theorem about the twin alone.
+- The accepted response passes the integer norm test. Its tighter range
+  lets `norm-code` prove the FIPS norm inequality for the selected response.
+  `few-ones` identifies the sum of binary hint entries with the twin's
+  count_ones. Both public wrappers start with zeros. The encoder's untouched
+  suffix therefore meets the sigEncode premise, and every error path leaves
+  the buffer zero. `specs.sign_output` quantifies over the encoded values.
+- `compute_hint` proves MakeHint (Algorithm 39) per SIMD lane. Write a for its
+  low input and h for the high input. For γ₂ = 261888, 0 ≤ h < 16,
+  |a| < 2γ₂, r = (2γ₂ h + a) mod q and HighBits(r + z) = h, the bit equals
+  MakeHint(z, r). `high-rounded` proves HighBits rounds with ties down and
+  wraps at 16. `high-unchanged` accounts for the negative tie a = −γ₂ at
+  h = 0. No new caller precondition was added.
+
+### Signing mutations
+
+`tools/plant_verify.py --sign` checks the following expected refusals. Each
+case changes a disposable copy. The twin stays unchanged.
+
+| Change | Expected refusal |
+|---|---|
+| Report exhaustion on a malformed key | `sign_internal`'s invalid-key `policy` goal |
+| Report a malformed key for an overlong context | `sign_mut`'s context `policy` goal |
+| Raise the response threshold by one | `sign_internal`'s attempt invariant |
+| Swap two of the first four mask inputs | `sample_mask_vector`'s initial invariant |
+| Reuse the first seed for a later polynomial | `sample_mask_vector`'s invariant step |
+| Skip the NTT in `ntt_vector` or the t₀ decoder | The respective invariant steps |
+| Invert the secret-vector check's result | `deserialize_secret_vectors_then_ntt`'s `twin` clause |
+| Reverse the negative tie's test on h | `compute_one_hint`'s `exact` clause |
+| State a strict comparison at the vector norm boundary | `vector_infinity_norm_exceeds`'s `twin` clause |
+| State the retry offset as n instead of nℓ | `split-sign-loop` |
+| Fill the signature with ones before signing, once per set | Both public `sign` functions' `output` clauses |
+
 ## What is not proved
 
-- **MakeHint.** `compute_one_hint(low, high)` takes w₀ − cs₂ + ct₀ and w₁, the alternative form of
-  the hint of the Dilithium specification, not FIPS 204's MakeHint(z, r) = [[HighBits(r) ≠
-  HighBits(r + z)]]. They agree only under the bounds that signing ensures (‖cs₂‖∞ ≤ β,
-  ‖ct₀‖∞ < γ₂, ‖r₀‖∞ < γ₂ − β); that argument is not formalized here.
+- **Sign and Sign_internal.** The `output` clause leaves the candidate
+  existential. Neither the message nor rnd determines it in this clause.
+  The proof does not show that the code reaches the same first accepted
+  attempt as the twin. In particular, relating the test on w₀ − cs₂ to
+  LowBits(w − cs₂) and applying the SIMD MakeHint result to the whole vector
+  still require the appropriate bounds on cs₂ and the high-part equality.
+  The port may stop with `RejectionSamplingError` after 814 attempts.
+  That error does not imply failure after the twin's 2⁶⁴ attempts.
 - **skEncode and skDecode** as wholes. The polynomial encodings of s₁, s₂ and t₀
   are proved. skEncode also hashes pk for tr and the signer decodes t₀ straight into
   the NTT.
-- **RejBoundedPoly, ExpandMask, key generation and signing** as whole operations
+- **RejBoundedPoly, key generation and signing** as whole operations
   remain tested only.
 - **Vector-level Power2Round and Decompose** have per-coefficient contracts through
   the unit functions, with no contract for the vector as a whole.

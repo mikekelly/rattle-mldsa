@@ -1,0 +1,230 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignCode ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?, length-replicate, replicate, take_of_length-le, lengths, drop-take, drop-drop, take-take
+from RattleIntegers.Integer use neg_ℤ
+from Rattle.mldsa.types use
+    polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients,
+    constants-Eta as Eta, types-SigningError as SigningError
+from Rattle.mldsa.specs use poly, polys_bounded, polys_ranged, eta_value, eta_chunk, params_of
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, ML_DSA_65, ML_DSA_87, η, k, ℓ, γ₁, slice, BitUnpack, vec_norm, skDecode, NTT, vec_NTT, H
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.mldsa.crate.proofs.VerifyTwin use cb-ntt, norm-wide
+from Rattle.mldsa.crate.needs use arithmetic-vector_infinity_norm_exceeds-returns-clause-twin-goal
+from Rattle.mldsa.crate.proofs.RejTwin use bool-cases
+
+from Rattle.mldsa.crate.proofs.Compose use map-indices
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Sequences.Slice use between
+from std.List use map-map
+from Rattle.fips202.specs.Fips202 use indices
+from Rattle.mldsa.crate.needs use ntt-ntt_vector-returns-clause-twin-goal,
+    encoding-t0-deserialize_to_vector_then_ntt-returns-clause-twin-goal,
+    ml_dsa_generic-deserialize_secret_vectors_then_ntt-returns-clause-twin-goal
+from Rattle.mldsa.crate.proofs.SignTwin use checked-errors, decoded-errors
+from Rattle.mldsa.specs use secrets_in_range, error_vector
+from native.List use set
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.mldsa.crate.proofs.RejTwin use set2-tail
+from Rattle.mldsa.crate.needs use sample-add_error_domain_separator-returns-goal
+from Rattle.mldsa.crate.proofs.SignTwin use mask-whole
+from Rattle.mldsa.crate.proofs.SignTwin use sk-policy, few-ones, make-bit
+from Rattle.mldsa.crate.needs use simd-portable-arithmetic-compute_hint-returns-clause-twin-goal
+from Rattle.mldsa.specs use signing_key_ok, zq
+from native.List use drop-replicate, length-map
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-sign_internal-at-deserialize_to_vector_then_ntt-requires,
+    ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-policy-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-clause-policy-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-2-clause-policy-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-3-clause-policy-goal,
+    ml_dsa_generic-sign_internal-returns-clause-policy-goal,
+    sample-sample_mask_vector-returns-clause-twin-goal,
+    ml_dsa_generic-sign_internal-returns-clause-output-goal
+
+pub ntt-ntt_vector-returns-clause-twin {𝓁} : ntt-ntt_vector-returns-clause-twin-goal {𝓁}
+ntt-ntt_vector-returns-clause-twin known =
+  let old = known.args.vector.old in
+  let cur = known.loop-i.vector in
+  let inv = known.loop-i.invariant in
+  let n = length old in
+  let done : n ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  rw known.end-vector
+    (ap (map poly) (sym (take_of_length-le cur {i = n} (omega inv.0)))
+      ∙ cb-ntt old cur known.loop-i.i n inv.2 done omega
+      ∙ ap (λ x. vec_NTT (map poly x)) (take_of_length-le old {i = n} omega))
+
+pub encoding-t0-deserialize_to_vector_then_ntt-returns-clause-twin {𝓁} : encoding-t0-deserialize_to_vector_then_ntt-returns-clause-twin-goal {𝓁}
+encoding-t0-deserialize_to_vector_then_ntt-returns-clause-twin known full =
+  let R = known.loop-i.ring_elements in
+  let ser = known.args.serialized.now in
+  let n = length known.args.ring_elements.old in
+  let done : n ≤ known.loop-i.i = grind only (known.loop-i-test.is, known.len.ensures.value, full) in
+  let len : length R ≡ n = known.loop-i.ring_elements-keeps_length in
+  let F = λ (i : ℕ). BitUnpack (slice ser (416 * i) 416) 4095 4096 in
+  let each : (j : ℕ) (b : PolynomialRingElement) → get_elem? R j ≡ Some b → poly b ≡ NTT (F j) =
+    λ j b at.
+      let c = known.loop-i.invariant.1 j b (omega (at_bound R j at, len, done)) at in
+      let sl : between ser (j * 416) (j * 416 + 416) ≡ slice ser (416 * j) 416 =
+        grind only (drop-take (j * 416) (j * 416 + 416) ser) in
+      c ∙ ap (λ z. NTT (BitUnpack z 4095 4096)) sl in
+  rw known.end-ring_elements (map-indices poly (λ i. NTT (F i)) R 0 n (omega len) each ∙ sym (map-map NTT F (indices 0 n)))
+
+pub sample-add_error_domain_separator-returns {𝓁} : sample-add_error_domain_separator-returns-goal {𝓁}
+unfolding replicate
+sample-add_error_domain_separator-returns known l64 =
+  let S = known.args.slice.now in
+  let ds = known.args.domain_separator in
+  let lo : bit_and ds 255 ≡ ds % 256 = bit_and-two-pow-sub-one 8 ds in
+  let hi : ds / 2 ^ 8 ≡ ds / 256 % 256 = omega known.ranges.domain_separator in
+  let lend = known.index.ensures.value in
+  let ll : known.len.result ≡ 64 = known.len.ensures.value ∙ l64 in
+  let Bz : known.borrow-index.new ≡ S ++ [ 0, 0 ] =
+    lend.1 ∙ ap (λ p. (take 0 (take known.len.result (replicate 66 0)) ++ p) ++ drop known.len.result (replicate 66 0)) known.copy_from_slice.ensures.value
+      ∙ ap (λ n. (take 0 (take n (replicate 66 0)) ++ S) ++ drop n (replicate 66 0)) ll in
+  let i64 : 64 ≡ length S = sym l64 in
+  let i65 : 65 ≡ length S + 1 = omega l64 in
+  ap (λ L. set (set L 64 (bit_and ds 255)) 65 (ds / 2 ^ 8)) Bz
+    ∙ ap₂ (λ x y. set (set (S ++ [ 0, 0 ]) 64 x) 65 y) lo hi
+    ∙ ap₂ (λ i j. set (set (S ++ [ 0, 0 ]) i (ds % 256)) j (ds / 256 % 256)) i64 i65
+    ∙ set2-tail S 0 0 (ds % 256) (ds / 256 % 256)
+
+pub sample-sample_mask_vector-returns-clause-twin {𝓁} : sample-sample_mask_vector-returns-clause-twin-goal {𝓁}
+sample-sample_mask_vector-returns-clause-twin known fp l g =
+  let inv = known.loop-i.invariant in
+  rw known.end-mask (mask-whole fp known.args.seed.now known.args.domain_separator.old known.loop-i.i known.loop-i.mask
+    (l ∙ sym inv.1) g (omega (inv.1, known.loop-i-test.is)) inv.3)
+
+pub ml_dsa_generic-deserialize_secret_vectors_then_ntt-returns-clause-twin {𝓁} : ml_dsa_generic-deserialize_secret_vectors_then_ntt-returns-clause-twin-goal {𝓁}
+ml_dsa_generic-deserialize_secret_vectors_then_ntt-returns-clause-twin known la lb =
+  let e = known.args.eta in
+  let size = known.args.ring_element_size in
+  let x = known.args.s1_serialized.now in
+  let y = known.args.s2_serialized.now in
+  let a = known.borrow-deserialize_to_vector.new in
+  let b = known.borrow-deserialize_to_vector-2.new in
+  let da = known.deserialize_to_vector.ensures in
+  let db = known.deserialize_to_vector-2.ensures in
+  let l1 = known.borrow-deserialize_to_vector.length in
+  let l2 = known.borrow-deserialize_to_vector-2.length in
+  let ea = decoded-errors e size x a (la ∙ sym l1) da.twin2 da.twin4
+    ∙ ap (λ n. error_vector (eta_value e) size n x) l1 in
+  let eb = decoded-errors e size y b (lb ∙ sym l2) db.twin2 db.twin4
+    ∙ ap (λ n. error_vector (eta_value e) size n y) l2 in
+  let check = known.secret_vectors_in_range-in_range in
+  ( checked-errors e a b check.result da.value db.value known.ranges-returned-s1.s1-items-simd_units-items-values-length
+      known.ranges-returned-s2.s2-items-simd_units-items-values-length check.ensures.value check.ensures.exact
+      ∙ ap₂ (secrets_in_range (eta_value e)) ea eb
+  , ap (map poly) known.end-s1 ∙ known.ntt_vector.ensures.twin ∙ ap vec_NTT ea
+  , ap (map poly) known.end-s2 ∙ known.ntt_vector-2.ensures.twin ∙ ap vec_NTT eb )
+
+valid-key {𝓁} : (known : ml_dsa_generic-sign_internal-at-deserialize_to_vector_then_ntt-requires {𝓁})
+  (fp : ParameterSet) → params_of known.args.p fp → η fp ≡ eta_value known.args.p.eta
+  → signing_key_ok fp known.args.signing_key.now ≡ true
+valid-key known fp pf pe =
+  let vp = known.requires.unnamed-1 in
+  let C = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range in
+  let policy = sk-policy known.args.p fp known.args.signing_key.now
+    known.split_at-seed_for_a.result.1.now known.split_at-seed_for_signing.result.1.now
+    known.split_at-verification_key_hash.result.1.now known.split_at-s1_serialized.result.0.now
+    known.split_at-s1_serialized.result.1.now known.split_at-s2_serialized.result.0.now
+    (length known.index.result.old) (length known.index-2.result.old) C.result vp pf pe known.requires.unnamed-2.0
+    known.split_at-seed_for_a.ensures.rest known.split_at-seed_for_signing.ensures.rest
+    known.split_at-verification_key_hash.ensures.rest known.split_at-s1_serialized.ensures.front
+    known.split_at-s1_serialized.ensures.rest known.split_at-s2_serialized.ensures.front
+    (grind only (known.index.ensures.value.0, lengths, vp.1))
+    (grind only (known.index-2.ensures.value.0, lengths, vp.3))
+    (λ l m. (C.ensures.twin l m).0) in
+  sym policy ∙ known.if-not-secret_vectors_in_range.is
+
+pub ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-policy {𝓁} : ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-policy-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-policy known fp pf pe =
+  let vp = known.requires.unnamed-1 in
+  let C = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range in
+  let policy = sk-policy known.args.p fp known.args.signing_key.now
+    known.split_at-seed_for_a.result.1.now known.split_at-seed_for_signing.result.1.now
+    known.split_at-verification_key_hash.result.1.now known.split_at-s1_serialized.result.0.now
+    known.split_at-s1_serialized.result.1.now known.split_at-s2_serialized.result.0.now
+    (length known.index.result.old) (length known.index-2.result.old) C.result vp pf pe known.requires.unnamed-2.0
+    known.split_at-seed_for_a.ensures.rest known.split_at-seed_for_signing.ensures.rest
+    known.split_at-verification_key_hash.ensures.rest known.split_at-s1_serialized.ensures.front
+    known.split_at-s1_serialized.ensures.rest known.split_at-s2_serialized.ensures.front
+    (grind only (known.index.ensures.value.0, lengths, vp.1))
+    (grind only (known.index-2.ensures.value.0, lengths, vp.3))
+    (λ l m. (C.ensures.twin l m).0) in
+  sym policy ∙ known.if-not-secret_vectors_in_range.is
+
+pub ml_dsa_generic-sign_internal-returns-in-None-clause-policy {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-clause-policy-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-clause-policy known fp pf pe =
+  valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe
+
+pub ml_dsa_generic-sign_internal-returns-in-None-2-clause-policy {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-2-clause-policy-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-2-clause-policy known fp pf pe =
+  valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe
+
+pub ml_dsa_generic-sign_internal-returns-in-None-3-clause-policy {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-3-clause-policy-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-3-clause-policy known fp pf pe =
+  valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe
+
+pub ml_dsa_generic-sign_internal-returns-clause-policy {𝓁} : ml_dsa_generic-sign_internal-returns-clause-policy-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-clause-policy known fp pf pe =
+  valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe
+
+pub ml_dsa_generic-sign_internal-returns-clause-output {𝓁} : ml_dsa_generic-sign_internal-returns-clause-output-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-clause-output known fp pf clear =
+  let p = known.args.p in
+  let vp = known.requires.unnamed-1 in
+  let C = p.commitment_hash_size in
+  let l = p.columns_in_a in
+  let m = p.rows_in_a in
+  let c = known.index-24.result.now in
+  let z = known.index-25.result.now in
+  let h = known.index-26.result.now in
+  let lc : length c ≡ C = grind only (known.index-24.ensures.value, known.ranges-commitment_hash.commitment_hash-length, lengths, vp.12) in
+  let lz : length z ≡ l = grind only (known.index-25.ensures.value, known.ranges-signer_response.signer_response-length, lengths, vp.1) in
+  let lh : length h ≡ m = grind only (known.index-26.ensures.value, known.ranges-hint.hint-length, lengths, vp.3) in
+  let tz = take_of_length-le z {i = l} (omega lz) in
+  let th = take_of_length-le h {i = m} (omega lh) in
+  let unused : drop (C + l * 640) known.args.signature.old ≡ replicate (p.max_ones_in_hint + m) 0 =
+    ap (drop (C + l * 640)) clear ∙ drop-replicate (C + l * 640) p.signature_size 0
+      ∙ ap (λ n. replicate n 0) (omega vp.17) in
+  let norm = known.loop-attempt.invariant.4 _ known.in-Some-signer_response.is fp pf in
+  let hints = known.loop-attempt.invariant.3 _ known.in-Some-hint.is in
+  let full : take m (take m known.in-Some-hint.field-0) ≡ take m known.in-Some-hint.field-0 =
+    rw known.index-26.ensures.value at th in
+  ( c, map poly z, map (map zq) h, lc ∙ sym pf.4
+  , length-map z poly ∙ lz ∙ sym pf.1, length-map h (map zq) ∙ lh ∙ sym pf.0
+  , rw known.index-25.ensures.value norm
+  , rw (known.index-26.ensures.value, pf.3) (few-ones _ _ hints.0 (rw full at hints.1))
+  , known.end-signature ∙ (rw (tz, th) at (known.serialize.ensures.twin fp pf.1 pf.0 pf.3 pf.5 unused)) )
+
+pub simd-portable-arithmetic-compute_hint-returns-clause-twin {𝓁} : simd-portable-arithmetic-compute_hint-returns-clause-twin-goal {𝓁}
+simd-portable-arithmetic-compute_hint-returns-clause-twin known i a b v la hb found =
+  let inv = known.loop-i.invariant in
+  let here = rw known.end-hint at found in
+  let lt : i < known.loop-i.i = omega (at_bound known.loop-i.hint-values i here, inv.0, known.loop-i-test.is, known.len.ensures.value) in
+  make-bit a b v (inv.2 i v lt here) (inv.4 i v lt here a b la hb)
+
+-- For signing's three norm checks the bound is much smaller than q/2.
+pub arithmetic-vector_infinity_norm_exceeds-returns-clause-twin {𝓁} : arithmetic-vector_infinity_norm_exceeds-returns-clause-twin-goal {𝓁}
+arithmetic-vector_infinity_norm_exceeds-returns-clause-twin known b eb bb bd =
+  let V = known.args.vector.now in
+  let inv = known.loop-i.invariant in
+  let pb : 0 < b = grind only (eb, known.requires.0) in
+  let norm = norm-wide V b pb bb bd known.ranges.vector-items-simd_units-items-values-length in
+  let pass : known.loop-i.result ≡ false → ltb (vec_norm (map poly V)) b ≡ true =
+    λ f. norm.0 (λ k p at. rw eb at (inv.0 f k p (omega (at_bound V k at, known.loop-i-test.is, known.len.ensures.value)) at)) in
+  let back : ltb (vec_norm (map poly V)) b ≡ true → known.loop-i.result ≡ false =
+    λ t. inv.1 (λ k p _ at. rw eb (norm.1 t k p at)) in
+  elim (bool-cases known.loop-i.result) [
+    | inl f ↦ grind only (f, pass f)
+    | inr t ↦ grind only (t, back)
+  ]

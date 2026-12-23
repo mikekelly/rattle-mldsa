@@ -313,7 +313,9 @@ from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
-from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
+from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm
+from Rattle.mldsa.specs use params_of, hint_zero
+from Rattle.mldsa.specs use sib_inv, mask_entry, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
 from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
@@ -387,7 +389,9 @@ abbrev pub simd-portable-arithmetic-compute_hint {𝓁} : simd-portable-arithmet
 simd-portable-arithmetic-compute_hint = record {
   loop-i = λ now. (length now.hint.old.values ≡ 8) × (now.one_hints_count ≤ now.i)
     × ((k : ℕ) (v : ℤ) → k < now.i → get_elem? now.hint.old.values k ≡ Some v → in_range (pos 0) (pos 1) v)
-    × (pos now.one_hints_count ≡ sum (take now.i now.hint.old.values));
+    × (pos now.one_hints_count ≡ sum (take now.i now.hint.old.values))
+    × ((k : ℕ) (v : ℤ) → k < now.i → get_elem? now.hint.old.values k ≡ Some v → (a b : ℤ)
+        → get_elem? now.low.now.values k ≡ Some a → get_elem? now.high.now.values k ≡ Some b → hint_zero a b v);
 }
 
 abbrev pub simd-portable-arithmetic-decompose {𝓁} : simd-portable-arithmetic-decompose-given {𝓁, _}
@@ -1560,7 +1564,9 @@ encoding-t0-deserialize = record {
 
 abbrev pub encoding-t0-deserialize_to_vector_then_ntt {𝓁} : encoding-t0-deserialize_to_vector_then_ntt-given {𝓁, _}
 encoding-t0-deserialize_to_vector_then_ntt = record {
-  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old;
+  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old
+    × ((j : ℕ) (b : _) → j < now.i → get_elem? now.ring_elements.old j ≡ Some b
+        → poly b ≡ NTT (BitUnpack (between now.serialized.now (j * 416) (j * 416 + 416)) 4095 4096));
 }
 
 abbrev pub encoding-t1-deserialize {𝓁} : encoding-t1-deserialize-given {𝓁, _}
@@ -1703,7 +1709,8 @@ sample-sample_four_error_ring_elements = record {
 abbrev pub sample-sample_mask_vector {𝓁} : sample-sample_mask_vector-given {𝓁, _}
 sample-sample_mask_vector = record {
   loop-i = λ now. (now.domain_separator.old ≡ now.args.domain_separator.old + now.i) × (length now.mask.old ≡ now.args.dimension)
-    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → units_ranged (neg_ℤ (pos 524287)) (pos 524288) p.simd_units);
+    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → units_ranged (neg_ℤ (pos 524287)) (pos 524288) p.simd_units)
+    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → poly p ≡ mask_entry now.args.seed.now now.args.domain_separator.old k);
 }
 
 abbrev pub sample-inside_out_shuffle {𝓁} : sample-inside_out_shuffle-given {𝓁, _}
@@ -1758,12 +1765,16 @@ ml_dsa_generic-generate_key_pair = record {
 -- products of c with s1, s2 and t0.
 abbrev pub ml_dsa_generic-sign_internal {𝓁} : ml_dsa_generic-sign_internal-given {𝓁, _}
 ml_dsa_generic-sign_internal = record {
+  loop-attempt-measure = λ now. 814 - now.attempt;
   loop-attempt = λ now. (now.domain_separator_for_mask ≤ 7 * now.attempt) × (now.attempt ≤ 814)
     × ((sr : List _) → now.signer_response ≡ Some sr
         → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (take now.args.p.columns_in_a sr))
     × ((h : List (List ℤ)) → now.hint ≡ Some h
         → rows_ranged (pos 0) (pos 1) (take now.args.p.rows_in_a h)
-          × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint));
+          × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint))
+    × ((sr : List _) → now.signer_response ≡ Some sr → (fp : FipsParameterSet) → params_of now.args.p fp
+        → ltb (vec_norm (map poly (take now.args.p.columns_in_a sr))) (γ₁ fp - β fp) ≡ true)
+    × (now.attempt < 814 → now.domain_separator_for_mask ≡ now.attempt * now.args.p.columns_in_a);
   loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i;
   add_vectors-ghosts = λ _. record { a = 524288; b = 4211178; };
   subtract_vectors-ghosts = λ _. record { a = 261888; b = 4211178; };
@@ -1779,5 +1790,6 @@ ml_dsa_generic-verify_internal = record {
 -- The polynomials before i are transformed.
 abbrev pub ntt-ntt_vector {𝓁} : ntt-ntt_vector-given {𝓁, _}
 ntt-ntt_vector = record {
-  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 0) (ntt_bound 8) now.vector.old now.i;
+  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 0) (ntt_bound 8) now.vector.old now.i
+    × changed_below (λ k a b. poly b ≡ NTT (poly a)) now.args.vector.old now.vector.old now.i;
 }

@@ -12,6 +12,8 @@ use crate::{
 };
 
 ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
+ghost { from Rattle.fips202.specs.Fips202 use of_fn };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 
@@ -52,6 +54,11 @@ fn deserialize(serialized: &[u8], output: &mut PolynomialRingElement)
 pub(crate) fn deserialize_to_vector_then_ntt(serialized: &[u8], ring_elements: &mut [PolynomialRingElement])
     requires { (length serialized.now / 416 ≤ length ring_elements.old) × specs.polys_bounded (specs.ntt_bound 8) ring_elements.old }
     ensures { specs.polys_bounded (specs.ntt_bound 8) ring_elements.new }
+    ensures twin {
+        length serialized.now / 416 ≡ length ring_elements.old
+            → map specs.poly ring_elements.new ≡ fips.vec_NTT (of_fn (length ring_elements.old)
+                (λ i. fips.BitUnpack (fips.slice serialized.now (416 * i) 416) 4095 4096))
+    }
 {
     // Rattle: libcrux's `cloop!` over `chunks_exact(RING_ELEMENT_OF_T0S_SIZE).enumerate()`, in
     // its index form.

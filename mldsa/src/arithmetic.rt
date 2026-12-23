@@ -23,6 +23,10 @@ pub(crate) fn vector_infinity_norm_exceeds(vector: &[PolynomialRingElement], bou
     requires { (pos 0 <ℤ bound) × specs.polys_bounded 8380416 vector.now }
     ensures { result ≡ false → specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now }
     ensures exact { specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now → result ≡ false }
+    ensures twin {
+        (b : ℕ) → bound ≡ pos b → b ≤ 4190208 → specs.polys_bounded (8380417 - b) vector.now
+            → result ≡ leb b (fips.vec_norm (map specs.poly vector.now))
+    }
 {
     let mut result = false;
     for i in 0..vector.len() {

@@ -23,13 +23,13 @@ from Rattle.fips204.specs.Fips204 use
     pk_length, sig_length, H, H_bits, BytesToBits, IntegerToBytes, format_message, bytes_eq, vec_norm, poly_norm, abs_q,
     ExpandA, RejNTTPoly, vec_UseHint, UseHint, zip_with, vec_at, k, ℓ, γ₁, β, λ_, w1Encode, vec_NTTInv, vec_sub,
     MatrixVectorNTT, ScalarVectorNTT, NTT, SampleInBall, vec_NTT, vec_scale, d
-from Rattle.mldsa.specs use poly, zq, matrix_of, flatten, ranged, in_range, within, units_ranged, polys_ranged, changed_below
+from Rattle.mldsa.specs use polys_bounded, poly, zq, matrix_of, flatten, ranged, in_range, within, units_ranged, polys_ranged, changed_below
 from native.List use length-map
 from Rattle.mldsa.types use
     polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients
 from Rattle.mldsa.crate.proofs.Compose use BytesToBits-append, vec_at-map, map-indices
 from Rattle.mldsa.crate.proofs.Lemmas use ranged-flatten
-from Rattle.mldsa.crate.proofs.Twin use abs_q-range
+from Rattle.mldsa.crate.proofs.Twin use abs_q-wide
 
 -- The bytes absorbed for μ: tr, then 0 and |ctx|, then ctx, then M.
 pub assoc-mu : (a : List ℕ) (x y : ℕ) (c M : List ℕ) → (((a ++ [ x ]) ++ [ y ]) ++ c) ++ M ≡ (a ++ (x ∷ y ∷ c)) ++ M
@@ -270,16 +270,15 @@ pub vc-false : (fp : ParameterSet) (pk : List ℕ) (keys : List ℕ × List (Lis
 unfolding Verify_core
 vc-false fp pk keys c z h M' e = rw e refl
 
--- ‖z‖∞ < b, for z decoded from a signature (within ±524,288): the code's check on the integers.
-pub norm-code : (V : List PolynomialRingElement) (b : ℕ) → 0 < b → b ≤ 4190208
-  → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) V
+pub norm-wide : (V : List PolynomialRingElement) (b : ℕ) → 0 < b → b ≤ 4190208
+  → polys_bounded (8380417 - b) V
   → ((i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (j : ℕ) (u : Coefficients) → get_elem? pe.simd_units j ≡ Some u → length u.values ≡ 8)
   → (polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V → ltb (vec_norm (map poly V)) b ≡ true)
   × (ltb (vec_norm (map poly V)) b ≡ true → polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V)
-norm-code V b pb bb bd lens =
+norm-wide V b pb bb bd lens =
   let nl = vec_norm-lt (map poly V) b pb in
-  let wi : (i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (t : ℕ) (v : ℤ) → get_elem? (flatten pe.simd_units) t ≡ Some v → within 4190208 v =
-    λ i pe at t v atv. let r = ranged-flatten _ _ pe.simd_units (bd i pe at) t v atv in grind (r) in
+  let wi : (i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (t : ℕ) (v : ℤ) → get_elem? (flatten pe.simd_units) t ≡ Some v → within (8380417 - b) v =
+    λ i pe at t v atv. ranged-flatten (neg_ℤ (pos (8380417 - b))) (pos (8380417 - b)) pe.simd_units (bd i pe at) t v atv in
   ( λ pr.
       let all : (i : ℕ) (f : List ℕ) → get_elem? (map poly V) i ≡ Some f → (j : ℕ) (x : ℕ) → get_elem? f j ≡ Some x → abs_q x < b =
         λ i f at j x atx.
@@ -287,13 +286,22 @@ norm-code V b pb bb bd lens =
           let atx' : get_elem? (map zq (flatten P.0.simd_units)) j ≡ Some x = subst (λ L. get_elem? L j ≡ Some x) P.2 atx in
           let Q = at-map-inv zq (flatten P.0.simd_units) j x atx' in
           let rv : in_range (pos 1 -ℤ pos b) (pos b -ℤ pos 1) Q.0 = ranged-flatten _ _ P.0.simd_units (pr i P.0 P.1) j Q.0 Q.1 in
-          subst (λ y. abs_q y < b) (sym Q.2) ((abs_q-range Q.0 b (wi i P.0 P.1 j Q.0 Q.1)).0 rv) in
+          subst (λ y. abs_q y < b) (sym Q.2) ((abs_q-wide Q.0 b pb bb (wi i P.0 P.1 j Q.0 Q.1)).0 rv) in
       grind (nl.1 all)
   , λ lt k pe at j u atu t v atv.
       let all = nl.0 (grind lt) in
       let fl : get_elem? (flatten pe.simd_units) (8 * j + t) ≡ Some v = flatten-at pe.simd_units j t u v (lens k pe at) atu atv in
       let ax : abs_q (zq v) < b = all k (poly pe) (at-map poly V k pe at) (8 * j + t) (zq v) (at-map zq (flatten pe.simd_units) (8 * j + t) v fl) in
-      (abs_q-range v b (wi k pe at (8 * j + t) v fl)).1 ax )
+      (abs_q-wide v b pb bb (wi k pe at (8 * j + t) v fl)).1 ax )
+
+-- ‖z‖∞ < b, for z decoded from a signature (within ±524,288): the code's check on the integers.
+pub norm-code : (V : List PolynomialRingElement) (b : ℕ) → 0 < b → b ≤ 4190208
+  → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) V
+  → ((i : ℕ) (pe : PolynomialRingElement) → get_elem? V i ≡ Some pe → (j : ℕ) (u : Coefficients) → get_elem? pe.simd_units j ≡ Some u → length u.values ≡ 8)
+  → (polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V → ltb (vec_norm (map poly V)) b ≡ true)
+  × (ltb (vec_norm (map poly V)) b ≡ true → polys_ranged (pos 1 -ℤ pos b) (pos b -ℤ pos 1) V)
+norm-code V b pb bb bd lens =
+  norm-wide V b pb bb (λ i pe at j u au t v av. grind only (bb, bd i pe at j u au t v av)) lens
 
 pub β-small : (fp : ParameterSet) → β fp ≤ 240
 β-small ML_DSA_44 = omega
