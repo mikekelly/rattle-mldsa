@@ -295,6 +295,7 @@ pub(crate) fn compute_hint(
     requires { gamma2 ≡ pos 261888 }
     ensures { specs.ranged (pos 0) (pos 1) hint.new.values × (result ≤ 8) }
     ensures count { pos result ≡ specs.sum hint.new.values }
+    ensures exact { specs.hint_bits low.now.values high.now.values hint.new.values }
     ensures twin {
         (i : ℕ) (a b v : ℤ) → get_elem? low.now.values i ≡ Some a → get_elem? high.now.values i ≡ Some b
             → get_elem? hint.new.values i ≡ Some v → (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888

@@ -561,3 +561,10 @@ sign_output fp (Ok _) bytes =
 abbrev pub hint_zero : ℤ → ℤ → ℤ → Type 0
 hint_zero low high v = (v ≡ pos 0) ↔ ((low ≤ℤ pos 261888) × ((neg_ℤ (pos 261888) <ℤ low)
     ⊎ ((low ≡ neg_ℤ (pos 261888)) × (high ≡ pos 0))))
+
+-- Every output coefficient is the hint of the corresponding signed low and high parts.
+abbrev pub hint_bits : List ℤ → List ℤ → List ℤ → Type 0
+hint_bits low high out =
+    (length high ≡ length low) × (length out ≡ length low)
+    × ((i : ℕ) (a b v : ℤ) → get_elem? low i ≡ Some a → get_elem? high i ≡ Some b
+        → get_elem? out i ≡ Some v → hint_zero a b v)

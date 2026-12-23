@@ -314,7 +314,7 @@ from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, ro
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm
-from Rattle.mldsa.specs use params_of, hint_zero
+from Rattle.mldsa.specs use params_of, hint_zero, hint_bits
 from Rattle.mldsa.specs use sib_inv, mask_entry, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
 from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
 from native.List use get_or
@@ -1441,14 +1441,24 @@ arithmetic-decompose_vector = record {
 abbrev pub arithmetic-make_hint {𝓁} : arithmetic-make_hint-given {𝓁, _}
 arithmetic-make_hint = record {
   loop-i = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i)
-    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r
+        → ranged (pos 0) (pos 1) r × ((a b : PolynomialRingElement)
+            → get_elem? now.low.now k ≡ Some a → get_elem? now.high.now k ≡ Some b
+            → hint_bits (flatten a.simd_units) (flatten b.simd_units) r))
     × (pos now.true_hints ≡ sums (take now.i now.hint.old))
     × (length now.hint_simd.simd_units ≡ 32);
   loop-j = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i + 8 * now.j)
-    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r
+        → ranged (pos 0) (pos 1) r × ((a b : PolynomialRingElement)
+            → get_elem? now.low.now k ≡ Some a → get_elem? now.high.now k ≡ Some b
+            → hint_bits (flatten a.simd_units) (flatten b.simd_units) r))
     × (pos now.true_hints ≡ sums (take now.i now.hint.old) +ℤ units_sum (take now.j now.hint_simd.simd_units))
     × (length now.hint_simd.simd_units ≡ 32)
-    × unit_progress (λ u. ranged (pos 0) (pos 1) u.values) (λ u. ⊤) now.hint_simd.simd_units now.j;
+    × unit_progress (λ u. ranged (pos 0) (pos 1) u.values) (λ u. ⊤) now.hint_simd.simd_units now.j
+    × ((l : ℕ) (a b : PolynomialRingElement) (u v w : Coefficients) → l < now.j
+        → get_elem? now.low.now now.i ≡ Some a → get_elem? now.high.now now.i ≡ Some b
+        → get_elem? a.simd_units l ≡ Some u → get_elem? b.simd_units l ≡ Some v → get_elem? now.hint_simd.simd_units l ≡ Some w
+        → hint_bits u.values v.values w.values);
 }
 
 abbrev pub arithmetic-use_hint {𝓁} : arithmetic-use_hint-given {𝓁, _}
