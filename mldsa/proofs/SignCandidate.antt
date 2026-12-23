@@ -3,6 +3,7 @@ mod SignCandidate ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use
     Bool, List, cond, false, leb, ltb, refl, true, ℕ, ◌++◌, ◌-◌, ◌/◌, ◌||◌, ◌≡◌
+from Rattle.mldsa.specs use opt_attempt, hint_vector
 from std.Option use some, none
 from Rattle.fips204.specs.Fips204 use
     ParameterSet, PolyMatrix, PolyVector, Polynomial, k, ℓ, γ₁, γ₂, β, ω, λ_, Sign_attempt,
@@ -64,6 +65,41 @@ sign-candidate fp A s₁ s₂ t₀ μ seed κ y w w₁ c_tilde c_hat cs₁ cs₂
   let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
   let h = vec_MakeHint fp (vec_neg ct₀) (vec_add (k fp) (vec_sub (k fp) w cs₂) ct₀) in
   checks (Sign_attempt fp A s₁ s₂ t₀ μ seed κ) none (some (c_tilde, z, h))
+    (leb (γ₁ fp - β fp) (vec_norm z)) (leb (γ₂ fp - β fp) (vec_norm r₀))
+    (leb (γ₂ fp) (vec_norm ct₀)) (ltb (ω fp) (count_ones h))
+    (rw (ez, es₁, es₂, ehat, ec, ew₁, ew, ey) refl)
+
+-- The same four branches with the implementation's order of subtraction
+-- and rounding, and its hint computation using the saved high part.
+pub opt-candidate : (fp : ParameterSet) (A : PolyMatrix) (s₁ s₂ t₀ : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ) (y w w₁ : PolyVector) (c_tilde : List ℕ)
+    (c_hat : Polynomial) (cs₁ cs₂ z : PolyVector)
+  → y ≡ ExpandMask fp seed κ
+  → w ≡ vec_NTTInv (MatrixVectorNTT (k fp) (ℓ fp) A (vec_NTT y))
+  → w₁ ≡ vec_HighBits fp w
+  → c_tilde ≡ H (μ ++ w1Encode fp w₁) (λ_ fp / 4)
+  → c_hat ≡ NTT (SampleInBall fp c_tilde)
+  → cs₁ ≡ vec_NTTInv (ScalarVectorNTT (ℓ fp) c_hat s₁)
+  → cs₂ ≡ vec_NTTInv (ScalarVectorNTT (k fp) c_hat s₂)
+  → z ≡ vec_add (ℓ fp) y cs₁
+  → let cand = opt_attempt fp A s₁ s₂ t₀ μ seed κ in
+    let r₀ = vec_sub (k fp) (vec_LowBits fp w) cs₂ in
+    let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
+    let h = hint_vector (k fp) (vec_add (k fp) r₀ ct₀) w₁ in
+    (leb (γ₁ fp - β fp) (vec_norm z) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp - β fp) (vec_norm r₀) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp) (vec_norm ct₀) ≡ true → cand ≡ none)
+    × (ltb (ω fp) (count_ones h) ≡ true → cand ≡ none)
+    × (leb (γ₁ fp - β fp) (vec_norm z) ≡ false
+       → leb (γ₂ fp - β fp) (vec_norm r₀) ≡ false
+       → leb (γ₂ fp) (vec_norm ct₀) ≡ false
+       → ltb (ω fp) (count_ones h) ≡ false → cand ≡ some (c_tilde, z, h))
+unfolding opt_attempt
+opt-candidate fp A s₁ s₂ t₀ μ seed κ y w w₁ c_tilde c_hat cs₁ cs₂ z ey ew ew₁ ec ehat es₁ es₂ ez =
+  let r₀ = vec_sub (k fp) (vec_LowBits fp w) cs₂ in
+  let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
+  let h = hint_vector (k fp) (vec_add (k fp) r₀ ct₀) w₁ in
+  checks (opt_attempt fp A s₁ s₂ t₀ μ seed κ) none (some (c_tilde, z, h))
     (leb (γ₁ fp - β fp) (vec_norm z)) (leb (γ₂ fp - β fp) (vec_norm r₀))
     (leb (γ₂ fp) (vec_norm ct₀)) (ltb (ω fp) (count_ones h))
     (rw (ez, es₁, es₂, ehat, ec, ew₁, ew, ey) refl)
