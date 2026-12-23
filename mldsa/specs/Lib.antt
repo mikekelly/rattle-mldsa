@@ -34,6 +34,12 @@ from Rattle.mldsa.types use types-VerificationError as VerificationError
 from Rattle.mldsa.types use types-SigningError as SigningError
 from Rattle.fips204.specs.Fips204 use η, BitUnpack, slice, vec_norm, skDecode, IntegerToBytes, sigEncode, count_ones
 
+from Rattle.fips204.specs.Fips204 use
+    PolyMatrix, PolyVector, ExpandMask, MatrixVectorNTT, ScalarVectorNTT, SampleInBall,
+    vec_NTTInv, vec_NTT, vec_HighBits, vec_LowBits, w1Encode, vec_add, vec_sub
+from Rattle.fips204.specs.Fips204 use
+    Sign_attempt, Sign_loop, Sign_internal, Sign, ExpandA, H_bits, BytesToBits, format_message
+
 -- ---- One coefficient
 
 -- |v| ≤ b: hax's `is_i32b b v`.
@@ -598,3 +604,111 @@ hint_bits low high out =
     (length high ≡ length low) × (length out ≡ length low)
     × ((i : ℕ) (a b v : ℤ) → get_elem? low i ≡ Some a → get_elem? high i ≡ Some b
         → get_elem? out i ≡ Some v → hint_zero a b v)
+
+-- The optimized signer's hint, evaluated on the residue of the signed sum
+-- w₀ − cs₂ + ct₀ in [−523775,523775] and on w₁ in [0,15].
+abbrev pub hint_test : ℕ → ℕ → ℕ
+hint_test a h =
+  cond (leb a 261888 || ltb 8118529 a || (eqb a 8118529 && eqb h 0)) 0 1
+
+abbrev pub hint_vector : ℕ → List (List ℕ) → List (List ℕ) → List (List ℕ)
+hint_vector n low high = fips202_of_fn n (λ i. zip_with hint_test (vec_at low i) (vec_at high i))
+
+-- Direct equations for steps 11 to 28 as implemented. The differences
+-- from Sign_attempt are step 21 (subtract after taking LowBits) and
+-- step 26 (the optimized hint test on that difference plus ct₀).
+unfoldable pub opt_attempt : FipsParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector → List ℕ → List ℕ → ℕ → Option (List ℕ × PolyVector × PolyVector)
+opt_attempt p A_hat s₁_hat s₂_hat t₀_hat μ ρ'' κ =
+    let y = ExpandMask p ρ'' κ in
+    let w = vec_NTTInv (MatrixVectorNTT (fk p) (ℓ p) A_hat (vec_NTT y)) in
+    let w₁ = vec_HighBits p w in
+    let c_tilde = H (μ ++ w1Encode p w₁) (λ_ p / 4) in
+    let c = SampleInBall p c_tilde in
+    let c_hat = NTT c in
+    let cs₁ = vec_NTTInv (ScalarVectorNTT (ℓ p) c_hat s₁_hat) in
+    let cs₂ = vec_NTTInv (ScalarVectorNTT (fk p) c_hat s₂_hat) in
+    let z = vec_add (ℓ p) y cs₁ in
+    let r₀ = vec_sub (fk p) (vec_LowBits p w) cs₂ in
+    cond (leb (γ₁ p - β p) (vec_norm z) || leb (γ₂ p - β p) (vec_norm r₀))
+      none
+      (let ct₀ = vec_NTTInv (ScalarVectorNTT (fk p) c_hat t₀_hat) in
+       let h = hint_vector (fk p) (vec_add (fk p) r₀ ct₀) w₁ in
+       cond (leb (γ₂ p) (vec_norm ct₀) || ltb (ω p) (count_ones h))
+         none
+         (some (c_tilde, z, h)))
+
+unfoldable pub opt_loop : ℕ → FipsParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector → List ℕ → List ℕ → ℕ → Option (List ℕ)
+opt_loop zero p A s t u μ seed κ = none
+opt_loop (suc n) p A s t u μ seed κ =
+  elim (opt_attempt p A s t u μ seed κ) [
+    none ↦ opt_loop n p A s t u μ seed (κ + ℓ p)
+  | some r ↦ some (sigEncode p r.0 r.1 r.2) ]
+
+-- The two loop equations share exactly the same setup, counters and fuel.
+-- The Boolean selects the reference loop (true) or the optimized one (false).
+abbrev pub signing_loop : Bool → ℕ → FipsParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector → List ℕ → List ℕ → ℕ → Option (List ℕ)
+signing_loop ref = cond ref Sign_loop opt_loop
+
+unfoldable pub sign_slice : Bool → ℕ → ℕ → FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
+sign_slice ref n κ p sk M' rnd =
+  let keys = skDecode p sk in
+  let μ = H_bits (BytesToBits keys.2 ++ M') 64 in
+  let seed = H (keys.1 ++ rnd ++ μ) 64 in
+  signing_loop ref n p (ExpandA p keys.0) (vec_NTT keys.3) (vec_NTT keys.4) (vec_NTT keys.5) μ seed κ
+
+-- The specific mathematical obligation for comparing the optimized
+-- tests to the FIPS tests. It says nothing about a loop or a signature.
+abbrev pub product_bound : FipsParameterSet → PolyVector → Type 0
+product_bound p t = (c : List ℕ) →
+  vec_norm (vec_NTTInv (ScalarVectorNTT (fk p) (NTT (SampleInBall p c)) t)) ≤ β p
+
+abbrev pub signing_bound : FipsParameterSet → List ℕ → Type 0
+signing_bound p sk = product_bound p (vec_NTT (skDecode p sk).4)
+
+-- All 814 attempts rejected, or the first accepted encoded signature.
+-- The optimized equation is unconditional. The reference equation
+-- depends only on the product bound for this key's decoded s₂.
+abbrev pub sign_prefix : FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ) → Type 0
+sign_prefix p sk M' rnd out =
+  (sign_slice false 814 0 p sk M' rnd ≡ out)
+  × (signing_bound p sk → sign_slice true 814 0 p sk M' rnd ≡ out)
+
+abbrev pub sign_tail : FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
+sign_tail p sk M' rnd = sign_slice true (fuel - 814) (814 * ℓ p) p sk M' rnd
+
+abbrev pub sign_match : FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
+  → Result ⊤ SigningError → List ℕ → Type 0
+sign_match p sk M' rnd full (Err SigningError.ContextTooLongError) bytes = ⊥
+sign_match p sk M' rnd full (Err SigningError.InvalidSigningKey) bytes = signing_key_ok p sk ≡ false
+sign_match p sk M' rnd full (Err SigningError.RejectionSamplingError) bytes =
+  (signing_key_ok p sk ≡ true) × sign_prefix p sk M' rnd none
+  × (signing_bound p sk → full ≡ sign_tail p sk M' rnd)
+sign_match p sk M' rnd full (Ok _) bytes =
+  (signing_key_ok p sk ≡ true) × sign_prefix p sk M' rnd (some bytes)
+  × (signing_bound p sk → full ≡ some bytes)
+
+abbrev pub sign_internal_exact : FipsParameterSet → List ℕ → List Bool → List ℕ
+  → Result ⊤ SigningError → List ℕ → Type 0
+sign_internal_exact p sk M' rnd = sign_match p sk M' rnd (Sign_internal p sk M' rnd)
+
+abbrev pub sign_exact : FipsParameterSet → List ℕ → List ℕ → List ℕ → List ℕ
+  → Result ⊤ SigningError → List ℕ → Type 0
+sign_exact p sk msg ctx rnd r bytes =
+  let M = BytesToBits msg in
+  let full = Sign p sk M ctx rnd in
+  cond (ltb 255 (length ctx))
+    ((r ≡ Err SigningError.ContextTooLongError) × (full ≡ none))
+    (sign_match p sk (format_message ctx M) rnd full r bytes)
+
+-- Both loops keep exactly the same state relation to the code. While
+-- running, the initial call is equal to the call for the remaining fuel.
+-- On acceptance all three stored buffers come from that one candidate.
+abbrev pub sign_state : Bool → FipsParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector
+  → List ℕ → List ℕ → ℕ → Option (List ℕ) → Option (List PolynomialRingElement)
+  → Option (List (List ℤ)) → Type 0
+sign_state ref p A s t u μ seed i c z h =
+  let run = λ (n : ℕ). signing_loop ref n p A s t u μ seed in
+  ((c ≡ None) × (z ≡ None) × (h ≡ None) × (run 814 0 ≡ run (814 - i) (i * ℓ p)))
+  ⊎ ((C : List ℕ) × (Z : List PolynomialRingElement) × (H : List (List ℤ))
+    × (i ≡ 814) × (c ≡ Some C) × (z ≡ Some Z) × (h ≡ Some H)
+    × (run 814 0 ≡ some (sigEncode p (take (λ_ p / 4) C) (map poly (take (ℓ p) Z)) (map (map zq) (take (fk p) H)))))
