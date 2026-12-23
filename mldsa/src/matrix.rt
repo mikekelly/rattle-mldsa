@@ -19,7 +19,7 @@ use crate::{
 
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from std.List use map };
-ghost { from native.List use take };
+ghost { from native.List use drop, take };
 
 // Not inlining this makes key generation 3x slower for avx2. Only `inline` this
 // function costs 30% performance too.
@@ -38,6 +38,13 @@ pub(crate) fn compute_as1_plus_s2(
     requires { specs.polys_bounded 8380416 a_as_ntt.old × specs.polys_bounded (specs.ntt_bound 8) s1_ntt.now }
     requires { specs.polys_bounded 4 s1_s2.now × specs.polys_bounded 0 output.old }
     ensures { specs.polys_bounded 4211182 output.new }
+    ensures twin {
+        map specs.poly output.new
+            ≡ fips.vec_add rows_in_a
+                (fips.vec_NTTInv (fips.MatrixVectorNTT rows_in_a columns_in_a
+                    (specs.matrix_of rows_in_a columns_in_a a_as_ntt.old) (map specs.poly s1_ntt.now)))
+                (map specs.poly (drop columns_in_a s1_s2.now))
+    }
 {
     for i in 0..rows_in_a {
         for j in 0..columns_in_a {
