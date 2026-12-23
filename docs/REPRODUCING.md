@@ -69,6 +69,11 @@ and 1,050 OpenSSL 3.5.5 comparisons. No executable operation, sampler limit
 or twin changed. See [the signing proof](PROOFS.md#signing-from-a-key-or-seed)
 for the first accepted candidate and the precise result on exhaustion.
 
+At [`165b58d`](https://github.com/mikekelly/rattle-mldsa/commit/165b58d77040fe84503cb777cfffc0b12e4f47b4)
+the [generated-key proof](PROOFS.md#why-a-generated-signing-key-always-passes)
+also passed the eight-target build and the same 983 driver and 1,050
+interoperability checks. Both driver and verdict hashes remained unchanged.
+
 Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
@@ -127,7 +132,7 @@ for the expected failures. A trial gives no verdict.
 
 Prepare the trial runner as above. Run
 `python3 -I tools/plant_verify.py --exact` for the
-[22 exact signing checks](PROOFS.md#exact-signing-mutations).
+[24 exact signing checks](PROOFS.md#exact-signing-mutations).
 The harness checks a clean copy before each suite and requires a diagnostic
 at the intended proof declaration or generated goal. Use `--check` to check
 only the patches. Each trial uses the callees' contracts. The full build

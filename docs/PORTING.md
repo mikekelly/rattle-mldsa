@@ -105,8 +105,8 @@ builds keys from an ACVP key with the first coefficient of s1, or of s2, set to 
 reporting `InvalidSigningKey`). The check is libcrux's own norm check (`vector_infinity_norm_exceeds`, with bound
 η + 1): it reads every coefficient of a key in range, and can stop early only at a polynomial
 out of range, so its timing says only whether, and roughly where, a key is malformed.
-The `sign_from_seed` policy clause leaves open whether every generated key
-passes this check.
+[Every generated signing key](PROOFS.md#why-a-generated-signing-key-always-passes)
+passes this check, including at the error sampler's byte limit.
 
 ## Not ported
 

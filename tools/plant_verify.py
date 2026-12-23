@@ -270,6 +270,12 @@ EXACT_PLANTS = [
 ]
 for parameter_set in ("65", "87"):
     EXACT_PLANTS.append((
+        "seed-policy-" + parameter_set, f"ml_dsa_{parameter_set}.rt",
+        "result ≢ Err types.types-SigningError.InvalidSigningKey",
+        "result ≢ Err types.types-SigningError.RejectionSamplingError",
+        f"ml_dsa_{parameter_set}-sign_from_seed", "returns-clause-seeded",
+    ))
+    EXACT_PLANTS.append((
         "sign-message-" + parameter_set, f"ml_dsa_{parameter_set}.rt",
         "sign_mut(parameters(), signing_key, message, context, randomness, signature)",
         "sign_mut(parameters(), signing_key, context, context, randomness, signature)",

@@ -103,3 +103,8 @@ Run `python3 -I tools/plant_verify.py --exact` with the [prepared
 runner](REPRODUCING.md#checking-the-first-accepted-signing-candidate).
 The [full build](REPRODUCING.md#exact-signing-build) checks the original
 source and the driver verdict.
+
+With the generated-key proof at `165b58d`, two more `--exact` probes
+replace the impossible `InvalidSigningKey` outcome in the public `seeded`
+clauses with `RejectionSamplingError`. Both failed at the intended clauses.
+This brings the exact signing suite to 24 and the combined patch set to 67.

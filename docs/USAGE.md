@@ -36,7 +36,10 @@ The context check takes precedence. For a context of at most 255 bytes,
 `sign` returns `InvalidSigningKey` exactly when s1 or s2 in the expanded signing key
 holds a coefficient outside [-η, η]. That narrows the keys it accepts beyond
 FIPS 204, which doesn't require the check, and beyond libcrux, which signs with them ([PORTING.md](PORTING.md#the-key-policy-s1-and-s2-in--η-η)).
-Both signing APIs leave the entire signature buffer zero on error.
+Every key produced by `generate_key_pair` satisfies the [key policy](PROOFS.md#why-a-generated-signing-key-always-passes).
+For `sign_from_seed` the only possible refusals are an overlong context or
+exhaustion of the 814 attempts. Both signing APIs leave the entire signature
+buffer zero on error.
 t0 needs no check: every encoding of it decodes in range. Verification checks the hint encoding
 and the bound on z.
 

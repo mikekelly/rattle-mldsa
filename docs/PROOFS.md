@@ -399,6 +399,24 @@ and the following functional clauses.
 the twin. Key generation is total under the twin's sampler bounds. Agreement
 with the standard's unbounded loops still depends on finishing within them.
 
+### Why a generated signing key always passes
+
+`SignSeed.antt` proves `seed-key` for every input to KeyGen_internal. The
+sampler starts with 256 zeros. Every accepted nibble writes a residue in
+[−η,η], and the fuel limit leaves any unfilled coefficients at zero.
+This covers both η = 2 and η = 4.
+
+For each sampled polynomial, η minus a coefficient fits in its three- or
+four-bit field. `pack-inverse` proves that Algorithms 17 and 19 recover
+all 256 residues. `secret-roundtrip` identifies both complete error
+vectors in skDecode(skEncode(…)), starting at byte 128 and after the
+first ℓ packed polynomials respectively. The t₀ suffix is arbitrary.
+
+Both public `generate_key_pair` functions guarantee `signing_key_ok`
+through their `key` clauses. Both `sign_from_seed` functions have a
+`seeded` clause excluding `InvalidSigningKey`. A context longer than
+255 bytes or exhaustion of the 814 attempts can still cause refusal.
+
 ## Bugs planted to show that the contracts can fail
 
 Each change below was made by hand, checked with `bazel run //mldsa:mldsa.dev -- --only …`, refused,
@@ -592,7 +610,7 @@ case changes a disposable copy. The twin stays unchanged.
 
 ### Exact signing mutations
 
-`python3 -I tools/plant_verify.py --exact` tries 22 changes on disposable copies. The clean trial must pass first. Each change must cause a refusal at the specified Rattle goal or AnTT declaration, including private lemmas. The twin stays unchanged.
+`python3 -I tools/plant_verify.py --exact` tries 24 changes on disposable copies. The clean trial must pass first. Each change must cause a refusal at the specified Rattle goal or AnTT declaration, including private lemmas. The twin stays unchanged.
 
 | Change | Expected refusal |
 |---|---|
@@ -608,6 +626,7 @@ case changes a disposable copy. The twin stays unchanged.
 | Return success for an invalid key or exhaustion, or report exhaustion after serializing a signature | The corresponding `sign_internal` return’s `exact` clause |
 | Return success for an overlong context or forward the context as the message | The corresponding `sign_mut` return’s `exact` clause |
 | Pass the context for the message to `sign`’s callee or zero the caller's randomness in `sign_from_seed`, once per set | Both public paths’ `exact` clauses |
+| Exclude exhaustion instead of invalid keys, once per set | Both `sign_from_seed` functions’ `seeded` clauses |
 
 ## What is not proved
 

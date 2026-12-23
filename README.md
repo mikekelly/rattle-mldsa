@@ -22,7 +22,8 @@ See [the claims](docs/CLAIMS.md).
   overflow, every loop ends), including both signing paths for both parameter sets.
 - **Proved** for both sets, both signing paths enforce the context limit and key policy
   against the twin's skDecode. For `sign_from_seed` the key is the result of the twin's
-  KeyGen_internal. Both APIs write zeros on error.
+  KeyGen_internal. [Every generated key passes this check](docs/PROOFS.md#why-a-generated-signing-key-always-passes).
+  Both APIs write zeros on error.
 - **Proved** for in-range keys and contexts of at most 255 bytes, the public signers
   write exactly the bytes of the first accepted FIPS 204 twin candidate for the
   given message, context and randomness. They return `RejectionSamplingError`
