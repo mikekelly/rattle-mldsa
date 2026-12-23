@@ -26,7 +26,27 @@ from RattleIntegers.Integer use neg_ℤ
 from RattleLanguage.Operators use wrap
 from RattleLanguage.Syntax use i32
 from Rattle.mldsa.crate.needs use
-    ml_dsa_generic-derive_message_representative-returns-clause-twin-goal
+    ml_dsa_generic-derive_message_representative-returns-clause-twin-goal,
+    ml_dsa_generic-verify_internal-returns-in-Err-clause-twin-goal,
+    ml_dsa_generic-verify_internal-returns-then-vector_infinity_norm_exceeds-clause-twin-goal
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-verify_internal-at-index-16-requires,
+    ml_dsa_generic-verify_internal-returns-then-eq-clause-twin-goal,
+    ml_dsa_generic-verify_internal-returns-clause-twin-goal
+from Rattle.mldsa.specs use params_of, matrix_of
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, Verify_internal, H_bits, BytesToBits, format_message, λ_, SampleInBall, NTT, ExpandA, vec_NTT, vec_UseHint, w1Encode, bytes_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Lemmas.Traits.CmpLists use nat_eq_is_eqb
+from Rattle.core.specs.Sequences.Slice use between
+from native.List use take_of_length-le, lengths
+from native.Bool use eqb-eq-true_iff
+from Rattle.mldsa.crate.proofs.Generic use rxc-le
+from Rattle.fips204.specs.Fips204 use Verify, ML_DSA_65, ML_DSA_87
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-verify_internal-returns-in-Err-clause-verdict-goal,
+    ml_dsa_generic-verify-returns-in-Err-clause-twin-goal, ml_dsa_generic-verify-returns-clause-twin-goal,
+    ml_dsa_65-verify-returns-clause-twin-goal, ml_dsa_87-verify-returns-clause-twin-goal
 
 -- μ = H(tr ‖ 0 ‖ |ctx| ‖ ctx ‖ M, 64): the XOF's absorbs, then its squeeze; as bits, Verify's step 7.
 pub ml_dsa_generic-derive_message_representative-returns-clause-twin {𝓁} : ml_dsa_generic-derive_message_representative-returns-clause-twin-goal {𝓁}
@@ -60,3 +80,218 @@ ml_dsa_generic-derive_message_representative-returns-clause-twin known =
         rw w.in-None.is (out ∙ ap (λ n. H (m1 ++ M) n) lo ∙ ap (λ X. H (X ++ M) 64) (sym (append-nil vkh)) ∙ mu-none vkh M)
   ]
 
+-- ---- verify_internal against ML-DSA.Verify_internal (Algorithm 8)
+
+-- The hint fails to decode: HintBitUnpack gives ⊥, so Verify_internal is false.
+pub ml_dsa_generic-verify_internal-returns-in-Err-clause-twin {𝓁} : ml_dsa_generic-verify_internal-returns-in-Err-clause-twin-goal {𝓁}
+ml_dsa_generic-verify_internal-returns-in-Err-clause-twin known fp pf =
+  let lp : length known.args.verification_key.now ≡ pk_length fp = known.requires.unnamed-2.0 ∙ sym pf.8 in
+  let ls : length known.args.signature_serialized.now ≡ sig_length fp = known.requires.unnamed-2.1 ∙ sym pf.9 in
+  let zh = ap (map (map zq)) known.index-4.ensures.value.0 ∙ zero-hints known.args.p.rows_in_a (omega known.requires.unnamed-1.3) in
+  let hn = res-err _ _ known.deserialize-2.result known.in-Err.field-0 known.in-Err.is (known.deserialize-2.ensures.hint fp pf.1 pf.0 pf.3 pf.4 pf.5 zh) in
+  vi-none fp _ _ _ lp ls hn
+
+-- ‖z‖∞ ≥ γ₁ − β: Verify_core is false whatever the hash.
+pub ml_dsa_generic-verify_internal-returns-then-vector_infinity_norm_exceeds-clause-twin {𝓁} : ml_dsa_generic-verify_internal-returns-then-vector_infinity_norm_exceeds-clause-twin-goal {𝓁}
+ml_dsa_generic-verify_internal-returns-then-vector_infinity_norm_exceeds-clause-twin known fp pf =
+  let vp = known.requires.unnamed-1 in
+  let cols = known.args.p.columns_in_a in
+  let lp : length known.args.verification_key.now ≡ pk_length fp = known.requires.unnamed-2.0 ∙ sym pf.8 in
+  let ls : length known.args.signature_serialized.now ≡ sig_length fp = known.requires.unnamed-2.1 ∙ sym pf.9 in
+  let zh = ap (map (map zq)) known.index-4.ensures.value.0 ∙ zero-hints known.args.p.rows_in_a (omega vp.3) in
+  let hs = res-ok _ _ known.deserialize-2.result known.in-Ok.field-0 known.in-Ok.is (known.deserialize-2.ensures.hint fp pf.1 pf.0 pf.3 pf.4 pf.5 zh) in
+  let tw = known.deserialize-2.ensures.twin fp pf.1 pf.4 pf.5 in
+  let V = known.index-5.result.now in
+  let lv : length known.borrow-4.new ≡ cols =
+    known.borrow-4.length ∙ ap length known.index-3.ensures.value.0
+      ∙ length-between' (replicate 7 known.zero-2.result) 0 cols (omega (vp.1, length-replicate 7 known.zero-2.result)) ∙ omega in
+  let eV : V ≡ known.borrow-4.new =
+    known.index-5.ensures.value ∙ lend-part (replicate 7 known.zero-2.result) known.borrow-index-3.new known.index-3.result.new known.borrow-4.new cols lv
+      known.index-3.ensures.value.1 known.end-value-3 in
+  let b = γ₁ fp - β fp in
+  let eb : (wrap i32 ((pos 1) *ℤ (pos (2 ^ known.args.p.gamma1_exponent)))) -ℤ known.args.p.beta ≡ pos b =
+    grind (vp.5, pf.7, pf.5, β-small fp) in
+  let bd : polys_ranged (neg_ℤ (pos 524287)) (pos 524288) V = subst (polys_ranged (neg_ℤ (pos 524287)) (pos 524288)) (sym eV) known.deserialize-2.ensures.value.0 in
+  let lens = λ (i : ℕ) (pe : PolynomialRingElement) (at : get_elem? V i ≡ Some pe) (j : ℕ) (u : Coefficients) (atu : get_elem? pe.simd_units j ≡ Some u).
+    known.index-5.range-items-simd_units-items-values-length i pe at j u atu in
+  let nc = norm-code V b (omega (pf.5, β-small fp)) (omega (pf.5, β-small fp)) bd lens in
+  let zeq : map poly V ≡ (sigDecode fp known.args.signature_serialized.now).1 = ap (map poly) eV ∙ tw.1 in
+  let ltf : ltb (vec_norm (sigDecode fp known.args.signature_serialized.now).1) (γ₁ fp - β fp) ≡ false =
+    elim (bool-cases (ltb (vec_norm (map poly V)) b)) [
+      | inl f ↦ ap (λ X. ltb (vec_norm X) b) (sym zeq) ∙ f
+      | inr t ↦ absurd (grind (known.vector_infinity_norm_exceeds.ensures.exact (rw eb (nc.1 t)), known.if-vector_infinity_norm_exceeds.is))
+    ] in
+  vi-some fp _ _ _ _ lp ls hs ∙ vc-false fp _ _ _ _ _ _ ltf
+
+-- Shared by the two branches of the final byte comparison.
+verify-comparison {𝓁} : (known : ml_dsa_generic-verify_internal-at-index-16-requires {𝓁})
+  (fp : ParameterSet) → params_of known.args.p fp →
+  (out old part full : List ℕ)
+  → old ≡ between (replicate 64 0) 0 known.args.p.commitment_hash_size
+  → full ≡ (take 0 (take known.args.p.commitment_hash_size (replicate 64 0)) ++ part) ++ drop known.args.p.commitment_hash_size (replicate 64 0)
+  → part ≡ out → length out ≡ length old
+  → ((m : List ℕ) → shake_absorbing 136 known.borrow-absorb_final.new.state m → out ≡ H m (length old))
+  → Verify_internal fp known.args.verification_key.now
+      (elim known.args.domain_separation_context [
+        Some d ↦ format_message d.context.now (BytesToBits known.args.message.now)
+      | None ↦ BytesToBits known.args.message.now ]) known.args.signature_serialized.now
+    ≡ list_eq eqb known.borrow-index-2.new full
+verify-comparison known fp pf out old part full eo ef ep lo squeeze =
+  let pk = known.args.verification_key.now in
+  let σ = known.args.signature_serialized.now in
+  let M' : List Bool = elim known.args.domain_separation_context [
+      Some d ↦ format_message d.context.now (BytesToBits known.args.message.now)
+    | None ↦ BytesToBits known.args.message.now ] in
+  let rows = known.args.p.rows_in_a in
+  let C = known.args.p.commitment_hash_size in
+  let R = known.row_x_column.result in
+  let vp = known.requires.unnamed-1 in
+  let cols = known.args.p.columns_in_a in
+  let lp : length known.args.verification_key.now ≡ pk_length fp = known.requires.unnamed-2.0 ∙ sym pf.8 in
+  let ls : length known.args.signature_serialized.now ≡ sig_length fp = known.requires.unnamed-2.1 ∙ sym pf.9 in
+  let zh = ap (map (map zq)) known.index-4.ensures.value.0 ∙ zero-hints known.args.p.rows_in_a (omega vp.3) in
+  let hs = res-ok _ _ known.deserialize-2.result known.in-Ok.field-0 known.in-Ok.is (known.deserialize-2.ensures.hint fp pf.1 pf.0 pf.3 pf.4 pf.5 zh) in
+  let tw = known.deserialize-2.ensures.twin fp pf.1 pf.4 pf.5 in
+  let V = known.index-5.result.now in
+  let lv : length known.borrow-4.new ≡ cols =
+    known.borrow-4.length ∙ ap length known.index-3.ensures.value.0
+      ∙ length-between' (replicate 7 known.zero-2.result) 0 cols (omega (vp.1, length-replicate 7 known.zero-2.result)) ∙ omega in
+  let eV : V ≡ known.borrow-4.new =
+    known.index-5.ensures.value ∙ lend-part (replicate 7 known.zero-2.result) known.borrow-index-3.new known.index-3.result.new known.borrow-4.new cols lv
+      known.index-3.ensures.value.1 known.end-value-3 in
+  let b = γ₁ fp - β fp in
+  let eb : (wrap i32 ((pos 1) *ℤ (pos (2 ^ known.args.p.gamma1_exponent)))) -ℤ known.args.p.beta ≡ pos b =
+    grind only (vp.5, pf.7, pf.5, β-small fp) in
+  let bd : polys_ranged (neg_ℤ (pos 524287)) (pos 524288) V = subst (polys_ranged (neg_ℤ (pos 524287)) (pos 524288)) (sym eV) known.deserialize-2.ensures.value.0 in
+  let lens = λ (i : ℕ) (pe : PolynomialRingElement) (at : get_elem? V i ≡ Some pe) (j : ℕ) (u : Coefficients) (atu : get_elem? pe.simd_units j ≡ Some u).
+    known.index-5.range-items-simd_units-items-values-length i pe at j u atu in
+  let nc = norm-code V b (omega (pf.5, β-small fp)) (omega (pf.5, β-small fp)) bd lens in
+  let zeq : map poly V ≡ (sigDecode fp known.args.signature_serialized.now).1 = ap (map poly) eV ∙ tw.1 in
+  let inside = known.vector_infinity_norm_exceeds.ensures.value known.if-vector_infinity_norm_exceeds.is in
+  let lt : ltb (vec_norm (sigDecode fp σ).1) b ≡ true =
+    ap (λ X. ltb (vec_norm X) b) (sym zeq) ∙ nc.0 (rw eb at inside) in
+  -- Apply the NTT loop invariant only to the ℓ used entries of z.
+  let sr = known.index-9.result.now in
+  let sr-eq : map poly sr ≡ vec_NTT (sigDecode fp σ).1 =
+    ap (map poly) known.index-9.ensures.value
+      ∙ cb-ntt known.borrow-index-3.new known.loop-i.deserialized_signer_response known.loop-i.i cols known.loop-i.invariant.1
+          known.loop-i-test.is (omega (vp.1, known.ranges-returned-deserialized_signer_response.deserialized_signer_response-length))
+      ∙ ap vec_NTT (ap (map poly) (sym known.index-5.ensures.value) ∙ zeq) in
+  -- The challenge hash, its sampled polynomial and its NTT.
+  let lC : length known.borrow-3.new ≡ C = grind only (known.borrow-3.length, known.index-2.ensures.value.0, lengths, vp.12) in
+  let eC : known.borrow-3.new ≡ (sigDecode fp σ).0 = sym (take_of_length-le known.borrow-3.new {i = C} (omega lC)) ∙ tw.0 in
+  let seed : known.index-7.result.now ≡ (sigDecode fp σ).0 =
+    known.index-7.ensures.value ∙ lend-part (replicate 64 0) known.borrow-index-2.new known.index-2.result.new known.borrow-3.new C lC
+      known.index-2.ensures.value.1 known.end-value-4 ∙ eC in
+  let cn : poly known.borrow-ntt.new ≡ NTT (SampleInBall fp (sigDecode fp σ).0) =
+    known.ntt.ensures.twin ∙ ap NTT (known.sample_challenge_ring_element.ensures.twin fp pf.2 ∙ ap (SampleInBall fp) seed) in
+  -- The split key is ρ and the bytes of t₁.
+  let ρ = known.split_at-seed_for_a.result.0.now in
+  let ρ-len : length ρ ≡ 32 = grind only (known.split_at-seed_for_a.ensures.front, lengths, vp.16, known.requires.unnamed-2.0) in
+  let ρ-eq : ρ ≡ (pkDecode fp pk).0 = unfold pkDecode in known.split_at-seed_for_a.ensures.front in
+  let Mx = known.index-8.result.now in
+  let lM : length known.borrow-5.new ≡ R =
+    grind only (known.borrow-5.length, known.index-6.ensures.value.0, lengths, known.row_x_column.is, rxc-le known.args.p vp) in
+  let eM : Mx ≡ known.borrow-5.new = known.index-8.ensures.value ∙ lend-part (replicate 56 known.zero-3.result)
+    known.borrow-index-5.new known.index-6.result.new known.borrow-5.new R lM known.index-6.ensures.value.1 known.end-value-5 in
+  let mat : matrix_of rows cols Mx ≡ ExpandA fp (pkDecode fp pk).0 =
+    ap (matrix_of rows cols) eM ∙ matrix-ExpandA fp ρ rows cols known.borrow-5.new pf.0 pf.1
+      (lM ∙ known.row_x_column.is) (known.matrix_flat.ensures.twin ρ-len) ∙ ap (ExpandA fp) ρ-eq in
+  let lT : length known.borrow.new ≡ rows = grind only (known.borrow.length, known.index.ensures.value.0, lengths, vp.3) in
+  let t1 = known.index-10.result.old in
+  let t1-eq : map poly t1 ≡ (pkDecode fp pk).1 =
+    ap (map poly) (known.index-10.ensures.value.0 ∙ lend-part (replicate 8 known.zero.result) known.borrow-index.new
+      known.index.result.new known.borrow.new rows lT known.index.ensures.value.1 known.end-value)
+    ∙ known.deserialize.ensures.twin fp pk pf.0 known.split_at-seed_for_a.ensures.rest in
+  -- Read w and w₁ back from the two successive mutable prefixes of t₁.
+  let w = known.borrow-6.new in
+  let w1 = known.index-13.result.now in
+  let lw : length w ≡ rows = grind only (known.borrow-6.length, known.index-10.ensures.value.0, lengths, vp.3, known.ranges-returned-t1.t1-length) in
+  let ew : known.index-12.result.old ≡ w =
+    known.index-12.ensures.value.0 ∙ lend-part known.borrow-index.new known.borrow-index-6.new known.index-10.result.new w rows lw
+      known.index-10.ensures.value.1 known.end-value-6 in
+  let lw1 = known.borrow-7.length ∙ ap length ew ∙ lw in
+  let ew1 : w1 ≡ known.borrow-7.new =
+    known.index-13.ensures.value ∙ lend-part known.borrow-index-6.new known.borrow-index-7.new known.index-12.result.new known.borrow-7.new rows lw1
+      known.index-12.ensures.value.1 known.end-value-7 in
+  let lh : length known.borrow-2.new ≡ rows = grind only (known.borrow-2.length, known.index-4.ensures.value.0, lengths, vp.3) in
+  let eh : known.index-11.result.now ≡ known.borrow-2.new =
+    known.index-11.ensures.value ∙ lend-part (replicate 8 (replicate 256 (pos 0))) known.borrow-index-4.new known.index-4.result.new known.borrow-2.new
+      rows lh known.index-4.ensures.value.1 known.end-value-2 in
+  let hint : map poly w1 ≡ vec_UseHint fp (map (map zq) known.borrow-2.new) (map poly w) =
+    ap (map poly) ew1 ∙ uh-vec fp rows known.borrow-7.new known.index-12.result.old known.index-11.result.now
+      lw1 (ap length ew ∙ lw) (ap length eh ∙ lh) pf.0 (known.use_hint.ensures.twin fp pf.6)
+    ∙ ap₂ (λ h v. vec_UseHint fp (map (map zq) h) (map poly v)) eh ew in
+  -- w₁Encode and the XOF's two absorbs.
+  let B = known.args.p.commitment_vector_size in
+  let w1b = known.index-15.result.now in
+  let lw1' = ap length ew1 ∙ lw1 in
+  let lb : length known.borrow-8.new ≡ B = grind only (known.borrow-8.length, known.index-14.ensures.value.0, lengths, vp.14, vp.3) in
+  let enc : w1b ≡ w1Encode fp (map poly w1) =
+    known.index-15.ensures.value ∙ lend-part (replicate 1024 0) known.borrow-index-8.new known.index-14.result.new known.borrow-8.new
+      B lb known.index-14.ensures.value.1 known.end-value-8
+    ∙ sym (take_of_length-le known.borrow-8.new {i = 128 * length w1} (omega (lb, lw1', vp.14)))
+    ∙ known.serialize_vector.ensures.twin fp pf.6 (pf.0 ∙ sym lw1') in
+  let μ = known.borrow-derive_message_representative.new in
+  let mu-eq : μ ≡ H_bits (BytesToBits (H pk 64) ++ M') 64 =
+    known.derive_message_representative.ensures.twin ∙ ap (λ tr. H_bits (BytesToBits tr ++ M') 64)
+      (known.shake256.ensures.value ∙ ap (H pk) (length-replicate 64 0)) in
+  let st = known.absorb.ensures.value [] known.init-shake.ensures.value in
+  let st' = known.absorb_final.ensures.value μ st in
+  let lold : length old ≡ C = grind only (eo, lengths, vp.12) in
+  let hash : out ≡ H (μ ++ w1b) (λ_ fp / 4) = squeeze (μ ++ w1b) st' ∙ ap (H (μ ++ w1b)) (lold ∙ sym pf.4) in
+  -- The same zero suffix remains on both arrays (16 bytes for 65, empty for 87).
+  let tail = drop C (replicate 64 0) in
+  let left : known.borrow-index-2.new ≡ known.borrow-3.new ++ tail =
+    known.index-2.ensures.value.1 ∙ ap (λ x. x ++ tail) known.end-value-4 in
+  let right : full ≡ out ++ tail = ef ∙ ap (λ x. x ++ tail) ep in
+  let compared : list_eq eqb known.borrow-index-2.new full ≡ bytes_eq (sigDecode fp σ).0 out =
+    ap₂ (list_eq eqb) left right ∙ list_eq-pad eqb (λ i. (eqb-eq-true_iff i i).1 refl) known.borrow-3.new out tail (lC ∙ sym (lo ∙ lold))
+      ∙ list_eq-bytes_eq known.borrow-3.new out ∙ ap (λ x. bytes_eq x out) eC in
+  vi-some fp pk M' σ _ lp ls hs
+    ∙ verify-core fp pk σ M' _ sr t1 w w1 Mx known.borrow-ntt.new μ out w1b rows cols pf.0 pf.1 mat sr-eq cn t1-eq
+      known.compute_w_approx.ensures.twin hint enc mu-eq hash
+    ∙ ap (λ t. t && bytes_eq (sigDecode fp σ).0 out) lt ∙ sym compared
+
+pub ml_dsa_generic-verify_internal-returns-then-eq-clause-twin {𝓁} : ml_dsa_generic-verify_internal-returns-then-eq-clause-twin-goal {𝓁}
+ml_dsa_generic-verify_internal-returns-then-eq-clause-twin known fp pf =
+  verify-comparison known.at-index-16-requires fp pf known.borrow-9.new known.index-16.result.old known.index-16.result.new known.borrow-index-9.new
+    known.index-16.ensures.value.0 known.index-16.ensures.value.1 known.end-value-9 known.borrow-9.length known.squeeze.ensures.value
+    ∙ sym (known.eq.ensures.value ∙ ap (λ f. list_eq f known.borrow-index-2.new known.borrow-index-9.new) nat_eq_is_eqb) ∙ known.if-eq.is
+
+pub ml_dsa_generic-verify_internal-returns-clause-twin {𝓁} : ml_dsa_generic-verify_internal-returns-clause-twin-goal {𝓁}
+ml_dsa_generic-verify_internal-returns-clause-twin known fp pf =
+  verify-comparison known.at-index-16-requires fp pf known.borrow-9.new known.index-16.result.old known.index-16.result.new known.borrow-index-9.new
+    known.index-16.ensures.value.0 known.index-16.ensures.value.1 known.end-value-9 known.borrow-9.length known.squeeze.ensures.value
+    ∙ sym (known.eq.ensures.value ∙ ap (λ f. list_eq f known.borrow-index-2.new known.borrow-index-9.new) nat_eq_is_eqb) ∙ known.if-eq.is
+
+-- Algorithm 8 never returns Algorithm 3's overlong-context error.
+pub ml_dsa_generic-verify_internal-returns-in-Err-clause-verdict {𝓁} : ml_dsa_generic-verify_internal-returns-in-Err-clause-verdict-goal {𝓁}
+ml_dsa_generic-verify_internal-returns-in-Err-clause-verdict known =
+  rw (known.deserialize-2.ensures.refusal known.in-Err.field-0 known.in-Err.is) refl
+
+-- Algorithm 3 checks the context length, then calls Algorithm 8 on M′.
+pub ml_dsa_generic-verify-returns-in-Err-clause-twin {𝓁} : ml_dsa_generic-verify-returns-in-Err-clause-twin-goal {𝓁}
+unfolding Verify
+ml_dsa_generic-verify-returns-in-Err-clause-twin known fp pf =
+  let long : 255 < length known.args.context.now = rw known.in-Err.is at known.new.ensures.value in
+  let e : ltb 255 (length known.args.context.now) ≡ true = grind only (long) in
+  rw e refl
+
+pub ml_dsa_generic-verify-returns-clause-twin {𝓁} : ml_dsa_generic-verify-returns-clause-twin-goal {𝓁}
+unfolding Verify
+ml_dsa_generic-verify-returns-clause-twin known fp pf =
+  let ctx = known.args.context.now in
+  let d = known.in-Ok.field-0 in
+  let dc : (length ctx ≤ 255) × (d.context.now ≡ ctx) = rw known.in-Ok.is at known.new.ensures.value in
+  let e : ltb 255 (length ctx) ≡ false = grind only (dc.0) in
+  rw e (ap Some (ap (λ c. Verify_internal fp known.args.verification_key_serialized.now
+      (format_message c (BytesToBits known.args.message.now)) known.args.signature_serialized.now) (sym dc.1)
+      ∙ known.verify_internal.ensures.twin fp pf)
+    ∙ sym known.verify_internal.ensures.verdict)
+
+pub ml_dsa_65-verify-returns-clause-twin {𝓁} : ml_dsa_65-verify-returns-clause-twin-goal {𝓁}
+ml_dsa_65-verify-returns-clause-twin known = known.verify.ensures.twin ML_DSA_65 known.parameters.ensures.twin
+
+pub ml_dsa_87-verify-returns-clause-twin {𝓁} : ml_dsa_87-verify-returns-clause-twin-goal {𝓁}
+ml_dsa_87-verify-returns-clause-twin known = known.verify.ensures.twin ML_DSA_87 known.parameters.ensures.twin

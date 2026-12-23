@@ -34,9 +34,18 @@ echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
 The first build also checks the proofs of Rattle's standard library and of rattle-sha3: about
 3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
 `bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
-minutes on 8 cores for us. The driver built here has SHA-256
-`923af60981e109c649c5567d672ec22588e5f08218660aac0b674a1b6680fecf` (rebuilt at the rattle-sha3
-pin `74185fa` on 21 December 2026, with the counts of [TESTING.md](TESTING.md) unchanged). Settings for one machine,
-such as `--jobs`, go in an untracked `user.bazelrc`. While editing proofs,
+minutes on 8 cores for us. On 23 December 2026, `bazel build --jobs=1 //...` passed all eight targets
+with the shared cache, including the 129 known answers and the driver's verdict.
+The driver has SHA-256
+`4c33e2082a4fee0825bbfb41be0f2bfa8fb74d6a2978c1c73b15b9a0e452fbb2`,
+unchanged from `6982375`. The Rattle compiler and rattle-sha3 pins are those above.
+
+At this build both Python suites passed. `tests/vectors.py` checked 485 requests
+for ML-DSA-65 and 498 for ML-DSA-87. `tests/openssl.py` passed 1,050 checks with
+OpenSSL 3.5.5, 25 rounds per set and seed 1. [TESTING.md](TESTING.md) lists the
+counts and exclusions by suite.
+
+Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
+While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
 known-answer tests, run `python3 -I tools/antt_kats_204.py`.

@@ -11,32 +11,33 @@ The code is ported from the portable implementation of Cryspen's
 itself (the twin), which the proofs and known answers cite. SHA-3 and SHAKE come from
 [rattle-sha3](https://github.com/mikekelly/rattle-sha3).
 
-**Status:** research code. It has not been audited, constant time is not proved, and the top
-level (key generation, signing, verification) is tested only. Read
+**Status:** research code. It has not been audited, constant time is not proved, and key
+generation and signing are tested only. Both verification functions are proved against the twin. Read
 [the claims](docs/CLAIMS.md) before relying on it.
 
 ## At a glance
 
 - **Proved:** safety. All of `mldsa` is `#[total]` (no panic, every index in bounds, no
-  overflow, every loop ends) except the three rejection samplers and their callers, the eight
-  public functions among them. Those are `#[partial]` and `#[never_panics]`: they never panic,
-  but their termination is not proved.
+  overflow, every loop ends) except RejBoundedPoly, its callers and signing. Those are
+  `#[partial]` and `#[never_panics]`. Verification is total for both parameter sets.
 - **Proved** (the `prove!`s: checked, not claimed): the coefficient bounds that libcrux's
   annotations state, and those that libcrux leaves unproved, hold.
 - **Proved:** the arithmetic, rounding, hint, norm-check and encoding kernels compute the
   twin's functions (Montgomery and Barrett reduction, Power2Round, Decompose, UseHint, the bit
-  packings, pkEncode, sigEncode and sigDecode, and more). Two kinds of clause carry a premise
-  that their callers' contracts don't discharge; MakeHint, the NTT and its inverse, the samplers,
-  and skEncode and skDecode as wholes have no functional contract.
+  packings, pkEncode, sigEncode and sigDecode, and more). The NTT, inverse NTT, ExpandA,
+  SampleInBall and SHAKE wrappers also have functional contracts.
+- **Proved** against the FIPS 204 twin, `ml_dsa_65::verify` and `ml_dsa_87::verify`
+  give Algorithm 3's answer for every key and signature of the prescribed sizes and every
+  message and context. This includes the distinct error for contexts longer than 255 bytes.
+  The two verification samplers take the twin's 2^64 bounds.
 - **Proved:** the test driver's MIR meets the contract of every call it makes, and every run of
   its executable has no undefined behavior, for any input. The tests run that executable.
 - **Proved**, by `refl`: the twin gives the published answers in 129 theorems, from NIST ACVP,
   Wycheproof, FIPS 204's tables and libcrux's unit tests.
 - **Reviewed** line by line: the twin says what FIPS 204 says, on inputs of the lengths that
   FIPS 204 states, and given that its unbounded loops end within 2^64 passes.
-- **Tested only:** key generation, signing and verification give FIPS 204's outputs (NIST ACVP,
-  Wycheproof and C2SP CCTV's accumulated hashes all pass). These have no functional contract
-  yet.
+- **Tested only:** key generation and signing give FIPS 204's outputs (NIST ACVP,
+  Wycheproof and C2SP CCTV's accumulated hashes all pass).
 - **Tested only:** interoperability with OpenSSL 3.5's ML-DSA. From the same seed both make the
   same keys and byte-identical deterministic and hedged signatures, and each verifies the
   other's.

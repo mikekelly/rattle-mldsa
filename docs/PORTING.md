@@ -39,7 +39,8 @@ gone and the generic code calls the portable functions directly:
 - libcrux's `ml_dsa_parameter_sets(44, 65, 87)` macro makes a module per parameter set, with
   `const`s and arrays of exactly the set's sizes. Here `ml_dsa_generic.rt` takes a
   `ParameterSet` struct whose fields are those constants, and `ml_dsa_65.rt` and `ml_dsa_87.rt`
-  build it (`parameters()`, proved to satisfy `specs.valid_params` and the three sizes). Every
+  build it (`parameters()`, proved to satisfy `specs.valid_params`, `specs.params_of` for
+  the matching set and the three sizes). Every
   array in `ml_dsa_generic.rt` has the largest set's size (ML-DSA-87's: 8 rows, 7 columns, 56
   matrix entries, a 64-byte commitment hash, a 1,024-byte commitment), and the code uses its
   set's part through a slice, `&mut mask[0..p.columns_in_a]`. The same operations run, on the
@@ -160,8 +161,8 @@ contracts, which are bounds rather than functional equations:
 - hax's functional postconditions (the `Spec.MLDSA` equations for decompose, the hints, the
   NTT and the encodings) are not ported as such. Instead, the arithmetic, rounding, hint,
   norm-check and encoding kernels have functional contracts against this repository's FIPS 204
-  twin, listed in [PROOFS.md](PROOFS.md); the NTT, MakeHint and the rest are checked by the
-  tests, not proved.
+  twin, listed in [PROOFS.md](PROOFS.md). So do the NTT, its inverse and both public
+  verification functions. MakeHint is tested only.
 - `ml_dsa_generic.rt` states the bounds that its later steps rely on with `prove!` (for
   example `prove! { specs.polys_bounded 4211178 (take p.columns_in_a challenge_times_s1) }`),
   which are proof annotations and compile to nothing.
@@ -179,9 +180,10 @@ and no overflow, but not proved to terminate.
   (above). RejNTTPoly's loop decreases `specs.rej_measure`, the blocks left to the bound for each
   polynomial not done; SampleInBall's decreases `specs.sib_measure`, the positions left and then
   the rejections left for one.
-- Its callers: `samplex4::sample_s1_and_s2`;
-  `ml_dsa_generic::generate_key_pair`, `sign_internal`, `verify_internal`, `sign_mut` and
-  `verify`; and the eight public functions of `ml_dsa_65` and `ml_dsa_87`.
+- Its callers include `samplex4::sample_s1_and_s2`, `ml_dsa_generic::generate_key_pair`,
+  and the public `generate_key_pair` and `sign_from_seed` of both sets.
+- `ml_dsa_generic::sign_internal`, `sign_mut` and the public `sign` of both sets also
+  remain partial. Verification is total at both the generic and public entry points.
 
 Signing's own rejection loop is bounded: libcrux stops it after 814 attempts and returns
 `RejectionSamplingError` (FIPS 204, Appendix C, puts the probability of that at most 2^-256,

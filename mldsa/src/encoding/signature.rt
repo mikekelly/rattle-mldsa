@@ -95,6 +95,7 @@ pub(crate) fn deserialize(
     requires { specs.rows_ranged (pos 0) (pos 1) out_hint.old }
     ensures { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) out_signer_response.new × specs.rows_ranged (pos 0) (pos 1) out_hint.new }
     ensures { (length out_commitment_hash.new ≡ length out_commitment_hash.old) × (length out_hint.new ≡ length out_hint.old) }
+    ensures refusal { (e : types.types-VerificationError) → result ≡ Err e → e ≡ types.types-VerificationError.MalformedHintError }
     ensures hint {
         (p : fips.ParameterSet) → fips.ℓ p ≡ columns_in_a → fips.k p ≡ rows_in_a → fips.ω p ≡ max_ones_in_hint
             → fips.λ_ p / 4 ≡ commitment_hash_size → fips.γ₁ p ≡ 524288

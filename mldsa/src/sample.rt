@@ -4,10 +4,9 @@
 
 //! Rejection sampling (RejNTTPoly, RejBoundedPoly, SampleInBall) and the mask (ExpandMask).
 //!
-//! The rejection loops of RejNTTPoly and RejBoundedPoly squeeze SHAKE until they have enough
-//! samples, with no bound on the number of squeezes; nothing here proves that they end. So
-//! `sample_up_to_four_ring_elements_flat` and `sample_four_error_ring_elements` are
-//! `#[partial]`, and `#[never_panics]`: they never panic, but that they terminate is not proved.
+//! RejBoundedPoly squeezes SHAKE until it has enough samples. Its loop has no proved bound,
+//! so `sample_four_error_ring_elements` is `#[partial]` and `#[never_panics]`.
+//! RejNTTPoly stops at the twin's bound of 2^64 candidates per polynomial.
 //! SampleInBall's loop takes the twin's bound (the byte after 2^64 rejected for one position is
 //! taken), so `sample_challenge_ring_element` is total. Everything else here is total.
 //!

@@ -11,8 +11,8 @@
 //! sampler implementations, libcrux's generic parameters, are the portable ones. HashML-DSA
 //! (`sign_pre_hashed` and `verify_pre_hashed`) is not ported.
 //!
-//! Signing, verification and key generation all sample A with RejNTTPoly, whose loop is not
-//! proved to end, so they are `#[partial]` and `#[never_panics]`. Signing's own loop is bounded,
+//! Verification is total, with the twin's bounds for RejNTTPoly and SampleInBall.
+//! Generation and signing are `#[partial]` and `#[never_panics]`. Signing's own loop is bounded,
 //! as libcrux bounds it: it tries at most REJECTION_SAMPLE_BOUND_SIGN = 814 times (FIPS 204,
 //! Appendix C), and then returns `RejectionSamplingError`.
 
@@ -494,8 +494,6 @@ fn deserialize_secret_vectors_then_ntt(
 /// If no `domain_separation_context` is supplied, it is assumed that
 /// `message` already contains the domain separation.
 #[allow(non_snake_case)]
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn verify_internal(
     p: ParameterSet,
@@ -506,6 +504,15 @@ pub(crate) fn verify_internal(
 ) -> Result<(), VerificationError>
     requires { specs.valid_params p }
     requires { (length verification_key.now ≡ p.verification_key_size) × (length signature_serialized.now ≡ p.signature_size) }
+    ensures twin {
+        (fp : fips.ParameterSet) → specs.params_of p fp
+            → fips.Verify_internal fp verification_key.now
+                (elim domain_separation_context [
+                    Some d ↦ fips.format_message d.context.now (fips.BytesToBits message.now)
+                  | None ↦ fips.BytesToBits message.now ]) signature_serialized.now
+              ≡ elim result [ Ok _ ↦ true | Err _ ↦ false ]
+    }
+    ensures verdict { specs.verify_result result ≡ Some (elim result [ Ok _ ↦ true | Err _ ↦ false ]) }
 {
     let row_x_column = p.rows_in_a * p.columns_in_a;
 
@@ -642,8 +649,6 @@ pub(crate) fn sign_mut(
     )
 }
 
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn verify(
     p: ParameterSet,
@@ -654,6 +659,11 @@ pub(crate) fn verify(
 ) -> Result<(), VerificationError>
     requires { specs.valid_params p }
     requires { (length verification_key_serialized.now ≡ p.verification_key_size) × (length signature_serialized.now ≡ p.signature_size) }
+    ensures twin {
+        (fp : fips.ParameterSet) → specs.params_of p fp
+            → fips.Verify fp verification_key_serialized.now (fips.BytesToBits message.now) signature_serialized.now context.now
+              ≡ specs.verify_result result
+    }
 {
     // We manually do the matching here to make Eurydice happy.
     let domain_separation_context = match DomainSeparationContext::new(context) {

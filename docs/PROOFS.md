@@ -1,10 +1,10 @@
-# Functional proofs: the kernels against the FIPS 204 twin
+# Functional proofs of Verify and its kernels against the FIPS 204 twin
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
-and every function except the three rejection samplers and their callers is proved total. On top
-of that, the arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
+and totality except for RejBoundedPoly, its callers and signing. The verification functions,
+arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
 arithmetic on polynomials, the encodings of public keys and signatures and the decoding of s₁ and
-s₂, have functional contracts that cite the
+s₂ have functional contracts that cite the
 FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
 as `fips`), as rattle-mlkem's kernels cite the FIPS 203 twin. Each is proved for every input that
 its `requires` admits, and the build checks every proof; nothing here is `proved = False`,
@@ -266,8 +266,8 @@ In FIPS 204's terms:
   is then the one decoded, and `MalformedHintError` exactly when it gives ⊥: FIPS 204's refusals
   of a count that decreases or exceeds ω, of indices that do not increase within a row, and of
   non-zero padding. The `hint` clause assumes that the hint array is zeros on entry, as
-  HintBitUnpack starts from zeros: again a premise, not a `requires`; `verify_internal` creates
-  it as zeros, which is read in the code.
+  HintBitUnpack starts from zeros. The proof of `verify_internal` discharges this premise
+  with `zero-hints`.
 
 How: `lend-step-g` and `lend-step-a` (as `lend-step`, a polynomial at a time, and after ρ for
 pkEncode), `map-indices` and `of_fn-map` (of_fn over a vector's indices is a map over it), and,
@@ -294,8 +294,52 @@ Proved since the sections above (the contracts are in the `.rt` files; the proof
 `invert_ntt_montgomery` is NTT⁻¹ times 2^32; `compute_w_approx` is Verify's step 9;
 `sample_challenge_ring_element` is SampleInBall and `matrix_flat` is ExpandA (each with the twin's
 2^64 bound, PORTING.md); `arithmetic::use_hint` is UseHint per polynomial; and
-`derive_message_representative` is μ = H(BytesToBits(tr) ‖ M′, 64). Not proved: `verify_internal`,
-`verify`, KeyGen and Sign as wholes, RejBoundedPoly, ExpandMask and MakeHint.
+`derive_message_representative` is μ = H(BytesToBits(tr) ‖ M′, 64).
+
+### ML-DSA.Verify, Algorithms 3 and 8
+
+For each set, the public `verify` has the contract below (shown for ML-DSA-65).
+The verification key and signature have the set's fixed sizes. The message and
+context are arbitrary byte slices.
+
+```
+ensures twin {
+    fips.Verify fips.ML_DSA_65 verification_key.now (fips.BytesToBits message.now) signature.now context.now
+        ≡ specs.verify_result result
+}
+```
+
+`specs.verify_result` maps success to `some true`, `VerificationContextTooLongError`
+to `none` (⊥), and each of the three other errors to `some false`. There is no
+premise about the message, context length, or contents of the key or signature.
+Each `parameters()` proves `specs.params_of` for its set, including the sizes and
+β. The generic `verify` proves Algorithm 3 from the context constructor and the
+internal verifier. For a context of at most 255 bytes it uses exactly the context
+supplied. For a longer one it returns the context error.
+
+`ml_dsa_generic::verify_internal` proves Algorithm 8 for every matching parameter
+set. Its `twin` clause gives the twin's Boolean verdict and `verdict` rules out a
+context-length error. Both the context-bearing case and the case where the
+caller supplies M′ directly are covered. The proof in `VerifyCode.antt` and
+`VerifyTwin.antt` proceeds as follows.
+
+1. The zero-initialized hint buffer discharges the premise of `deserialize.hint`.
+   `vi-none` proves the refusal. On a decoded hint, `vi-some` leaves `Verify_core`.
+2. `norm-code` identifies the integer range test with the twin's strict bound
+   on ‖z‖∞, using the decoder's coefficient bounds. `vc-false` handles a refusal.
+3. `verify-comparison` joins the successful norm check, the transform of z
+   (`cb-ntt`), the challenge, the split public key, `matrix-ExpandA`, the equation
+   for `compute_w_approx`, `uh-vec`, w1Encode, μ and the two final XOF absorbs
+   and squeeze. `lend-part` relates successive borrows of prefixes of the
+   implementation arrays. `verify-core` gives the twin's comparison.
+4. Both arrays compared have 64 bytes. `list_eq-pad` removes their common
+   zero suffix (16 bytes for ML-DSA-65, empty for ML-DSA-87) and
+   `list_eq-bytes_eq` gives the twin's byte equality. This proves both
+   acceptance and refusal at the final comparison.
+
+The verification functions are total. Their two rejection samplers use the
+twin's 2^64 bounds. The connection of that bounded twin to the standard's
+unbounded samplers remains a review claim ([SPEC-REVIEW.md](SPEC-REVIEW.md)).
 
 ## Bugs planted to show that the contracts can fail
 
@@ -337,13 +381,10 @@ state the code's own byte expressions, so a changed expression no longer fits th
   the hint of the Dilithium specification, not FIPS 204's MakeHint(z, r) = [[HighBits(r) ≠
   HighBits(r + z)]]. They agree only under the bounds that signing ensures (‖cs₂‖∞ ≤ β,
   ‖ct₀‖∞ < γ₂, ‖r₀‖∞ < γ₂ − β); that argument is not formalized here.
-- **The NTT and the inverse NTT**, and so the matrix–vector products (built from them and from the
-  proved pointwise products and sums): their bounds are proved, and their values are tested only. The code's layers are unrolled over SIMD
-  units with libcrux's ζ tables in Montgomery form; a proof would follow rattle-mlkem's (`NttSpec`),
-  with the factor 2³² explicit.
-- **skEncode and skDecode** as wholes (the polynomial encodings of s₁, s₂ and t₀ in them are
-  proved; skEncode also hashes pk for tr, and the signer decodes t₀ straight into the NTT); and
-  the samplers, hashing, key generation, signing and verification end to end: tested only.
-- Vector-level Power2Round, Decompose and UseHint (`arithmetic::power2round_vector` and the like)
-  have their per-coefficient contracts through the unit functions, but no contract in terms of the
-  twin's `vec_Power2Round` and the like.
+- **skEncode and skDecode** as wholes. The polynomial encodings of s₁, s₂ and t₀
+  are proved. skEncode also hashes pk for tr and the signer decodes t₀ straight into
+  the NTT.
+- **RejBoundedPoly, ExpandMask, key generation and signing** as whole operations
+  remain tested only.
+- **Vector-level Power2Round and Decompose** have per-coefficient contracts through
+  the unit functions, with no contract for the vector as a whole.
