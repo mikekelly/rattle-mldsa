@@ -313,7 +313,7 @@ from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
-from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm
+from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm, η, skDecode, ExpandA, vec_NTT, H_bits, format_message, Sign_internal, Sign_loop, ExpandMask, ℓ
 from Rattle.mldsa.specs use params_of, hint_zero
 from Rattle.mldsa.specs use sib_inv, mask_entry, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
 from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
@@ -1774,8 +1774,36 @@ ml_dsa_generic-sign_internal = record {
           × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint))
     × ((sr : List _) → now.signer_response ≡ Some sr → (fp : FipsParameterSet) → params_of now.args.p fp
         → ltb (vec_norm (map poly (take now.args.p.columns_in_a sr))) (γ₁ fp - β fp) ≡ true)
-    × (now.attempt < 814 → now.domain_separator_for_mask ≡ now.attempt * now.args.p.columns_in_a);
-  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i;
+    × (now.attempt < 814 → now.domain_separator_for_mask ≡ now.attempt * now.args.p.columns_in_a)
+    -- Algorithm 7, steps 1–9. The initial state of the twin's loop
+    -- stays available through every rejection, with the original M′.
+    × ((fp : FipsParameterSet) → params_of now.args.p fp → η fp ≡ eta_value now.args.p.eta
+        → let sk = now.args.signing_key.now in
+          let M' : List Bool = elim now.args.domain_separation_context [
+              Some d ↦ format_message d.context.now (BytesToBits now.args.message.now)
+            | None ↦ BytesToBits now.args.message.now ] in
+          let keys = skDecode fp sk in
+          let cols = now.args.p.columns_in_a in
+          let rows = now.args.p.rows_in_a in
+          let A = matrix_of rows cols (take now.row_x_column now.matrix) in
+          let s₁ = map poly (take cols now.s1_as_ntt) in
+          let s₂ = map poly (take rows now.s2_as_ntt) in
+          let t₀ = map poly (take rows now.t0_as_ntt) in
+          (s₁ ≡ vec_NTT keys.3) × (s₂ ≡ vec_NTT keys.4) × (t₀ ≡ vec_NTT keys.5)
+          × (A ≡ ExpandA fp keys.0)
+          × (now.message_representative ≡ H_bits (BytesToBits keys.2 ++ M') 64)
+          × (now.mask_seed ≡ H (keys.1 ++ now.args.randomness ++ now.message_representative) 64)
+          × (Sign_internal fp sk M' now.args.randomness ≡
+              Sign_loop fuel fp A s₁ s₂ t₀ now.message_representative now.mask_seed 0));
+  -- Step 11 and the transform at the start of step 12. The outer loop
+  -- has incremented attempt, while ExpandMask used the previous counter.
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i
+    × changed_below (λ k a b. poly b ≡ NTT (poly a)) now.mask_ntt-initial now.mask_ntt now.i
+    × ((fp : FipsParameterSet) → params_of now.args.p fp
+        → let y = ExpandMask fp now.mask_seed ((now.attempt - 1) * ℓ fp) in
+          let cols = now.args.p.columns_in_a in
+          (map poly (take cols now.mask_ntt-initial) ≡ y)
+          × (cols ≤ now.i → map poly (take cols now.mask_ntt) ≡ vec_NTT y));
   add_vectors-ghosts = λ _. record { a = 524288; b = 4211178; };
   subtract_vectors-ghosts = λ _. record { a = 261888; b = 4211178; };
   add_vectors-else-vector_infinity_norm_exceeds-ghosts = λ _. record { a = 4473066; b = 4211178; };

@@ -34,6 +34,7 @@ from RattleIntegers.Proofs.Integer use integers
 from Rattle.mldsa.crate.proofs.Twin use decompose-low, decompose-top, decompose-γ
 from Rattle.mldsa.specs use hint_zero, in_range, within
 from Rattle.fips204.specs.Fips204 use ExpandMask, Sign_loop, Sign_attempt, sigEncode, PolyMatrix, PolyVector
+from Rattle.fips204.specs.Fips204 use ExpandA, H_bits, BytesToBits, Sign_internal, fuel
 from std.Option use some, none
 from native.Nat use suc-add, suc-mul
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -116,6 +117,36 @@ sk-errors p fp sk vp pf pe =
 
 
 -- Five split_at calls give the two exact Algorithm 25 error sections.
+pub sk-sections : (p : Params) (fp : ParameterSet) (sk U V W X Y Z : List ℕ)
+    (l m : ℕ)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
+  → U ≡ drop 32 sk → V ≡ drop 32 U → W ≡ drop 64 V
+  → X ≡ take (p.error_ring_element_size * p.columns_in_a) W
+  → Y ≡ drop (p.error_ring_element_size * p.columns_in_a) W
+  → Z ≡ take (p.error_ring_element_size * p.rows_in_a) Y
+  → l ≡ p.columns_in_a → m ≡ p.rows_in_a
+  → (length X / p.error_ring_element_size ≡ l)
+    × (length Z / p.error_ring_element_size ≡ m)
+    × (error_vector (eta_value p.eta) p.error_ring_element_size l X ≡ (skDecode fp sk).3)
+    × (error_vector (eta_value p.eta) p.error_ring_element_size m Z ≡ (skDecode fp sk).4)
+    × (Y ≡ drop (128 + p.error_ring_element_size * p.columns_in_a) sk)
+sk-sections p fp sk U V W X Y Z l m vp pf pe lsk u v w x y z el em =
+  let n = p.error_ring_element_size in
+  let c = p.columns_in_a in
+  let r = p.rows_in_a in
+  let W' : W ≡ drop 128 sk = grind only (w, v, u, drop-drop) in
+  let X' : X ≡ slice sk 128 (n * c) = x ∙ ap (take (n * c)) W' in
+  let Z' : Z ≡ slice sk (128 + n * c) (n * r) = z ∙ ap (take (n * r))
+    (y ∙ ap (drop (n * c)) W' ∙ drop-drop (n * c) 128 sk) in
+  let lx : length X ≡ n * c = grind only (X', lsk, sk-size p vp, lengths) in
+  let lz : length Z ≡ n * r = grind only (Z', lsk, sk-size p vp, lengths) in
+  let decoded = sk-errors p fp sk vp pf pe in
+  let a = ap₂ (error_vector (eta_value p.eta) n) el X' ∙ decoded.0 in
+  let b = ap₂ (error_vector (eta_value p.eta) n) em Z' ∙ decoded.1 in
+  ( rw lx (mul-div_right c (ers-pos p vp) ∙ sym el)
+  , rw lz (mul-div_right r (ers-pos p vp) ∙ sym em)
+  , a, b, y ∙ ap (drop (n * c)) W' ∙ drop-drop (n * c) 128 sk )
+
 pub sk-policy : (p : Params) (fp : ParameterSet) (sk U V W X Y Z : List ℕ)
     (l m : ℕ) (ok : Bool)
   → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
@@ -130,21 +161,8 @@ pub sk-policy : (p : Params) (fp : ParameterSet) (sk U V W X Y Z : List ℕ)
         (error_vector (eta_value p.eta) p.error_ring_element_size m Z))
   → ok ≡ signing_key_ok fp sk
 sk-policy p fp sk U V W X Y Z l m ok vp pf pe lsk u v w x y z el em checked =
-  let n = p.error_ring_element_size in
-  let c = p.columns_in_a in
-  let r = p.rows_in_a in
-  let W' : W ≡ drop 128 sk = grind only (w, v, u, drop-drop) in
-  let X' : X ≡ slice sk 128 (n * c) = x ∙ ap (take (n * c)) W' in
-  let Z' : Z ≡ slice sk (128 + n * c) (n * r) = z ∙ ap (take (n * r))
-    (y ∙ ap (drop (n * c)) W' ∙ drop-drop (n * c) 128 sk) in
-  let lx : length X ≡ n * c = grind only (X', lsk, sk-size p vp, lengths) in
-  let lz : length Z ≡ n * r = grind only (Z', lsk, sk-size p vp, lengths) in
-  let s = checked (rw lx (mul-div_right c (ers-pos p vp) ∙ sym el))
-                  (rw lz (mul-div_right r (ers-pos p vp) ∙ sym em)) in
-  let decoded = sk-errors p fp sk vp pf pe in
-  let a = ap₂ (error_vector (eta_value p.eta) n) el X' ∙ decoded.0 in
-  let b = ap₂ (error_vector (eta_value p.eta) n) em Z' ∙ decoded.1 in
-  s ∙ ap₂ (secrets_in_range (eta_value p.eta)) a b
+  let parts = sk-sections p fp sk U V W X Y Z l m vp pf pe lsk u v w x y z el em in
+  checked parts.0 parts.1 ∙ ap₂ (secrets_in_range (eta_value p.eta)) parts.2 parts.3
     ∙ ap (λ e. secrets_in_range e (skDecode fp sk).3 (skDecode fp sk).4) (sym pe)
 
 -- The domain separator advances once for every mask polynomial.
@@ -270,3 +288,37 @@ split-sign-loop (suc n) more p A s t u μ seed κ =
   rw (suc-add n more)
     (ap (step-sign p candidate) (ih ∙ ap (λ j. continue-sign tail (Sign_loop more p A s t u μ seed j)) offset)
       ∙ step-continue p candidate tail later)
+
+-- The rest after the two error sections is the t₀ section of Algorithm 25.
+pub sk-tail : (p : Params) (fp : ParameterSet) (sk Y T : List ℕ) (m : ℕ)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
+  → Y ≡ drop (128 + p.error_ring_element_size * p.columns_in_a) sk
+  → T ≡ drop (p.error_ring_element_size * p.rows_in_a) Y → m ≡ p.rows_in_a
+  → (length T / 416 ≡ m)
+    × (of_fn m (λ i. BitUnpack (slice T (416 * i) 416) 4095 4096) ≡ (skDecode fp sk).5)
+unfolding skDecode
+sk-tail p fp sk Y T m vp pf pe lsk ey et em =
+  let n = p.error_ring_element_size in
+  let c = p.columns_in_a in
+  let r = p.rows_in_a in
+  let off = 128 + n * c + n * r in
+  let eq : T ≡ drop off sk = et ∙ ap (drop (n * r)) ey ∙ drop-drop (n * r) (128 + n * c) sk in
+  let len : length T ≡ r * 416 = grind only (eq, lsk, sk-size p vp, lengths) in
+  let en = size-eta p.eta ∙ sym vp.4 in
+  let F = λ (i : ℕ). BitUnpack (slice T (416 * i) 416) 4095 4096 in
+  let G = λ (i : ℕ). BitUnpack (slice sk (off + 416 * i) 416) 4095 4096 in
+  ( omega (len, em)
+  , rw (pe, en, pf.0, pf.1, em) (of_fn-ext' [] r F G (λ i _.
+      ap (λ bytes. BitUnpack bytes 4095 4096)
+        (ap (take 416) (ap (drop (416 * i)) eq ∙ drop-drop (416 * i) off sk)))) )
+
+-- Identify all six loop inputs without evaluating the rejection loop.
+pub setup-loop : (fp : ParameterSet) (sk : List ℕ) (M' : List Bool) (rnd : List ℕ)
+    (A : PolyMatrix) (s₁ s₂ t₀ : PolyVector) (μ seed : List ℕ)
+  → s₁ ≡ vec_NTT (skDecode fp sk).3 → s₂ ≡ vec_NTT (skDecode fp sk).4
+  → t₀ ≡ vec_NTT (skDecode fp sk).5 → A ≡ ExpandA fp (skDecode fp sk).0
+  → μ ≡ H_bits (BytesToBits (skDecode fp sk).2 ++ M') 64
+  → seed ≡ H ((skDecode fp sk).1 ++ rnd ++ μ) 64
+  → Sign_internal fp sk M' rnd ≡ Sign_loop fuel fp A s₁ s₂ t₀ μ seed 0
+unfolding Sign_internal
+setup-loop fp sk M' rnd A s₁ s₂ t₀ μ seed ea eb et eA em es = rw (es, em, eA, ea, eb, et) refl

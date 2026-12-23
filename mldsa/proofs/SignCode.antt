@@ -17,7 +17,10 @@ from Rattle.mldsa.specs use poly, polys_bounded, polys_ranged, eta_value, eta_ch
 from Rattle.fips204.specs.Fips204 use
     ParameterSet, ML_DSA_65, ML_DSA_87, η, k, ℓ, γ₁, slice, BitUnpack, vec_norm, skDecode, NTT, vec_NTT, H
 from Rattle.fips202.specs.Fips202 use of_fn
-from Rattle.mldsa.crate.proofs.VerifyTwin use cb-ntt, norm-wide
+from Rattle.mldsa.crate.proofs.VerifyTwin use cb-ntt, norm-wide, matrix-ExpandA, lend-part
+from Rattle.mldsa.crate.proofs.Generic use rxc-le
+from Rattle.fips204.specs.Fips204 use H_bits, BytesToBits, format_message, ExpandA
+from Rattle.mldsa.specs use matrix_of
 from Rattle.mldsa.crate.needs use arithmetic-vector_infinity_norm_exceeds-returns-clause-twin-goal
 from Rattle.mldsa.crate.proofs.RejTwin use bool-cases
 
@@ -36,12 +39,13 @@ from native.Bits use bit_and-two-pow-sub-one
 from Rattle.mldsa.crate.proofs.RejTwin use set2-tail
 from Rattle.mldsa.crate.needs use sample-add_error_domain_separator-returns-goal
 from Rattle.mldsa.crate.proofs.SignTwin use mask-whole
-from Rattle.mldsa.crate.proofs.SignTwin use sk-policy, few-ones, make-bit
+from Rattle.mldsa.crate.proofs.SignTwin use sk-policy, few-ones, make-bit, sk-sections, sk-tail, setup-loop
 from Rattle.mldsa.crate.needs use simd-portable-arithmetic-compute_hint-returns-clause-twin-goal
 from Rattle.mldsa.specs use signing_key_ok, zq
 from native.List use drop-replicate, length-map
 from Rattle.mldsa.crate.needs use
     ml_dsa_generic-sign_internal-at-deserialize_to_vector_then_ntt-requires,
+    ml_dsa_generic-sign_internal-loop-attempt-init-goal,
     ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-policy-goal,
     ml_dsa_generic-sign_internal-returns-in-None-clause-policy-goal,
     ml_dsa_generic-sign_internal-returns-in-None-2-clause-policy-goal,
@@ -228,3 +232,88 @@ arithmetic-vector_infinity_norm_exceeds-returns-clause-twin known b eb bb bd =
     | inl f ↦ grind only (f, pass f)
     | inr t ↦ grind only (t, back)
   ]
+
+-- Algorithm 7, steps 1–9. Every borrowed prefix now holds its exact
+-- transformed vector or matrix. The two hashes use the decoded tr and K.
+pub ml_dsa_generic-sign_internal-loop-attempt-init {𝓁} : ml_dsa_generic-sign_internal-loop-attempt-init-goal {𝓁}
+ml_dsa_generic-sign_internal-loop-attempt-init known =
+  ( omega, omega
+  , λ sr e. absurd (grind_qf only (e))
+  , λ h e. absurd (grind_qf only (e))
+  , λ sr e. absurd (grind_qf only (e))
+  , λ _. omega
+  , λ fp pf pe.
+      let p = known.args.p in
+      let vp = known.requires.unnamed-1 in
+      let sk = known.args.signing_key.now in
+      let lsk = known.requires.unnamed-2.0 in
+      let rnd = known.args.randomness in
+      let M' : List Bool = elim known.args.domain_separation_context [
+          Some d ↦ format_message d.context.now (BytesToBits known.args.message.now)
+        | None ↦ BytesToBits known.args.message.now ] in
+      let keys = skDecode fp sk in
+      let l = p.columns_in_a in
+      let m = p.rows_in_a in
+      let x = known.row_x_column.result in
+      -- The split key is ρ ‖ K ‖ tr ‖ s₁ ‖ s₂ ‖ t₀.
+      let ρ = known.split_at-seed_for_a.result.0.now in
+      let K = known.split_at-seed_for_signing.result.0.now in
+      let tr = known.split_at-verification_key_hash.result.0.now in
+      let U = known.split_at-seed_for_a.result.1.now in
+      let V = known.split_at-seed_for_signing.result.1.now in
+      let W = known.split_at-verification_key_hash.result.1.now in
+      let X = known.split_at-s1_serialized.result.0.now in
+      let Y = known.split_at-s1_serialized.result.1.now in
+      let Z = known.split_at-s2_serialized.result.0.now in
+      let T = known.split_at-s2_serialized.result.1.now in
+      let u = known.split_at-seed_for_a.ensures.rest in
+      let v = known.split_at-seed_for_signing.ensures.rest in
+      let w = known.split_at-verification_key_hash.ensures.rest in
+      let ρeq : ρ ≡ keys.0 = unfold skDecode in known.split_at-seed_for_a.ensures.front in
+      let Keq : K ≡ keys.1 = unfold skDecode in known.split_at-seed_for_signing.ensures.front ∙ ap (take 32) u in
+      let trEq : tr ≡ keys.2 = unfold skDecode in known.split_at-verification_key_hash.ensures.front
+        ∙ ap (take 64) (v ∙ ap (drop 32) u ∙ drop-drop 32 32 sk) in
+      let l1 : length known.index.result.old ≡ l = grind only (known.index.ensures.value.0, lengths, vp.1) in
+      let l2 : length known.index-2.result.old ≡ m = grind only (known.index-2.ensures.value.0, lengths, vp.3) in
+      let l3 : length known.index-3.result.old ≡ m = grind only (known.index-3.ensures.value.0, lengths, vp.3) in
+      let parts = sk-sections p fp sk U V W X Y Z (length known.index.result.old) (length known.index-2.result.old)
+        vp pf pe lsk u v w known.split_at-s1_serialized.ensures.front known.split_at-s1_serialized.ensures.rest
+        known.split_at-s2_serialized.ensures.front l1 l2 in
+      let tail = sk-tail p fp sk Y T (length known.index-3.result.old) vp pf pe lsk parts.4 known.split_at-s2_serialized.ensures.rest l3 in
+      let errs = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range.ensures.twin parts.0 parts.1 in
+      let s₁ = map poly (take l known.borrow-index.new) in
+      let s₂ = map poly (take m known.borrow-index-2.new) in
+      let t₀ = map poly (take m known.borrow-index-3.new) in
+      let S1 : s₁ ≡ vec_NTT keys.3 =
+        ap (map poly) (lend-part (replicate 7 known.zero.result) known.borrow-index.new known.index.result.new
+          known.borrow-2.new l (known.borrow-2.length ∙ l1) known.index.ensures.value.1 known.end-value-2)
+          ∙ errs.1 ∙ ap vec_NTT parts.2 in
+      let S2 : s₂ ≡ vec_NTT keys.4 =
+        ap (map poly) (lend-part (replicate 8 known.zero-2.result) known.borrow-index-2.new known.index-2.result.new
+          known.borrow.new m (known.borrow.length ∙ l2) known.index-2.ensures.value.1 known.end-value)
+          ∙ errs.2 ∙ ap vec_NTT parts.3 in
+      let T0 : t₀ ≡ vec_NTT keys.5 =
+        ap (map poly) (lend-part (replicate 8 known.zero-3.result) known.borrow-index-3.new known.index-3.result.new
+          known.borrow-3.new m (known.borrow-3.length ∙ l3) known.index-3.ensures.value.1 known.end-value-3)
+          ∙ known.deserialize_to_vector_then_ntt.ensures.twin tail.0 ∙ ap vec_NTT tail.1 in
+      let lρ : length ρ ≡ 32 = grind only (known.split_at-seed_for_a.ensures.front, lengths, vp.15, lsk) in
+      let lm : length known.borrow-4.new ≡ x =
+        grind only (known.borrow-4.length, known.index-4.ensures.value.0, lengths, known.row_x_column.is, rxc-le p vp) in
+      let A = matrix_of m l (take x known.borrow-index-4.new) in
+      let Aeq : A ≡ ExpandA fp keys.0 =
+        ap (matrix_of m l) (lend-part (replicate 56 known.zero-4.result) known.borrow-index-4.new known.index-4.result.new
+          known.borrow-4.new x lm known.index-4.ensures.value.1 known.end-value-4)
+          ∙ matrix-ExpandA fp ρ m l known.borrow-4.new pf.0 pf.1 (lm ∙ known.row_x_column.is) (known.matrix_flat.ensures.twin lρ)
+          ∙ ap (ExpandA fp) ρeq in
+      let μ = known.borrow-derive_message_representative.new in
+      let μeq : μ ≡ H_bits (BytesToBits keys.2 ++ M') 64 =
+        known.derive_message_representative.ensures.twin ∙ ap (λ t. H_bits (BytesToBits t ++ M') 64) trEq in
+      let st1 = known.absorb.ensures.value [] known.init-shake.ensures.value in
+      let st2 = known.absorb-2.ensures.value K st1 in
+      let st3 = known.absorb_final.ensures.value (K ++ rnd) st2 in
+      let seed = known.borrow-squeeze.new in
+      let seedEq : seed ≡ H (keys.1 ++ rnd ++ μ) 64 =
+        known.squeeze.ensures.value (K ++ rnd ++ μ) st3 ∙ ap (H (K ++ rnd ++ μ)) (length-replicate 64 0)
+          ∙ ap (λ t. H (t ++ rnd ++ μ) 64) Keq in
+      (S1, S2, T0, Aeq, μeq, seedEq, setup-loop fp sk M' rnd A s₁ s₂ t₀ μ seed S1 S2 T0 Aeq μeq seedEq)
+  )
