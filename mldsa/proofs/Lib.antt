@@ -25,6 +25,7 @@ pub mod NttTwin
 pub mod NttCode
 pub mod Hash
 pub mod MatrixTwin
+pub mod SignInverse
 pub mod SampleTwin
 pub mod RejTwin
 pub mod RejCode

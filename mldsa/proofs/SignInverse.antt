@@ -1,0 +1,172 @@
+-- FIPS 204, Algorithms 41 and 42. A forward and the matching inverse
+-- butterfly double both inputs. Eight layers contribute the factor 256
+-- cancelled by Algorithm 42's final multiplication.
+from RattleGenerated.Prelude use ThisTarget
+mod SignInverse ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], eqb, false, inl, inr, length, refl, true, ℕ, ◌%◌, ◌&&◌, ◌*◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+from std.List use map
+from native.Bool use eqb-eq-true_iff
+from native.List use get_or, get_or-map_of_lt, length-map, ext_get_or
+from native.Nat use div-add-mod, div-lt_iff_lt-mul, mod-lt, mul-mod-mod, mul-le-mul_left
+from Rattle.sha3.specs.Lemmas.Output use get_or-of_fn
+from Rattle.fips204.specs.Fips204 use q, NTT, NTTInv, zetas, neg_q, add_q, sub_q, mul_q
+from Rattle.mldsa.specs use ntt_bfly, intt_bfly
+from Rattle.mldsa.crate.proofs.NttTwin use
+    ntt_layer, intt_layer, bfly-lo, bfly-hi, ibfly-lo, ibfly-hi,
+    length-ntt_layer, length-intt_layer, NTT-layers, NTTInv-layers
+from Rattle.mldsa.crate.proofs.MatrixTwin use
+    mul_q-assoc, get_or-scale, intt_layer-scale
+
+-- Check the pair of twiddles at each block, directly from the two
+-- algorithms' indices into zetas. No external table is needed.
+abbrev pub all-before : ℕ → (ℕ → Bool) → Bool
+all-before zero f = true
+all-before (suc n) f = f n && all-before n f
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both false b h = absurd (grind_qf only (h))
+both true b h = (refl, h)
+
+pub all-at : (n : ℕ) (f : ℕ → Bool) → all-before n f ≡ true → (i : ℕ) → i < n → f i ≡ true
+all-at zero f h i lt = absurd (omega lt)
+all-at (suc n) f h i lt =
+  let pair = both (f n) (all-before n f) h in
+  let cases : (i ≡ n) ⊎ (i < n) = omega lt in
+  elim cases [
+    | inl e ↦ rw e pair.0
+    | inr l ↦ all-at n f pair.1 i l
+  ]
+
+abbrev inverse-twiddles : ℕ → ℕ → Bool
+inverse-twiddles blocks b = eqb
+  (mul_q (neg_q (zetas (2 * blocks - 1 - b))) (zetas (blocks - 1 + 1 + b))) 1
+
+undo-low : (x y : ℕ) → add_q (add_q x y) (sub_q x y) ≡ mul_q x 2
+undo-low x y = omega
+
+difference : (x y : ℕ) → sub_q (add_q x y) (sub_q x y) ≡ mul_q y 2
+difference x y = omega
+
+undo-high : (x y z u : ℕ) → mul_q u z ≡ 1
+  → mul_q u (sub_q (add_q x (mul_q z y)) (sub_q x (mul_q z y))) ≡ mul_q y 2
+undo-high x y z u inv =
+  ap (mul_q u) (difference x (mul_q z y))
+    ∙ mul_q-assoc u (mul_q z y) 2
+    ∙ ap (λ a. mul_q a 2) (mul_q-assoc u z y ∙ ap (λ a. mul_q a y) inv)
+    ∙ omega
+
+-- Both coefficients of the pair at j and j + len, in block b.
+undo-pair : (len blocks b j : ℕ) (w : List ℕ)
+  → 2 * len * b ≤ j → j < 2 * len * b + len → j + len < 256
+  → inverse-twiddles blocks b ≡ true
+  → let v = intt_layer len (2 * blocks) (ntt_layer len (blocks - 1) w) in
+    (get_or v j 0 ≡ mul_q (get_or w j 0) 2)
+    × (get_or v (j + len) 0 ≡ mul_q (get_or w (j + len) 0) 2)
+unfolding ntt_layer intt_layer
+undo-pair len blocks b j w lo hi fit inv =
+  let z = λ (k : ℕ). zetas (blocks - 1 + 1 + k) in
+  let u = λ (k : ℕ). neg_q (zetas (2 * blocks - 1 - k)) in
+  let x = get_or w j 0 in
+  let y = get_or w (j + len) 0 in
+  let m = mul_q (z b) y in
+  let t = ntt_layer len (blocks - 1) w in
+  let f = ntt_bfly len z w in
+  let g = intt_bfly len u t in
+  let a = get_or-of_fn 256 f j 0 (omega fit) ∙ bfly-lo len z w b j lo hi in
+  let e : j + len - len ≡ j = omega in
+  let d : get_or t (j + len) 0 ≡ sub_q x m =
+    get_or-of_fn 256 f (j + len) 0 fit ∙ bfly-hi len z w b (j + len) (omega lo) (omega hi)
+      ∙ ap (λ i. sub_q (get_or w i 0) m) e in
+  ( get_or-of_fn 256 g j 0 (omega fit) ∙ ibfly-lo len u t b j lo hi
+      ∙ ap₂ add_q a d ∙ undo-low x m
+  , get_or-of_fn 256 g (j + len) 0 fit ∙ ibfly-hi len u t b (j + len) (omega lo) (omega hi)
+      ∙ ap (mul_q (u b)) (ap₂ sub_q (ap (λ i. get_or t i 0) e ∙ a) d)
+      ∙ undo-high x y (z b) (u b) ((eqb-eq-true_iff _ _).0 inv) )
+
+undo-at : (len blocks : ℕ) (w : List ℕ)
+  → 0 < len → 2 * len * blocks ≡ 256 → all-before blocks (inverse-twiddles blocks) ≡ true
+  → (i : ℕ) → i < 256
+  → get_or (intt_layer len (2 * blocks) (ntt_layer len (blocks - 1) w)) i 0
+    ≡ mul_q (get_or w i 0) 2
+undo-at len blocks w pos full table i lt =
+  let D = 2 * len in
+  let b = i / D in
+  let bd : b < blocks = (div-lt_iff_lt-mul {k = D} {x = i} {y = blocks} (omega pos)).1 (omega (full, lt)) in
+  let fit : D * b + D ≤ 256 = omega (mul-le-mul_left D bd, full) in
+  let split = div-add-mod i D in
+  let a : D * b ≤ i = omega split in
+  let d : i < D * b + D = omega (split, mod-lt i {m = D} (omega pos)) in
+  let inv = all-at blocks (inverse-twiddles blocks) table b bd in
+  let where-in : (i < D * b + len) ⊎ (D * b + len ≤ i) = omega in
+  elim where-in [
+    | inl lo ↦ (undo-pair len blocks b i w a lo (omega (lo, fit)) inv).0
+    | inr hi ↦
+        let j = i - len in
+        let eq : j + len ≡ i = omega hi in
+        rw eq at (undo-pair len blocks b j w (omega hi) (omega (d, hi)) (omega (eq, lt)) inv).1
+  ]
+
+abbrev scale : ℕ → List ℕ → List ℕ
+scale c w = map (λ x. mul_q x c) w
+
+undo-layer : (len blocks : ℕ) (w : List ℕ) → length w ≡ 256
+  → 0 < len → 2 * len * blocks ≡ 256 → all-before blocks (inverse-twiddles blocks) ≡ true
+  → intt_layer len (2 * blocks) (ntt_layer len (blocks - 1) w) ≡ scale 2 w
+undo-layer len blocks w lw pos full table =
+  let fw = ntt_layer len (blocks - 1) w in
+  let l = length-intt_layer len (2 * blocks) fw in
+  ext_get_or 0 (intt_layer len (2 * blocks) fw) (scale 2 w)
+    (l ∙ sym (length-map w (λ x. mul_q x 2) ∙ lw))
+    (λ i hi. undo-at len blocks w pos full table i (omega (hi, l)) ∙ sym (get_or-scale w 2 i))
+
+scale-twice : (s : ℕ) (w : List ℕ) → scale s (scale 2 w) ≡ scale (2 * s) w
+scale-twice s [] = refl
+scale-twice s (x ∷ w) =
+  ap₂ (λ h t. h ∷ t) (sym (mul_q-assoc x 2 s) ∙ mul-mod-mod x (2 * s) q) (scale-twice s w)
+
+undo-scaled : (len blocks s : ℕ) (w : List ℕ) → length w ≡ 256
+  → 0 < len → 2 * len * blocks ≡ 256 → all-before blocks (inverse-twiddles blocks) ≡ true
+  → {v : List ℕ} → v ≡ scale s (ntt_layer len (blocks - 1) w)
+  → intt_layer len (2 * blocks) v ≡ scale (2 * s) w
+undo-scaled len blocks s w lw pos full table e =
+  ap (intt_layer len (2 * blocks)) e
+    ∙ intt_layer-scale len (2 * blocks) s (ntt_layer len (blocks - 1) w)
+    ∙ ap (scale s) (undo-layer len blocks w lw pos full table)
+    ∙ scale-twice s w
+
+cancel-256 : (x : ℕ) → mul_q 8347681 (mul_q x 256) ≡ x % q
+cancel-256 x = mul-mod-mod 8347681 (x * 256) q ∙ omega
+
+pub NTT-inverse : (w : List ℕ) → length w ≡ 256 → (i : ℕ) → i < 256
+  → get_or (NTTInv (NTT w)) i 0 ≡ get_or w i 0 % q
+NTT-inverse w lw i hi =
+  let w1 = ntt_layer 128 0 w in
+  let w2 = ntt_layer 64 1 w1 in
+  let w3 = ntt_layer 32 3 w2 in
+  let w4 = ntt_layer 16 7 w3 in
+  let w5 = ntt_layer 8 15 w4 in
+  let w6 = ntt_layer 4 31 w5 in
+  let w7 = ntt_layer 2 63 w6 in
+  let w8 = ntt_layer 1 127 w7 in
+  let e1 = undo-layer 1 128 w7 (length-ntt_layer 2 63 w6) omega refl refl in
+  let e2 = undo-scaled 2 64 2 w6 (length-ntt_layer 4 31 w5) omega refl refl e1 in
+  let e3 = undo-scaled 4 32 4 w5 (length-ntt_layer 8 15 w4) omega refl refl e2 in
+  let e4 = undo-scaled 8 16 8 w4 (length-ntt_layer 16 7 w3) omega refl refl e3 in
+  let e5 = undo-scaled 16 8 16 w3 (length-ntt_layer 32 3 w2) omega refl refl e4 in
+  let e6 = undo-scaled 32 4 32 w2 (length-ntt_layer 64 1 w1) omega refl refl e5 in
+  let e7 = undo-scaled 64 2 64 w1 (length-ntt_layer 128 0 w) omega refl refl e6 in
+  let e8 = undo-scaled 128 1 128 w lw omega refl refl e7 in
+  let f = mul_q 8347681 in
+  let inv : NTTInv (NTT w) ≡ map f (scale 256 w) =
+    ap NTTInv (NTT-layers w lw)
+      ∙ NTTInv-layers w8 (length-ntt_layer 1 127 w7)
+      ∙ ap (map f) e8 in
+  ap (λ v. get_or v i 0) inv
+    ∙ get_or-map_of_lt (scale 256 w) 0 0 i f (omega (length-map w (λ x. mul_q x 256), lw, hi))
+    ∙ ap f (get_or-scale w 256 i)
+    ∙ cancel-256 (get_or w i 0)
