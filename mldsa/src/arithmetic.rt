@@ -104,6 +104,21 @@ pub(crate) fn make_hint(
 ) -> usize
     requires { (gamma2 ≡ pos 261888) × (length high.now ≡ length low.now) × (length hint.old ≡ length low.now) × (length low.now ≤ 8) }
     ensures { specs.rows_ranged (pos 0) (pos 1) hint.new × (pos result ≡ specs.sums hint.new) }
+    ensures exact {
+        (i : ℕ) (l h : types.polynomial-PolynomialRingElement) (out : List ℤ)
+            → get_elem? low.now i ≡ Some l → get_elem? high.now i ≡ Some h → get_elem? hint.new i ≡ Some out
+            → specs.hint_bits (specs.flatten l.simd_units) (specs.flatten h.simd_units) out
+    }
+    ensures twin {
+        (i : ℕ) (l u : types.polynomial-PolynomialRingElement) (out : List ℤ)
+            → get_elem? low.now i ≡ Some l → get_elem? high.now i ≡ Some u → get_elem? hint.new i ≡ Some out
+            → (j : ℕ) (a b v : ℤ)
+            → get_elem? (specs.flatten l.simd_units) j ≡ Some a → get_elem? (specs.flatten u.simd_units) j ≡ Some b
+            → get_elem? out j ≡ Some v → (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888
+            → (z r h : ℕ) → h < 16 → b ≡ pos h → specs.within 523775 a
+            → r ≡ specs.zq (pos (523776 * h) +ℤ a) → fips.HighBits p (fips.add_q r z) ≡ h
+            → v ≡ pos (fips.MakeHint p z r)
+    }
 {
     let mut true_hints = 0;
     let mut hint_simd = PolynomialRingElement::zero();

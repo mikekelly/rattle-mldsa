@@ -8,7 +8,10 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_back, at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.specs use hint_bits
+from Rattle.mldsa.crate.proofs.SignTwin use make-bit
 from Rattle.mldsa.crate.proofs.Lemmas use
     changed_below-new, changed_below-old, same-at, lex-step, lex-next-row, lex-done, unit-step, unit-done, unit-start,
     units_sum-take-set, sums-take-set, ranged-flatten, ranged-between, sum-flatten
@@ -47,6 +50,9 @@ from Rattle.mldsa.crate.needs use
     arithmetic-make_hint-loop-j-preserved-goal,
     arithmetic-make_hint-loop-i-preserved-goal,
     arithmetic-make_hint-returns-goal,
+    simd-portable-arithmetic-compute_hint-returns-clause-exact-goal,
+    arithmetic-make_hint-returns-clause-exact-goal,
+    arithmetic-make_hint-returns-clause-twin-goal,
     arithmetic-use_hint-loop-j-init-goal,
     arithmetic-use_hint-loop-j-preserved-goal,
     arithmetic-use_hint-returns-goal,
@@ -154,6 +160,51 @@ arithmetic-decompose_vector-returns known =
 
 -- ---- make_hint
 
+-- The SIMD loop has already established the signed test, including the
+-- negative tie. Keep this fact even when the FIPS side conditions are absent.
+pub simd-portable-arithmetic-compute_hint-returns-clause-exact {𝓁} : simd-portable-arithmetic-compute_hint-returns-clause-exact-goal {𝓁}
+simd-portable-arithmetic-compute_hint-returns-clause-exact known =
+  let inv = known.loop-i.invariant in
+  rw known.end-hint
+    ( known.ranges.high-values-length ∙ sym known.ranges.low-values-length
+    , inv.0 ∙ sym known.ranges.low-values-length
+    , λ i a b v la hb found.
+        inv.4 i v (omega (at_bound known.loop-i.hint-values i found, inv.0, known.loop-i-test.is, known.len.ensures.value)) found a b la hb
+    )
+
+hint-append : (xs ys zs xs' ys' zs' : List ℤ)
+  → hint_bits xs ys zs → hint_bits xs' ys' zs' → hint_bits (xs ++ xs') (ys ++ ys') (zs ++ zs')
+hint-append xs ys zs xs' ys' zs' front back =
+  ( grind only (lengths, front.0, back.0)
+  , grind only (lengths, front.1, back.1)
+  , λ i a b v at_a at_b at_v.
+      let side : (i < length xs) ⊎ (length xs ≤ i) = omega in
+      elim side [
+        inl lt ↦ front.2 i a b v
+          (sym (at_front xs xs' i lt) ∙ at_a)
+          (sym (at_front ys ys' i (omega (lt, front.0))) ∙ at_b)
+          (sym (at_front zs zs' i (omega (lt, front.1))) ∙ at_v)
+      | inr ge ↦ back.2 (i - length xs) a b v
+          (sym (at_back xs xs' i (i - length xs) (omega ge)) ∙ at_a)
+          (sym (at_back ys ys' i (i - length xs) (omega (ge, front.0))) ∙ at_b)
+          (sym (at_back zs zs' i (i - length xs) (omega (ge, front.1))) ∙ at_v)
+      ]
+  )
+
+hint-flatten : (us vs ws : List Coefficients) → length vs ≡ length us → length ws ≡ length us
+  → ((l : ℕ) (u v w : Coefficients) → get_elem? us l ≡ Some u → get_elem? vs l ≡ Some v → get_elem? ws l ≡ Some w
+      → hint_bits u.values v.values w.values)
+  → hint_bits (flatten us) (flatten vs) (flatten ws)
+hint-flatten [] [] [] lv lw each = (refl, refl, λ i a b v la hb found. absurd (grind_qf only (found)))
+hint-flatten [] (v ∷ vs) ws lv lw each = absurd (omega lv)
+hint-flatten (u ∷ us) [] ws lv lw each = absurd (omega lv)
+hint-flatten [] [] (w ∷ ws) lv lw each = absurd (omega lw)
+hint-flatten (u ∷ us) (v ∷ vs) [] lv lw each = absurd (omega lw)
+hint-flatten (u ∷ us) (v ∷ vs) (w ∷ ws) lv lw each =
+  hint-append u.values v.values w.values (flatten us) (flatten vs) (flatten ws)
+    (each 0 u v w refl refl refl)
+    (hint-flatten us vs ws (omega lv) (omega lw) (λ l x y z ax ay az. each (suc l) x y z ax ay az))
+
 pub arithmetic-make_hint-overflow_add-true_hints {𝓁} : arithmetic-make_hint-overflow_add-true_hints-goal {𝓁}
 arithmetic-make_hint-overflow_add-true_hints known =
   let inv = known.loop-j.invariant in
@@ -175,6 +226,19 @@ arithmetic-make_hint-loop-j-preserved known =
         (grind (inv.3, count.count))
     , grind (lengths, inv.4)
     , unit-step _ _ known.loop-j.hint_simd-simd_units j known.borrow-compute_hint.new inv.5 count.value.0
+    , λ l a b u v w below aa ab au av aw.
+        elim (at_set known.loop-j.hint_simd-simd_units j l known.borrow-compute_hint.new aw) [
+          inl same ↦
+            let i = known.loop-i.i in
+            let ea = same-at known.args.low.now i a known.element-low.value aa known.element-low.is in
+            let eb = same-at known.args.high.now i b known.element-high.value ab known.element-high.is in
+            let eu = same-at known.element-low.value.simd_units j u known.element-low-simd_units.value
+              (rw (same.0, ea) at au) known.element-low-simd_units.is in
+            let ev = same-at known.element-high.value.simd_units j v known.element-high-simd_units.value
+              (rw (same.0, eb) at av) known.element-high-simd_units.is in
+            rw (eu, ev, same.1) count.exact
+        | inr other ↦ inv.6 l a b u v w (omega (below, other.0)) aa ab au av other.1
+        ]
     )
 
 pub arithmetic-make_hint-loop-i-preserved {𝓁} : arithmetic-make_hint-loop-i-preserved-goal {𝓁}
@@ -185,6 +249,13 @@ arithmetic-make_hint-loop-i-preserved known =
   let full : length units ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length, inv.4) in
   let row_is : known.to_i32_array-hint.result ≡ flatten units = known.to_i32_array-hint.ensures.value in
   let row_ok : ranged (pos 0) (pos 1) (flatten units) = ranged-flatten (pos 0) (pos 1) units (λ l u at_u. unit-done _ _ units known.loop-j.j inv.5 full l u at_u) in
+  let row_exact : (a b : PolynomialRingElement) → get_elem? known.args.low.now i ≡ Some a → get_elem? known.args.high.now i ≡ Some b
+      → hint_bits (flatten a.simd_units) (flatten b.simd_units) (flatten units) =
+    λ a b aa ab.
+      let la = known.ranges.low-items-simd_units-length i a aa in
+      let lb = known.ranges.high-items-simd_units-length i b ab in
+      hint-flatten a.simd_units b.simd_units units (lb ∙ sym la) (inv.4 ∙ sym la)
+        (λ l u v w au av aw. inv.6 l a b u v w (omega (at_bound units l aw, full)) aa ab au av aw) in
   let small : i < length known.loop-i.hint = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
   let all_units : take known.loop-j.j units ≡ units = take_of_length-le units full in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
@@ -192,7 +263,7 @@ arithmetic-make_hint-loop-i-preserved known =
     ( grind (lengths, inv.0)
     , omega (inv.1, known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length)
     , λ k r below at_r. elim (at_set known.loop-i.hint i k known.to_i32_array-hint.result at_r) [
-        inl same ↦ rw (same.1, row_is) row_ok
+        inl same ↦ rw (same.0, same.1, row_is) (row_ok, row_exact)
       | inr other ↦ inv.2 k r (omega (below, other.0)) other.1
       ]
     , rw (sums-take-set known.loop-i.hint i known.to_i32_array-hint.result small, row_is, sum-flatten units)
@@ -205,9 +276,21 @@ arithmetic-make_hint-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.loop-i.hint ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
   rw known.end-hint
-    ( λ k r at_r. inv.2 k r (omega (at_bound known.loop-i.hint k at_r, long)) at_r
+    ( λ k r at_r. (inv.2 k r (omega (at_bound known.loop-i.hint k at_r, long)) at_r).0
     , inv.3 ∙ ap sums (take_of_length-le known.loop-i.hint long)
     )
+
+pub arithmetic-make_hint-returns-clause-exact {𝓁} : arithmetic-make_hint-returns-clause-exact-goal {𝓁}
+arithmetic-make_hint-returns-clause-exact known i l h out al ah found =
+  let inv = known.loop-i.invariant in
+  let below : i < known.loop-i.i = omega (at_bound known.args.low.now i al, known.loop-i-test.is, known.len.ensures.value) in
+  (inv.2 i out below (rw known.end-hint at found)).1 l h al ah
+
+pub arithmetic-make_hint-returns-clause-twin {𝓁} : arithmetic-make_hint-returns-clause-twin-goal {𝓁}
+arithmetic-make_hint-returns-clause-twin known i l u out al au found j a b v aa ab av =
+  let row = arithmetic-make_hint-returns-clause-exact known i l u out al au found in
+  let bit = (arithmetic-make_hint-returns known).0 i out found j v av in
+  make-bit a b v bit (row.2 j a b v aa ab av)
 
 -- ---- use_hint
 
