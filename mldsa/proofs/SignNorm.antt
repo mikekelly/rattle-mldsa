@@ -1,0 +1,112 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignNorm ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, leb, length, refl, true, ℕ,
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, sym, ◌∙◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-map_of_lt, length-map
+from native.Nat use mod-eq_of_lt, mod-lt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, Polynomial, PolyVector, q, k, ℓ, η, β, abs_q, vec_at, vec_norm, bitlen, slice,
+    skDecode, BitUnpack, BitUnpack_i, BytesToBits, SampleInBall, NTT, NTTInv, MultiplyNTT, ScalarVectorNTT,
+    vec_NTT, vec_NTTInv
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.mldsa.specs use signing_key_ok
+from Rattle.mldsa.crate.proofs.NttTwin use NTT-layers, NTTInv-layers, length-ntt_layer, length-intt_layer
+from Rattle.mldsa.crate.proofs.VerifyTwin use vec_norm-lt
+from Rattle.mldsa.crate.proofs.SampleTwin use get_or-of-elem
+
+-- Algorithm 25 decodes k polynomials in s₂, each with exactly 256 coefficients.
+length-unpack : (n b c : ℕ) (bits : List Bool) → length (BitUnpack_i n b c bits) ≡ n
+length-unpack zero b c bits = refl
+length-unpack (suc n) b c bits = ap suc (length-unpack n b c (drop c bits))
+
+length-error : (bytes : List ℕ) (e : ℕ) → length (BitUnpack bytes e e) ≡ 256
+unfolding BitUnpack
+length-error bytes e = length-unpack 256 e (bitlen (e + e)) (BytesToBits bytes)
+
+shape-s₂ : (p : ParameterSet) (sk : List ℕ) →
+    (length (skDecode p sk).4 ≡ k p)
+  × ((i : ℕ) → i < k p → length (vec_at (skDecode p sk).4 i) ≡ 256)
+unfolding skDecode
+shape-s₂ p sk =
+  let n = 32 * bitlen (2 * η p) in
+  let bytes = λ (i : ℕ). slice sk (128 + n * ℓ p + n * i) n in
+  let F = λ (i : ℕ). BitUnpack (bytes i) (η p) (η p) in
+  ( length-of_fn (k p) F
+  , λ i lt. ap length (get_or-of_fn (k p) F i [] lt) ∙ length-error (bytes i) (η p) )
+
+-- The forward and inverse layers both preserve the number of coefficients.
+length-roundtrip : (w : Polynomial) → length w ≡ 256 → length (NTTInv (NTT w)) ≡ 256
+length-roundtrip w lw =
+  let ln : length (NTT w) ≡ 256 = ap length (NTT-layers w lw) ∙ length-ntt_layer 1 127 _ in
+  ap length (NTTInv-layers (NTT w) ln) ∙ length-map _ _ ∙ length-intt_layer 128 2 _
+
+abs-residue : (x : ℕ) → abs_q (x % q) ≡ abs_q x
+abs-residue x =
+  let r : (x % q) % q ≡ x % q = mod-eq_of_lt (mod-lt x omega) in
+  ap (λ a. cond (leb a ((q - 1) / 2)) a (q - a)) r
+
+-- Lift a coefficient bound on a single product through ScalarVectorNTT
+-- (Algorithm 47) and the componentwise inverse transform.
+scalar-norm : (n e b : ℕ) (c : Polynomial) (v : PolyVector)
+  → length v ≡ n → ((i : ℕ) → i < n → length (vec_at v i) ≡ 256) → vec_norm v < e + 1
+  → ((s : Polynomial) → length s ≡ 256 → ((j : ℕ) → j < 256 → abs_q (get_or s j 0) ≤ e)
+     → let w = NTTInv (MultiplyNTT c (NTT s)) in
+       (length w ≡ 256) × ((j : ℕ) → j < 256 → abs_q (get_or w j 0) ≤ b))
+  → vec_norm (vec_NTTInv (ScalarVectorNTT n c (vec_NTT v))) ≤ b
+scalar-norm n e b c v lv lengths bound product =
+  let F = λ (i : ℕ). MultiplyNTT c (vec_at (vec_NTT v) i) in
+  let P = ScalarVectorNTT n c (vec_NTT v) in
+  let V = vec_NTTInv P in
+  let lp : length P ≡ n = length-of_fn n F in
+  let lV : length V ≡ n = length-map P NTTInv ∙ lp in
+  let inputs = (vec_norm-lt v (e + 1) omega).0 bound in
+  let all : (i : ℕ) (f : Polynomial) → get_elem? V i ≡ Some f
+      → (j x : ℕ) → get_elem? f j ≡ Some x → abs_q x < b + 1 =
+    λ i f at j x ax.
+      let iv = at_bound V i at in
+      let lt : i < n = omega (iv, lV) in
+      let il : i < length v = omega (lt, lv) in
+      let s = vec_at v i in
+      let ls = lengths i lt in
+      let small : (t : ℕ) → t < 256 → abs_q (get_or s t 0) ≤ e =
+        λ t ht. omega (inputs i s (get_elem?-eq-get_or v [] il) t (get_or s t 0)
+          (get_elem?-eq-get_or s 0 (omega (ht, ls)))) in
+      let row = product s ls small in
+      let found : f ≡ vec_at V i = grind_qf only (at, get_elem?-eq-get_or V [] iv) in
+      let eq : f ≡ NTTInv (MultiplyNTT c (NTT s)) =
+        found ∙ get_or-map_of_lt P [] [] i NTTInv (omega (lt, lp))
+          ∙ ap NTTInv (get_or-of_fn n F i [] lt
+            ∙ ap (MultiplyNTT c) (get_or-map_of_lt v [] [] i NTT il)) in
+      let lj : j < 256 = omega (at_bound f j ax, ap length eq ∙ row.0) in
+      let value = sym (get_or-of-elem f j x ax) ∙ ap (λ w. get_or w j 0) eq in
+      rw value (omega (row.1 j lj)) in
+  omega ((vec_norm-lt V (b + 1) omega).1 all)
+
+-- Algorithm 7, step 19. The key policy supplies the η bound on s₂.
+-- The product and inversion laws are applied one polynomial at a time.
+pub cs₂-norm : (negacyclic : Polynomial → Polynomial → Polynomial)
+  → ((p : ParameterSet) (seed s : List ℕ) → ((i : ℕ) → i < 256 → abs_q (get_or s i 0) ≤ η p)
+      → (j : ℕ) → j < 256 → abs_q (get_or (negacyclic (SampleInBall p seed) s) j 0) ≤ β p)
+  → ((c s : Polynomial) → length (negacyclic c s) ≡ 256)
+  → ((p : ParameterSet) (seed s : List ℕ) → length s ≡ 256
+      → MultiplyNTT (NTT (SampleInBall p seed)) (NTT s) ≡ NTT (negacyclic (SampleInBall p seed) s))
+  → ((w : Polynomial) → length w ≡ 256 → (i : ℕ) → i < 256
+      → get_or (NTTInv (NTT w)) i 0 ≡ get_or w i 0 % q)
+  → (p : ParameterSet) (sk seed : List ℕ) → signing_key_ok p sk ≡ true
+  → vec_norm (vec_NTTInv (ScalarVectorNTT (k p) (NTT (SampleInBall p seed)) (vec_NTT (skDecode p sk).4))) ≤ β p
+cs₂-norm negacyclic product size multiply inverse p sk seed ok =
+  let c = SampleInBall p seed in
+  let v = (skDecode p sk).4 in
+  let shape = shape-s₂ p sk in
+  let bound : vec_norm v < η p + 1 = grind (ok) in
+  scalar-norm (k p) (η p) (β p) (NTT c) v shape.0 shape.1 bound (λ s ls small.
+    let w = negacyclic c s in
+    let lw = size c s in
+    rw (multiply p seed s ls)
+      ( length-roundtrip w lw
+      , λ j lt. rw (inverse w lw j lt, abs-residue (get_or w j 0)) (product p seed s small j lt) ))
