@@ -43,6 +43,7 @@ pub mod SignSparse
 pub mod SignLoop
 pub mod SignStep
 pub mod SignCode
+pub mod SignSeed
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
