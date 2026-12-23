@@ -375,6 +375,24 @@ state the code's own byte expressions, so a changed expression no longer fits th
 | `ntt_multiply_montgomery` multiplying every unit by rhs's unit 0 | the loop's invariant refused |
 | `subtract_vectors` subtracting rhs[0] from every polynomial | refused |
 
+### Verification
+
+`tools/plant_verify.py` first checks the unchanged source, then applies each
+change separately in a disposable copy. It requires the checker
+to identify the expected goal or its handwritten answer in `VerifyCode.antt`.
+The verification code and the standard's twin in the checkout stay unchanged.
+
+| Change in the copy | Proof that refused it |
+|---|---|
+| Report a signer response error for malformed hints | `signature::deserialize`'s `refusal` clause |
+| Accept a malformed hint | `verify_internal`'s `returns-in-Err-clause-twin` |
+| Accept a response over the norm bound | `verify_internal`'s `returns-then-vector_infinity_norm_exceeds-clause-twin` |
+| Refuse equal commitment hashes | `verify_internal`'s `returns-then-eq-clause-twin` |
+| Accept different commitment hashes | `verify_internal`'s `returns-clause-twin` |
+| Report a malformed hint for an overlong context | Generic `verify`'s `returns-in-Err-clause-twin` |
+| State `params_of` for the other parameter set, once per set | Both `parameters` functions' `returns-clause-twin` |
+| Switch the message and context arguments, once per set | Both public `verify` functions' `returns-clause-twin` |
+
 ## What is not proved
 
 - **MakeHint.** `compute_one_hint(low, high)` takes w₀ − cs₂ + ct₀ and w₁, the alternative form of

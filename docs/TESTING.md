@@ -45,6 +45,13 @@ defined) or the external-μ interface ([SPEC-REVIEW.md](SPEC-REVIEW.md#evidence-
 
 ## Planted bugs
 
+On 23 December 2026 the ten checks in `tools/plant_verify.py` all failed at
+the expected proof. They cover the hint error, both early refusals of
+Algorithm 8, both outcomes of its final comparison, the context error,
+the parameter set in each wrapper and the order of the message and context
+in each wrapper. [PROOFS.md](PROOFS.md#verification) lists the declarations.
+[REPRODUCING.md](REPRODUCING.md#checking-the-verification-contracts) gives the commands.
+
 By hand during development (the patches are not in this repository), each
 of these failed the proof check, and was reverted:
 

@@ -49,3 +49,16 @@ Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
 known-answer tests, run `python3 -I tools/antt_kats_204.py`.
+
+## Checking the verification contracts
+
+Run the following from the root of this checkout. The first command prepares
+the trial runner and its dependencies. The second uses that runner on a
+disposable copy, first on the unchanged code and then once per change.
+It exits successfully only if all ten changes are refused at the expected
+proof. A trial gives no verdict. The verdict comes from the full build above.
+
+```sh
+bazel run //mldsa:mldsa.dev -- --only ml_dsa_
+python3 -I tools/plant_verify.py
+```
