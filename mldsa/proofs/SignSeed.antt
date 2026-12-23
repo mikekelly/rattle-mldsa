@@ -1,0 +1,367 @@
+-- Generated keys satisfy the signer's extra secret-vector check, even
+-- when the twin's bounded sampler leaves some coefficients at zero.
+from RattleGenerated.Prelude use ThisTarget
+mod SignSeed ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not,
+    pos, refl, take, true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map, append_assoc
+from std.Option use some, none
+from native.List use
+    get_elem?, get_or, get_elem?-eq-get_or, set, length-set, lengths, length-append, take_left, drop_left,
+    drop-drop, take-append-drop, ext_get_or, replicate, length-replicate
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, ML_DSA_44, ML_DSA_65, ML_DSA_87, k, ℓ, η, q, abs_q, sub_q, vec_norm, vec_at,
+    CoeffFromHalfByte, accept, RejBoundedPoly, RejBoundedPoly_loop, ExpandS, XOF_Absorb, XOF_Init,
+    XOF_State, XOF_Squeeze, H_rate, fuel, H, IntegerToBytes, bitlen, IntegerToBits, BitsToInteger, bits_value,
+    BytesToBits, BitsToBytes, BitsToBytes_i, BitPack, BitUnpack, BitUnpack_i, concat, concat_bits, slice,
+    skEncode, skDecode, KeyGen_internal
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use get_or-of_fn, length-of_fn, output-length
+from Rattle.mldsa.types use types-SigningError as SigningError
+from Rattle.mldsa.specs use signing_key_ok, sign_result
+from Rattle.mldsa.crate.proofs.Shake use output-H
+from Rattle.mldsa.crate.proofs.Bits use bti3, bti4, length-itb
+from Rattle.mldsa.crate.proofs.Compose use of_fn-map
+from Rattle.mldsa.crate.proofs.VerifyTwin use vec_norm-lt
+from Rattle.mldsa.crate.proofs.SampleTwin use get_or-of-elem
+from Rattle.mldsa.crate.proofs.RejTwin use bool-cases
+
+from Rattle.mldsa.crate.needs use
+    ml_dsa_65-generate_key_pair-returns-clause-key-goal,
+    ml_dsa_87-generate_key_pair-returns-clause-key-goal,
+    ml_dsa_65-sign_from_seed-returns-clause-seeded-goal,
+    ml_dsa_87-sign_from_seed-returns-clause-seeded-goal
+
+abbrev small : ParameterSet → ℕ → Type 0
+small p x = (x < q) × (abs_q x ≤ η p)
+
+abbrev bounded : ParameterSet → List ℕ → Type 0
+bounded p w = (j : ℕ) → small p (get_or w j 0)
+
+abbrev valid : ParameterSet → List ℕ → Type 0
+valid p w = (length w ≡ 256) × bounded p w
+
+eta-cases : (p : ParameterSet) → (η p ≡ 2) ⊎ (η p ≡ 4)
+eta-cases ML_DSA_44 = inl refl
+eta-cases ML_DSA_65 = inr refl
+eta-cases ML_DSA_87 = inl refl
+
+-- Algorithm 15 returns a canonical residue of a coefficient in [−η,η].
+half-bound : (p : ParameterSet) (b x : ℕ) → CoeffFromHalfByte p b ≡ some x → small p x
+half-bound p b x accepted =
+  elim (eta-cases p) [
+    inl two ↦ grind only (two, accepted)
+  | inr four ↦ grind only (four, accepted)
+  ]
+
+set-bound : (p : ParameterSet) (xs : List ℕ) (i x : ℕ) → bounded p xs → small p x → bounded p (set xs i x)
+set-bound p [] i x all v j = all j
+set-bound p (y ∷ ys) zero x all v zero = v
+set-bound p (y ∷ ys) zero x all v (suc j) = all (suc j)
+set-bound p (y ∷ ys) (suc i) x all v zero = all 0
+set-bound p (y ∷ ys) (suc i) x all v (suc j) = set-bound p ys i x (λ m. all (suc m)) v j
+
+accepted-bound : (p : ParameterSet) (b : ℕ) (v : Option ℕ) (ja : ℕ × List ℕ)
+  → CoeffFromHalfByte p b ≡ v → valid p ja.1 → valid p (accept v ja).1
+accepted-bound p b none ja e ok = ok
+accepted-bound p b (some x) ja e ok =
+  (length-set ja.1 ja.0 x ∙ ok.0, set-bound p ja.1 ja.0 x ok.1 (half-bound p b x e))
+
+-- Both nibbles of each byte preserve the invariant. Stopping at zero
+-- fuel keeps the initial zero tail and all previously accepted samples.
+sample-loop : (n : ℕ) (p : ParameterSet) (ctx : XOF_State) (ja : ℕ × List ℕ)
+  → valid p ja.1 → valid p (RejBoundedPoly_loop n p ctx ja)
+sample-loop zero p ctx ja ok = ok
+sample-loop (suc n) p ctx ja ok =
+  let r = XOF_Squeeze H_rate ctx 1 in
+  let z = get_or r.1 0 0 in
+  let a = accept (CoeffFromHalfByte p (z % 16)) ja in
+  let b = cond (ltb a.0 256) (accept (CoeffFromHalfByte p (z / 16)) a) a in
+  let first = accepted-bound p (z % 16) _ ja refl ok in
+  let second : valid p b.1 = elim (bool-cases (ltb a.0 256)) [
+    inl stop ↦ rw stop first
+  | inr go ↦ rw go (accepted-bound p (z / 16) _ a refl first)
+  ] in
+  elim (bool-cases (ltb ja.0 256)) [
+    inl stop ↦ rw stop ok
+  | inr go ↦ rw go (sample-loop n p r.0 b second)
+  ]
+
+zero-bounded : (p : ParameterSet) (n : ℕ) → bounded p (replicate n 0)
+unfolding replicate
+zero-bounded p zero j = (omega, omega)
+zero-bounded p (suc n) zero = (omega, omega)
+zero-bounded p (suc n) (suc j) = zero-bounded p n j
+
+sample-valid : (p : ParameterSet) (m : List ℕ) → valid p (RejBoundedPoly p m)
+unfolding RejBoundedPoly
+sample-valid p m =
+  sample-loop fuel p (XOF_Absorb H_rate XOF_Init m) (0, replicate 256 0)
+    (length-replicate {A = ℕ} 256 0, zero-bounded p 256)
+
+-- Algorithms 12 and 13 are inverse on complete bytes.
+value-shift : (n i : ℕ) (b : Bool) (bits : List Bool)
+  → bits_value n (suc i) (b ∷ bits) ≡ bits_value n i bits
+value-shift zero i b bits = refl
+value-shift (suc n) i b bits =
+  ap (λ x. cond (get_or bits i false) 1 0 + 2 * x) (value-shift n (suc i) b bits)
+
+word-inverse : (n : ℕ) (bits : List Bool) → n ≤ length bits
+  → IntegerToBits (bits_value n 0 bits) n ≡ take n bits
+word-inverse zero bits long = refl
+word-inverse (suc n) [] long = absurd (omega long)
+word-inverse (suc n) (b ∷ bits) long =
+  let x = bits_value n 1 (b ∷ bits) in
+  let low : not (eqb ((cond b 1 0 + 2 * x) % 2) 0) ≡ b = grind in
+  let high : (cond b 1 0 + 2 * x) / 2 ≡ bits_value n 0 bits =
+    grind only (value-shift n 0 b bits) in
+  ap₂ (λ h t. h ∷ t) low (ap (λ v. IntegerToBits v n) high ∙ word-inverse n bits (omega long))
+
+byte-inverse : (n : ℕ) (bits : List Bool) → length bits ≡ 8 * n
+  → (length (BitsToBytes_i n bits) ≡ n) × (BytesToBits (BitsToBytes_i n bits) ≡ bits)
+unfolding BytesToBits
+byte-inverse zero [] len = (refl, refl)
+byte-inverse zero (b ∷ bits) len = absurd (omega len)
+byte-inverse (suc n) bits len =
+  let tail = byte-inverse n (drop 8 bits) (grind only (lengths, len)) in
+  (ap suc tail.0, ap₂ (λ xs ys. xs ++ ys) (word-inverse 8 bits (omega len)) tail.1 ∙ take-append-drop 8 bits)
+
+whole-bytes : (bits : List Bool) (n : ℕ) → length bits ≡ 8 * n
+  → (length (BitsToBytes bits) ≡ n) × (BytesToBits (BitsToBytes bits) ≡ bits)
+unfolding BitsToBytes
+whole-bytes bits n len =
+  let size : (length bits + 7) / 8 ≡ n = omega len in
+  rw size (byte-inverse n bits len)
+
+-- η − x occupies three or four bits. Reading it back and subtracting
+-- from η gives the original residue, including at the negative endpoint.
+abbrev width : ParameterSet → ℕ
+width p = bitlen (η p + η p)
+
+abbrev code : ParameterSet → ℕ → List Bool
+code p x = IntegerToBits (sub_q (η p) x) (width p)
+
+coefficient-inverse : (p : ParameterSet) (x : ℕ) → small p x
+  → sub_q (η p) (BitsToInteger (code p x) (width p)) ≡ x
+coefficient-inverse p x ok = elim (eta-cases p) [
+    inl two ↦
+      let w : width p ≡ 3 = rw two refl in
+      rw (w, two, bti3 (sub_q 2 x)) (grind only (ok, two))
+  | inr four ↦
+      let w : width p ≡ 4 = rw four refl in
+      rw (w, four, bti4 (sub_q 4 x)) (grind only (ok, four))
+  ]
+
+abbrev fields : ParameterSet → List ℕ → List Bool
+fields p xs = concat_bits (map (code p) xs)
+
+length-fields : (p : ParameterSet) (xs : List ℕ) → length (fields p xs) ≡ width p * length xs
+length-fields p [] = omega
+length-fields p (x ∷ xs) =
+  length-append (code p x) (fields p xs) ∙ omega (length-itb (sub_q (η p) x) (width p), length-fields p xs)
+
+fields-inverse : (p : ParameterSet) (xs : List ℕ) → bounded p xs
+  → BitUnpack_i (length xs) (η p) (width p) (fields p xs) ≡ xs
+fields-inverse p [] ok = refl
+fields-inverse p (x ∷ xs) ok =
+  let c = width p in
+  let h = code p x in
+  let tail = fields p xs in
+  let len : length h ≡ c = length-itb (sub_q (η p) x) c in
+  let head : take c (h ++ tail) ≡ h = ap (λ n. take n (h ++ tail)) (sym len) ∙ take_left h tail in
+  let rest : drop c (h ++ tail) ≡ tail = ap (λ n. drop n (h ++ tail)) (sym len) ∙ drop_left h tail in
+  ap₂ (λ y ys. y ∷ ys)
+    (ap (λ bs. sub_q (η p) (BitsToInteger bs c)) head ∙ coefficient-inverse p x (ok 0))
+    (ap (BitUnpack_i (length xs) (η p) c) rest ∙ fields-inverse p xs (λ i. ok (suc i)))
+
+abbrev size : ParameterSet → ℕ
+size p = 32 * bitlen (2 * η p)
+
+abbrev packed : ParameterSet → List ℕ → List ℕ
+packed p xs = BitPack xs (η p) (η p)
+
+-- Algorithms 17 and 19 on one complete polynomial of sampled errors.
+pack-inverse : (p : ParameterSet) (w : List ℕ) → valid p w
+  → (length (packed p w) ≡ size p) × (BitUnpack (packed p w) (η p) (η p) ≡ w)
+unfolding BitPack BitUnpack
+pack-inverse p w ok =
+  let n = size p in
+  let c = width p in
+  let eq : η p + η p ≡ 2 * η p = omega in
+  let len : length (fields p w) ≡ 8 * n = length-fields p w ∙ (rw (ok.0, eq) omega) in
+  let e : of_fn 256 (λ i. code p (get_or w i 0)) ≡ map (code p) w =
+    of_fn-map (code p) w 0 0 256 (omega ok.0) in
+  let bytes = whole-bytes (fields p w) n len in
+  let inv = fields-inverse p w ok.1 in
+  let eq-bytes : packed p w ≡ BitsToBytes (fields p w) = ap (λ bs. BitsToBytes (concat_bits bs)) e in
+  ( ap length eq-bytes ∙ bytes.0
+  , ap (BitUnpack_i 256 (η p) c) (ap BytesToBits eq-bytes ∙ bytes.1) ∙ (rw ok.0 at inv) )
+
+-- The two vectors occupy consecutive fixed-width sections. The arbitrary
+-- suffix includes the remaining error polynomials and the packed t₀.
+abbrev valid-vector : ParameterSet → List (List ℕ) → Type 0
+valid-vector p v = (i : ℕ) → i < length v → valid p (vec_at v i)
+
+abbrev section : ParameterSet → List (List ℕ) → List ℕ
+section p v = concat (map (packed p) v)
+
+skip : (xs ys : List ℕ) (n i : ℕ) → length xs ≡ n
+  → drop (n + i) (xs ++ ys) ≡ drop i ys
+skip xs ys n i len =
+  sym (drop-drop i n (xs ++ ys)) ∙ ap (drop i) (rw (← len) (drop_left xs ys))
+
+section-size : (p : ParameterSet) (v : List (List ℕ)) → valid-vector p v
+  → length (section p v) ≡ size p * length v
+section-size p [] ok = omega
+section-size p (w ∷ v) ok =
+  let lw = (pack-inverse p w (ok 0 omega)).0 in
+  let lv = section-size p v (λ i l. ok (suc i) (omega l)) in
+  length-append (packed p w) (section p v) ∙ omega (lw, lv)
+
+section-at : (p : ParameterSet) (v : List (List ℕ)) (tail : List ℕ) (i : ℕ)
+  → valid-vector p v → i < length v
+  → slice (section p v ++ tail) (size p * i) (size p) ≡ packed p (vec_at v i)
+section-at p [] tail i ok lt = absurd (omega lt)
+section-at p (w ∷ v) tail zero ok lt =
+  let x = packed p w in
+  let rest = section p v ++ tail in
+  let l = (pack-inverse p w (ok 0 omega)).0 in
+  let z : size p * 0 ≡ 0 = omega in
+  rw (append_assoc x (section p v) tail, z) (ap (λ n. take n (x ++ rest)) (sym l) ∙ take_left x rest)
+section-at p (w ∷ v) tail (suc i) ok lt =
+  let x = packed p w in
+  let l = (pack-inverse p w (ok 0 omega)).0 in
+  let off : size p * suc i ≡ size p + size p * i = omega in
+  rw (append_assoc x (section p v) tail, off, skip x (section p v ++ tail) (size p) (size p * i) l)
+    (section-at p v tail i (λ j h. ok (suc j) (omega h)) (omega lt))
+
+read-section : (p : ParameterSet) (v : List (List ℕ)) (head tail : List ℕ) (off n : ℕ)
+  → length head ≡ off → length v ≡ n → valid-vector p v
+  → of_fn n (λ i. BitUnpack (slice ((head ++ section p v) ++ tail) (off + size p * i) (size p)) (η p) (η p)) ≡ v
+read-section p v head tail off n lh lv ok =
+  let bytes = (head ++ section p v) ++ tail in
+  let F = λ (i : ℕ). BitUnpack (slice bytes (off + size p * i) (size p)) (η p) (η p) in
+  let l = length-of_fn n F in
+  ext_get_or [] (of_fn n F) v (l ∙ sym lv) (λ i hi.
+    let lt : i < length v = omega (hi, l, lv) in
+    let row : slice bytes (off + size p * i) (size p) ≡ packed p (vec_at v i) =
+      rw (append_assoc head (section p v) tail, skip head (section p v ++ tail) off (size p * i) lh)
+        (section-at p v tail i ok lt) in
+    get_or-of_fn n F i [] (omega (hi, l))
+      ∙ ap (λ x. BitUnpack x (η p) (η p)) row ∙ (pack-inverse p (vec_at v i) (ok i lt)).1)
+
+vector-norm : (p : ParameterSet) (v : List (List ℕ)) → valid-vector p v
+  → ltb (vec_norm v) (η p + 1) ≡ true
+vector-norm p v ok =
+  let small : vec_norm v < η p + 1 = (vec_norm-lt v (η p + 1) omega).1 (λ i w at j x ax.
+    let lt = at_bound v i at in
+    let eq : w ≡ vec_at v i = grind_qf only (at, get_elem?-eq-get_or v [] lt) in
+    let bw : valid p w = rw eq (ok i lt) in
+    let b = bw.1 j in
+    rw (← get_or-of-elem w j x ax) (omega b.1)) in
+  grind only (small)
+
+-- Recover the sampled secrets in Algorithms 24 and 25. No condition on
+-- t₀ is necessary because both sections end before the first byte of t₀.
+secret-roundtrip : (p : ParameterSet) (ρ K tr : List ℕ) (a b t : List (List ℕ))
+  → length ρ ≡ 32 → length K ≡ 32 → length tr ≡ 64
+  → length a ≡ ℓ p → length b ≡ k p → valid-vector p a → valid-vector p b
+  → let decoded = skDecode p (skEncode p ρ K tr a b t) in
+    (decoded.3 ≡ a) × (decoded.4 ≡ b)
+unfolding skEncode skDecode
+secret-roundtrip p ρ K tr a b t lρ lK ltr la lb va vb =
+  let head = ρ ++ K ++ tr in
+  let A = section p a in
+  let B = section p b in
+  let T = concat (of_fn (k p) (λ i. BitPack (vec_at t i) 4095 4096)) in
+  let ea = ap concat (of_fn-map (packed p) a [] 0 (ℓ p) (omega la)) in
+  let eb = ap concat (of_fn-map (packed p) b [] 0 (k p) (omega lb)) in
+  let lh : length head ≡ 128 = grind only (lengths, lρ, lK, ltr) in
+  let lh' : length (head ++ A) ≡ 128 + size p * ℓ p =
+    length-append head A ∙ ap₂ (λ x y. x + y) lh (section-size p a va ∙ ap (λ n. size p * n) la) in
+  rw (ea, eb)
+    ( rw (append_assoc (head ++ A) B T) (read-section p a head (B ++ T) 128 (ℓ p) lh la va)
+    , read-section p b (head ++ A) T (128 + size p * ℓ p) (k p) lh' lb vb )
+
+sample-vector : (p : ParameterSet) (n : ℕ) (seeds : ℕ → List ℕ)
+  → let v = of_fn n (λ i. RejBoundedPoly p (seeds i)) in
+    (length v ≡ n) × valid-vector p v
+sample-vector p n seeds =
+  let F = λ (i : ℕ). RejBoundedPoly p (seeds i) in
+  let len = length-of_fn n F in
+  (len, λ i lt. rw (get_or-of_fn n F i [] (omega (lt, len))) (sample-valid p (seeds i)))
+
+expand-valid : (p : ParameterSet) (seed : List ℕ)
+  → let s = ExpandS p seed in
+    ((length s.0 ≡ ℓ p) × valid-vector p s.0) × ((length s.1 ≡ k p) × valid-vector p s.1)
+unfolding ExpandS
+expand-valid p seed =
+  ( sample-vector p (ℓ p) (λ i. seed ++ IntegerToBytes i 2)
+  , sample-vector p (k p) (λ i. seed ++ IntegerToBytes (i + ℓ p) 2) )
+
+encode-valid : (p : ParameterSet) (ρ K tr seed : List ℕ) (t : List (List ℕ))
+  → length ρ ≡ 32 → length K ≡ 32 → length tr ≡ 64
+  → let s = ExpandS p seed in signing_key_ok p (skEncode p ρ K tr s.0 s.1 t) ≡ true
+encode-valid p ρ K tr seed t lρ lK ltr =
+  let s = ExpandS p seed in
+  let v = expand-valid p seed in
+  let inv = secret-roundtrip p ρ K tr s.0 s.1 t lρ lK ltr v.0.0 v.1.0 v.0.1 v.1.1 in
+  rw (inv.0, inv.1, vector-norm p s.0 v.0.1, vector-norm p s.1 v.1.1) refl
+
+length-H : (m : List ℕ) (n : ℕ) → length (H m n) ≡ n
+length-H m n = ap length (sym (output-H m n)) ∙ output-length 136 31 m n omega omega omega
+
+-- Algorithm 6 always emits an in-range signing key. Neither a relation
+-- between the seed and the message nor a sampler success premise is used.
+pub seed-key : (p : ParameterSet) (seed : List ℕ)
+  → signing_key_ok p (KeyGen_internal p seed).1 ≡ true
+unfolding KeyGen_internal
+seed-key p seed =
+  let m = seed ++ IntegerToBytes (k p) 1 ++ IntegerToBytes (ℓ p) 1 in
+  let stream = H m 128 in
+  let len = length-H m 128 in
+  let ρ = slice stream 0 32 in
+  let K = slice stream 96 32 in
+  let lρ : length ρ ≡ 32 = grind only (lengths, len) in
+  let lK : length K ≡ 32 = grind only (lengths, len) in
+  encode-valid p ρ K (H (KeyGen_internal p seed).0 64) (slice stream 32 64) _ lρ lK (length-H _ 64)
+
+-- An overlong context is handled before the key is consulted. Otherwise
+-- the policy would require an out-of-range key for InvalidSigningKey.
+no-invalid : (p : ParameterSet) (sk ctx : List ℕ) (r : Result ⊤ SigningError)
+  → signing_key_ok p sk ≡ true → sign_result p sk ctx r → r ≢ Err SigningError.InvalidSigningKey
+no-invalid p sk ctx r ok policy invalid =
+  let bad = rw invalid at policy in
+  elim (bool-cases (ltb 255 (length ctx))) [
+    inl short ↦ absurd (grind_qf only (ok, rw short at bad))
+  | inr long ↦ absurd (grind_qf only (rw long at bad))
+  ]
+
+pub ml_dsa_65-generate_key_pair-returns-clause-key {𝓁} : ml_dsa_65-generate_key_pair-returns-clause-key-goal {𝓁}
+ml_dsa_65-generate_key_pair-returns-clause-key known =
+  let keys = known.generate_key_pair.ensures.twin ML_DSA_65 known.parameters.ensures.twin in
+  ap (λ (pair : List ℕ × List ℕ). signing_key_ok ML_DSA_65 pair.1) keys ∙ seed-key ML_DSA_65 known.args.randomness
+
+pub ml_dsa_65-sign_from_seed-returns-clause-seeded {𝓁} : ml_dsa_65-sign_from_seed-returns-clause-seeded-goal {𝓁}
+ml_dsa_65-sign_from_seed-returns-clause-seeded known =
+  let keys = known.generate_key_pair.ensures.twin ML_DSA_65 known.parameters.ensures.twin in
+  let ok = ap (λ (pair : List ℕ × List ℕ). signing_key_ok ML_DSA_65 pair.1) keys ∙ seed-key ML_DSA_65 known.args.seed in
+  no-invalid ML_DSA_65 _ known.args.context.now known.sign_mut.result ok
+    (known.sign_mut.ensures.policy ML_DSA_65 known.parameters-2.ensures.twin known.parameters-2.ensures.eta)
+
+pub ml_dsa_87-generate_key_pair-returns-clause-key {𝓁} : ml_dsa_87-generate_key_pair-returns-clause-key-goal {𝓁}
+ml_dsa_87-generate_key_pair-returns-clause-key known =
+  let keys = known.generate_key_pair.ensures.twin ML_DSA_87 known.parameters.ensures.twin in
+  ap (λ (pair : List ℕ × List ℕ). signing_key_ok ML_DSA_87 pair.1) keys ∙ seed-key ML_DSA_87 known.args.randomness
+
+pub ml_dsa_87-sign_from_seed-returns-clause-seeded {𝓁} : ml_dsa_87-sign_from_seed-returns-clause-seeded-goal {𝓁}
+ml_dsa_87-sign_from_seed-returns-clause-seeded known =
+  let keys = known.generate_key_pair.ensures.twin ML_DSA_87 known.parameters.ensures.twin in
+  let ok = ap (λ (pair : List ℕ × List ℕ). signing_key_ok ML_DSA_87 pair.1) keys ∙ seed-key ML_DSA_87 known.args.seed in
+  no-invalid ML_DSA_87 _ known.args.context.now known.sign_mut.result ok
+    (known.sign_mut.ensures.policy ML_DSA_87 known.parameters-2.ensures.twin known.parameters-2.ensures.eta)

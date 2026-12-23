@@ -61,6 +61,7 @@ pub fn generate_key_pair(
     verification_key: &mut [u8; VERIFICATION_KEY_SIZE],
 )
     ensures twin { (verification_key.new, signing_key.new) ≡ fips.KeyGen_internal fips.ML_DSA_65 randomness }
+    ensures key { specs.signing_key_ok fips.ML_DSA_65 signing_key.new ≡ true }
 {
     ml_dsa_generic::generate_key_pair(parameters(), randomness, signing_key, verification_key);
 }
@@ -108,6 +109,7 @@ pub fn sign_from_seed(
         specs.sign_exact fips.ML_DSA_65 (fips.KeyGen_internal fips.ML_DSA_65 seed).1
             message.now context.now randomness result signature.new
     }
+    ensures seeded { result ≢ Err types.types-SigningError.InvalidSigningKey }
 {
     let mut signing_key = [0u8; SIGNING_KEY_SIZE];
     let mut verification_key = [0u8; VERIFICATION_KEY_SIZE];
