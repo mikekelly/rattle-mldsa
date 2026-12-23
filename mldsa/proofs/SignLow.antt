@@ -1,0 +1,286 @@
+-- FIPS 204 Algorithm 7, steps 21, 23 and 26. The signer subtracts cs₂
+-- from the saved low part before testing the norm and computing hints.
+from RattleGenerated.Prelude use ThisTarget
+mod SignLow ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, Some, [], false, inl, inr, leb, length, pos, refl, ℕ, ℤ, ◌%◌, ◌*◌, ◌+◌, ◌+ℤ◌,
+    ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from RattleIntegers.Integer use neg_ℤ
+from native.List use get_elem?, length-map, ext_get_or
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, ML_DSA_65, PolyVector, q, k, γ₂, β, HighBits, LowBits, MakeHint, add_q, sub_q, neg_q,
+    abs_q, vec_norm, vec_at, vec_add, vec_sub, vec_neg, vec_HighBits, vec_LowBits, vec_MakeHint, zip_with
+from Rattle.mldsa.crate.proofs.NttCode use zq-add
+from Rattle.mldsa.crate.proofs.Twin use decompose-γ, zq-nat
+from Rattle.mldsa.crate.proofs.SignTwin use high-rounded, make-bit
+from Rattle.mldsa.crate.proofs.VerifyTwin use vec_norm-lt
+from Rattle.mldsa.crate.proofs.Compose use map-indices, vec_at-map
+from Rattle.mldsa.crate.proofs.Lemmas use ranged-flatten
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.mldsa.specs use
+    poly, zq, flatten, within, hint_zero, hint_bits, in_range, polys_bounded, polys_ranged, rows_ranged, ranged
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+
+-- Even when the high part wraps to zero, recombining gives the same
+-- residue. In the top interval the correction by one is essential.
+recompose : (p : ParameterSet) (w : ℕ) → γ₂ p ≡ 261888
+  → (HighBits p w < 16) × (LowBits p w < q) × (w % q ≡ add_q (523776 * HighBits p w) (LowBits p w))
+recompose p w g =
+  let m = (w % q) % 523776 in
+  let cases : (m ≤ 261888) ⊎ (261888 < m) = omega in
+  rw g (elim cases [
+    | inl le ↦ grind only (le)
+    | inr gt ↦ grind only (gt)
+  ])
+
+-- A displacement of less than γ₂ from a multiple rounds to that
+-- multiple. Strictness keeps both rounding ties out of this lemma.
+nearest : (p : ParameterSet) (w h d : ℕ) → γ₂ p ≡ 261888 → h < 16
+  → w % q ≡ add_q (523776 * h) d → abs_q d < 261888 → HighBits p w ≡ h
+nearest p w h d g small e bound =
+  let reduce : w % q % q ≡ w % q = omega in
+  let mod-high : HighBits ML_DSA_65 w ≡ HighBits ML_DSA_65 (w % q) = rw reduce refl in
+  ap (λ x. x.0) (decompose-γ p g w) ∙ mod-high ∙ high-rounded (w % q) (omega)
+    ∙ grind only (small, e, bound)
+
+shift : (w a l c : ℕ) → w % q ≡ add_q a l → sub_q w c ≡ add_q a (sub_q l c)
+shift w a l c e = omega e
+
+restore : (w a r c : ℕ) → sub_q w c ≡ add_q a r → w % q ≡ add_q a (add_q r c)
+restore w a r c e = omega e
+
+cancel : (a x y : ℕ) → x < q → y < q → add_q a x ≡ add_q a y → x ≡ y
+cancel a x y sx sy e = omega (sx, sy, e)
+
+sum-small : (x y b : ℕ) → abs_q x < 261888 - b → abs_q y ≤ b → abs_q (add_q x y) < 261888
+sum-small x y b sx sy = grind only (sx, sy)
+
+-- If either norm test passes, the high part stays fixed. The reverse
+-- direction adds cs₂ back to r₀, using exactly the β margin.
+pub low-coefficient : (p : ParameterSet) (w c : ℕ) → γ₂ p ≡ 261888 → abs_q c ≤ β p
+  → (abs_q (sub_q (LowBits p w) c) < γ₂ p - β p) ⊎ (abs_q (LowBits p (sub_q w c)) < γ₂ p - β p)
+  → (HighBits p (sub_q w c) ≡ HighBits p w) × (sub_q (LowBits p w) c ≡ LowBits p (sub_q w c))
+low-coefficient p w c g bc pass =
+  let r = sub_q w c in
+  let d = sub_q (LowBits p w) c in
+  let A = recompose p w g in
+  let B = recompose p r g in
+  let red : r % q ≡ r = omega in
+  let old = shift w (523776 * HighBits p w) (LowBits p w) c A.2 in
+  let new = sym red ∙ B.2 in
+  let same : HighBits p r ≡ HighBits p w = elim pass [
+    | inl ok ↦ nearest p r (HighBits p w) d g A.0 (red ∙ old) (omega (ok, g))
+    | inr ok ↦ sym (nearest p w (HighBits p r) (add_q (LowBits p r) c) g B.0
+        (restore w (523776 * HighBits p r) (LowBits p r) c new)
+        (sum-small (LowBits p r) c (β p) (omega only (ok, g)) bc))
+    ] in
+  (same, cancel (523776 * HighBits p w) d (LowBits p r) (omega) B.1
+    (sym old ∙ (rw same at new)))
+
+-- A bound on a vector applies to every row selected by vec_at,
+-- including the empty default. No shape premises are needed.
+abbrev below : ℕ → List ℕ → Type 0
+below b r = (j x : ℕ) → get_elem? r j ≡ Some x → abs_q x < b
+
+row-present : (v : PolyVector) (i j x : ℕ) → get_elem? (vec_at v i) j ≡ Some x
+  → get_elem? v i ≡ Some (vec_at v i)
+row-present [] i j x at = absurd (grind_qf only (at))
+row-present (a ∷ v) zero j x at = refl
+row-present (a ∷ v) (suc i) j x at = row-present v i j x at
+
+row-bound : (v : PolyVector) (b i : ℕ) → vec_norm v < b → below b (vec_at v i)
+row-bound v b i bd j x at =
+  (vec_norm-lt v b (omega bd)).0 bd i (vec_at v i) (row-present v i j x at) j x at
+
+map-row : (f : ℕ → ℕ) (v : PolyVector) (i : ℕ)
+  → vec_at (map (map f) v) i ≡ map f (vec_at v i)
+map-row f [] i = refl
+map-row f (a ∷ v) zero = refl
+map-row f (a ∷ v) (suc i) = map-row f v i
+
+sub-row : (n : ℕ) (v u : PolyVector) (i : ℕ) → i < n
+  → vec_at (vec_sub n v u) i ≡ zip_with sub_q (vec_at v i) (vec_at u i)
+sub-row n v u i lt = get_or-of_fn n (λ j. zip_with sub_q (vec_at v j) (vec_at u j)) i [] lt
+
+round-row : (p : ParameterSet) (w cs : List ℕ) → γ₂ p ≡ 261888 → below (β p + 1) cs
+  → let d = zip_with sub_q (map (LowBits p) w) cs in
+    let r₀ = map (LowBits p) (zip_with sub_q w cs) in
+    below (γ₂ p - β p) d ⊎ below (γ₂ p - β p) r₀
+    → (d ≡ r₀) × (length w ≤ length cs → map (HighBits p) (zip_with sub_q w cs) ≡ map (HighBits p) w)
+round-row p [] cs g bd pass = (refl, λ _. refl)
+round-row p (x ∷ w) [] g bd pass = (refl, λ len. absurd (omega len))
+round-row p (x ∷ w) (c ∷ cs) g bd pass =
+  let ok = low-coefficient p x c g (omega (bd 0 c refl)) (elim pass [
+    | inl a ↦ inl (a 0 _ refl)
+    | inr b ↦ inr (b 0 _ refl)
+  ]) in
+  let rest = round-row p w cs g (λ j v at. bd (suc j) v at) (elim pass [
+    | inl a ↦ inl (λ j v at. a (suc j) v at)
+    | inr b ↦ inr (λ j v at. b (suc j) v at)
+  ]) in
+  ( ap₂ (λ h t. h ∷ t) ok.1 rest.0
+  , λ len. ap₂ (λ h t. h ∷ t) ok.0 (rest.1 (omega len)) )
+
+-- On success, the low vectors agree. HighBits is preserved on the
+-- full input vector when subtraction covers all its coefficients.
+pub round-vectors : (p : ParameterSet) (w cs : PolyVector) → γ₂ p ≡ 261888 → vec_norm cs ≤ β p
+  → let d = vec_sub (k p) (vec_LowBits p w) cs in
+    let r₀ = vec_LowBits p (vec_sub (k p) w cs) in
+    (vec_norm d < γ₂ p - β p) ⊎ (vec_norm r₀ < γ₂ p - β p)
+    → (d ≡ r₀) × (length w ≡ k p
+        → ((i : ℕ) → i < k p → length (vec_at w i) ≤ length (vec_at cs i))
+        → vec_HighBits p (vec_sub (k p) w cs) ≡ vec_HighBits p w)
+round-vectors p w cs g bd pass =
+  let n = k p in
+  let b = γ₂ p - β p in
+  let d = vec_sub n (vec_LowBits p w) cs in
+  let r₀ = vec_LowBits p (vec_sub n w cs) in
+  let ld : length d ≡ n = length-of_fn n (λ j. zip_with sub_q (vec_at (vec_LowBits p w) j) (vec_at cs j)) in
+  let r = vec_sub n w cs in
+  let lr : length r ≡ n = length-of_fn n (λ j. zip_with sub_q (vec_at w j) (vec_at cs j)) in
+  let lr₀ = length-map r (map (LowBits p)) ∙ lr in
+  let row : (i : ℕ) → i < n → (vec_at d i ≡ vec_at r₀ i)
+        × (length (vec_at w i) ≤ length (vec_at cs i)
+          → vec_at (vec_HighBits p r) i ≡ vec_at (vec_HighBits p w) i) =
+    λ i li.
+      let D = sub-row n (vec_LowBits p w) cs i li
+        ∙ ap (λ a. zip_with sub_q a (vec_at cs i)) (map-row (LowBits p) w i) in
+      let R = map-row (LowBits p) r i ∙ ap (map (LowBits p)) (sub-row n w cs i li) in
+      let both = round-row p (vec_at w i) (vec_at cs i) g (row-bound cs (β p + 1) i (omega bd)) (elim pass [
+        | inl a ↦ inl (subst (below b) D (row-bound d b i a))
+        | inr a ↦ inr (subst (below b) R (row-bound r₀ b i a))
+      ]) in
+      let low = D ∙ both.0 ∙ sym R in
+      let high = λ (len : length (vec_at w i) ≤ length (vec_at cs i)).
+        map-row (HighBits p) r i ∙ ap (map (HighBits p)) (sub-row n w cs i li)
+          ∙ both.1 len ∙ sym (map-row (HighBits p) w i) in
+      (low, high) in
+  ( ext_get_or [] d r₀ (ld ∙ sym lr₀) (λ i lt. (row i (omega (lt, ld))).0)
+  , λ lw full.
+      let lh = length-map r (map (HighBits p)) ∙ lr in
+      ext_get_or [] (vec_HighBits p r) (vec_HighBits p w) (lh ∙ sym (length-map w (map (HighBits p)) ∙ lw))
+        (λ i lt. let li : i < n = omega (lt, lh) in (row i li).1 (full i li)) )
+
+-- The actual Boolean comparison, including the rejecting branch.
+pub low-test : (p : ParameterSet) (w cs : PolyVector) → γ₂ p ≡ 261888 → vec_norm cs ≤ β p
+  → leb (γ₂ p - β p) (vec_norm (vec_sub (k p) (vec_LowBits p w) cs))
+    ≡ leb (γ₂ p - β p) (vec_norm (vec_LowBits p (vec_sub (k p) w cs)))
+low-test p w cs g bd =
+  let d = vec_sub (k p) (vec_LowBits p w) cs in
+  let r₀ = vec_LowBits p (vec_sub (k p) w cs) in
+  let b = γ₂ p - β p in
+  let cases : ((vec_norm d < b) ⊎ (vec_norm r₀ < b)) ⊎ ((b ≤ vec_norm d) × (b ≤ vec_norm r₀)) = omega in
+  elim cases [
+    | inl pass ↦ ap (λ v. leb b (vec_norm v)) (round-vectors p w cs g bd pass).0
+    | inr reject ↦ grind only (reject)
+  ]
+
+-- Algorithm 39 receives (−ct₀, w − cs₂ + ct₀). Recombine the saved
+-- high part with the *signed* input to the optimized hint test.
+recombine : (r h d t : ℕ) (a : ℤ)
+  → r ≡ add_q (523776 * h) d → zq a ≡ add_q d t
+  → add_q r t ≡ zq (pos (523776 * h) +ℤ a)
+recombine r h d t a e ea =
+  let m : zq (pos (523776 * h)) ≡ (523776 * h) % q = refl in
+  rw (zq-add (pos (523776 * h)) a, m, ea, e) (omega)
+
+undo-add : (x t : ℕ) → x < q → add_q (add_q x t) (neg_q t) ≡ x
+undo-add x t small = omega small
+
+hint-coefficient : (p : ParameterSet) (w c t : ℕ) (a b v : ℤ) → γ₂ p ≡ 261888
+  → abs_q (sub_q (LowBits p w) c) < γ₂ p - β p
+  → zq a ≡ add_q (sub_q (LowBits p w) c) t → zq b ≡ HighBits p w
+  → within 523775 a → in_range (pos 0) (pos 15) b → in_range (pos 0) (pos 1) v
+  → hint_zero a b v → zq v ≡ MakeHint p (neg_q t) (add_q (sub_q w c) t)
+hint-coefficient p w c t a b v g pass ea eb ba bb bv bit =
+  let r = sub_q w c in
+  let d = sub_q (LowBits p w) c in
+  let h = HighBits p w in
+  let dec = recompose p w g in
+  let E = shift w (523776 * h) (LowBits p w) c dec.2 in
+  let red : r % q ≡ r = omega in
+  let same = nearest p r h d g dec.0 (red ∙ E) (omega only (g, pass)) in
+  let H = zq-nat b bb.0 (grind only (bb.1)) ∙ ap pos eb in
+  let V = zq-nat v bv.0 (grind only (bv.1)) in
+  let out = make-bit a b v bv bit p g (neg_q t) (add_q r t) h dec.0 H ba
+    (recombine r h d t a E ea) (ap (HighBits p) (undo-add r t (omega)) ∙ same) in
+  grind_qf only (V, out)
+
+zip-nil : (f : ℕ → ℕ → ℕ) (xs : List ℕ) → zip_with f xs [] ≡ []
+zip-nil f [] = refl
+zip-nil f (x ∷ xs) = refl
+
+no-hints : (xs vs : List ℤ) → length vs ≡ length xs → map zq xs ≡ [] → map zq vs ≡ []
+no-hints xs [] l e = refl
+no-hints xs (v ∷ vs) l e = absurd (grind only (l, e, length-map xs zq))
+
+-- Work directly with zip_with, which truncates either input. The
+-- equality for a row of signed low parts fixes its length.
+hint-row : (p : ParameterSet) (w cs ct : List ℕ) (xs bs vs : List ℤ) → γ₂ p ≡ 261888
+  → below (γ₂ p - β p) (zip_with sub_q (map (LowBits p) w) cs)
+  → map zq xs ≡ zip_with add_q (zip_with sub_q (map (LowBits p) w) cs) ct
+  → map zq bs ≡ map (HighBits p) w
+  → ranged (neg_ℤ (pos 523775)) (pos 523775) xs → ranged (pos 0) (pos 15) bs
+  → ranged (pos 0) (pos 1) vs → hint_bits xs bs vs
+  → map zq vs ≡ zip_with (MakeHint p) (map neg_q ct) (zip_with add_q (zip_with sub_q w cs) ct)
+hint-row p w cs [] xs bs vs g pass ea eb ba bb bv bits =
+  no-hints xs vs bits.1 (ea ∙ zip-nil add_q (zip_with sub_q (map (LowBits p) w) cs))
+hint-row p [] cs (t ∷ ct) xs bs vs g pass ea eb ba bb bv bits = no-hints xs vs bits.1 ea
+hint-row p (x ∷ w) [] (t ∷ ct) xs bs vs g pass ea eb ba bb bv bits = no-hints xs vs bits.1 ea
+hint-row p (x ∷ w) (c ∷ cs) (t ∷ ct) [] bs vs g pass ea eb ba bb bv bits = absurd (grind_qf only (ea))
+hint-row p (x ∷ w) (c ∷ cs) (t ∷ ct) (a ∷ xs) [] vs g pass ea eb ba bb bv bits = absurd (grind_qf only (eb))
+hint-row p (x ∷ w) (c ∷ cs) (t ∷ ct) (a ∷ xs) (b ∷ bs) [] g pass ea eb ba bb bv bits = absurd (omega bits.1)
+hint-row p (x ∷ w) (c ∷ cs) (t ∷ ct) (a ∷ xs) (b ∷ bs) (v ∷ vs) g pass ea eb ba bb bv bits =
+  let head = hint-coefficient p x c t a b v g (pass 0 _ refl) (grind_qf only (ea)) (grind_qf only (eb))
+    (ba 0 a refl) (bb 0 b refl) (bv 0 v refl) (bits.2 0 a b v refl refl refl) in
+  let tail = hint-row p w cs ct xs bs vs g (λ j y at. pass (suc j) y at)
+    (grind_qf only (ea)) (grind_qf only (eb)) (λ j y at. ba (suc j) y at)
+    (λ j y at. bb (suc j) y at) (λ j y at. bv (suc j) y at)
+    (omega bits.0, omega bits.1, λ j. bits.2 (suc j)) in
+  ap₂ (λ h r. h ∷ r) head tail
+
+add-row : (n : ℕ) (v u : PolyVector) (i : ℕ) → i < n
+  → vec_at (vec_add n v u) i ≡ zip_with add_q (vec_at v i) (vec_at u i)
+add-row n v u i lt = get_or-of_fn n (λ j. zip_with add_q (vec_at v j) (vec_at u j)) i [] lt
+
+-- Once the optimized test passes, forming hints needs no further
+-- assumption about the size of cs₂. The code supplies signed bounds
+-- for the two inputs and an exact characterization of each hint bit.
+pub make-hints : (p : ParameterSet) (w cs ct : PolyVector) (L H : List PolynomialRingElement) (out : List (List ℤ))
+  → γ₂ p ≡ 261888
+  → leb (γ₂ p - β p) (vec_norm (vec_sub (k p) (vec_LowBits p w) cs)) ≡ false
+  → map poly L ≡ vec_add (k p) (vec_sub (k p) (vec_LowBits p w) cs) ct
+  → map poly H ≡ vec_HighBits p w → length H ≡ k p → length out ≡ k p
+  → polys_bounded 523775 L → polys_ranged (pos 0) (pos 15) H → rows_ranged (pos 0) (pos 1) out
+  → ((i : ℕ) (l h : PolynomialRingElement) (v : List ℤ)
+      → get_elem? L i ≡ Some l → get_elem? H i ≡ Some h → get_elem? out i ≡ Some v
+      → hint_bits (flatten l.simd_units) (flatten h.simd_units) v)
+  → map (map zq) out ≡ vec_MakeHint p (vec_neg ct) (vec_add (k p) (vec_sub (k p) w cs) ct)
+make-hints p w cs ct L H out g pass eL eH lh lo bl bh bo bits =
+  let n = k p in
+  let d = vec_sub n (vec_LowBits p w) cs in
+  let r = vec_sub n w cs in
+  let b = γ₂ p - β p in
+  let ll : length L ≡ n = sym (length-map L poly) ∙ ap length eL
+    ∙ length-of_fn n (λ i. zip_with add_q (vec_at d i) (vec_at ct i)) in
+  let F = λ (i : ℕ). zip_with (MakeHint p) (vec_at (vec_neg ct) i) (vec_at (vec_add n r ct) i) in
+  map-indices (map zq) F out 0 n (omega lo) (λ i v at.
+    let li : i < n = omega (at_bound out i at, lo) in
+    let l = has_some L i (omega (li, ll)) in
+    let h = has_some H i (omega (li, lh)) in
+    let D = sub-row n (vec_LowBits p w) cs i li
+      ∙ ap (λ a. zip_with sub_q a (vec_at cs i)) (map-row (LowBits p) w i) in
+    let A = sym (vec_at-map poly L i l.0 l.1) ∙ ap (λ x. vec_at x i) eL
+      ∙ add-row n d ct i li ∙ ap (λ x. zip_with add_q x (vec_at ct i)) D in
+    let B = sym (vec_at-map poly H i h.0 h.1) ∙ ap (λ x. vec_at x i) eH ∙ map-row (HighBits p) w i in
+    let R = add-row n r ct i li ∙ ap (λ x. zip_with add_q x (vec_at ct i)) (sub-row n w cs i li) in
+    hint-row p (vec_at w i) (vec_at cs i) (vec_at ct i) (flatten l.0.simd_units) (flatten h.0.simd_units) v
+      g (subst (below b) D (row-bound d b i (grind only (pass)))) A B
+      (ranged-flatten _ _ l.0.simd_units (bl i l.0 l.1)) (ranged-flatten _ _ h.0.simd_units (bh i h.0 h.1))
+      (bo i v at) (bits i l.0 h.0 v l.1 h.1 at)
+      ∙ sym (ap₂ (zip_with (MakeHint p)) (map-row neg_q ct i) R))
