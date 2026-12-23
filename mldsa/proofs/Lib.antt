@@ -36,6 +36,7 @@ pub mod VerifyCode
 pub mod SignTwin
 pub mod SignCandidate
 pub mod SignHint
+pub mod SignLow
 pub mod SignCode
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
