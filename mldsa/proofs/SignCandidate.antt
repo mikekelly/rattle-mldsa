@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignCandidate ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    Bool, List, cond, false, leb, ltb, refl, true, ℕ, ◌++◌, ◌-◌, ◌/◌, ◌||◌, ◌≡◌
+from std.Option use some, none
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, PolyMatrix, PolyVector, Polynomial, k, ℓ, γ₁, γ₂, β, ω, λ_, Sign_attempt,
+    ExpandMask, vec_NTTInv, MatrixVectorNTT, vec_NTT, vec_HighBits, H, w1Encode, NTT, SampleInBall,
+    ScalarVectorNTT, vec_add, vec_sub, vec_neg, vec_LowBits, vec_MakeHint, vec_norm, count_ones
+
+or-true : (a : Bool) → (a || true) ≡ true
+or-true false = refl
+or-true true = refl
+
+cond-same : {A : Type 0} (b : Bool) (x : A) → cond b x x ≡ x
+cond-same false x = refl
+cond-same true x = refl
+
+-- Algorithm 7 groups its four rejection tests into two pairs. The
+-- implementation can reject on any one test without computing the rest.
+checks : {A : Type 0} (result reject accept : A) (a b c d : Bool)
+  → result ≡ cond (a || b) reject (cond (c || d) reject accept)
+  → (a ≡ true → result ≡ reject)
+    × (b ≡ true → result ≡ reject)
+    × (c ≡ true → result ≡ reject)
+    × (d ≡ true → result ≡ reject)
+    × (a ≡ false → b ≡ false → c ≡ false → d ≡ false → result ≡ accept)
+checks result reject accept a b c d e = rw e
+  ( λ h. rw h refl
+  , λ h. rw (h, or-true a) refl
+  , λ h. rw h (cond-same (a || b) reject)
+  , λ h. rw (h, or-true c) (cond-same (a || b) reject)
+  , λ u v x y. rw (u, v, x, y) refl )
+
+-- Substitute the values computed in steps 11–20. Each projection describes
+-- one exit from this attempt, including the exact tuple on success.
+pub sign-candidate : (fp : ParameterSet) (A : PolyMatrix) (s₁ s₂ t₀ : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ) (y w w₁ : PolyVector) (c_tilde : List ℕ)
+    (c_hat : Polynomial) (cs₁ cs₂ z : PolyVector)
+  → y ≡ ExpandMask fp seed κ
+  → w ≡ vec_NTTInv (MatrixVectorNTT (k fp) (ℓ fp) A (vec_NTT y))
+  → w₁ ≡ vec_HighBits fp w
+  → c_tilde ≡ H (μ ++ w1Encode fp w₁) (λ_ fp / 4)
+  → c_hat ≡ NTT (SampleInBall fp c_tilde)
+  → cs₁ ≡ vec_NTTInv (ScalarVectorNTT (ℓ fp) c_hat s₁)
+  → cs₂ ≡ vec_NTTInv (ScalarVectorNTT (k fp) c_hat s₂)
+  → z ≡ vec_add (ℓ fp) y cs₁
+  → let cand = Sign_attempt fp A s₁ s₂ t₀ μ seed κ in
+    let r₀ = vec_LowBits fp (vec_sub (k fp) w cs₂) in
+    let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
+    let h = vec_MakeHint fp (vec_neg ct₀) (vec_add (k fp) (vec_sub (k fp) w cs₂) ct₀) in
+    (leb (γ₁ fp - β fp) (vec_norm z) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp - β fp) (vec_norm r₀) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp) (vec_norm ct₀) ≡ true → cand ≡ none)
+    × (ltb (ω fp) (count_ones h) ≡ true → cand ≡ none)
+    × (leb (γ₁ fp - β fp) (vec_norm z) ≡ false
+       → leb (γ₂ fp - β fp) (vec_norm r₀) ≡ false
+       → leb (γ₂ fp) (vec_norm ct₀) ≡ false
+       → ltb (ω fp) (count_ones h) ≡ false → cand ≡ some (c_tilde, z, h))
+unfolding Sign_attempt
+sign-candidate fp A s₁ s₂ t₀ μ seed κ y w w₁ c_tilde c_hat cs₁ cs₂ z ey ew ew₁ ec ehat es₁ es₂ ez =
+  let r₀ = vec_LowBits fp (vec_sub (k fp) w cs₂) in
+  let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
+  let h = vec_MakeHint fp (vec_neg ct₀) (vec_add (k fp) (vec_sub (k fp) w cs₂) ct₀) in
+  checks (Sign_attempt fp A s₁ s₂ t₀ μ seed κ) none (some (c_tilde, z, h))
+    (leb (γ₁ fp - β fp) (vec_norm z)) (leb (γ₂ fp - β fp) (vec_norm r₀))
+    (leb (γ₂ fp) (vec_norm ct₀)) (ltb (ω fp) (count_ones h))
+    (rw (ez, es₁, es₂, ehat, ec, ew₁, ew, ey) refl)
