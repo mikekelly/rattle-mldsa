@@ -39,6 +39,7 @@ pub mod SignCandidate
 pub mod SignHint
 pub mod SignLow
 pub mod SignNorm
+pub mod SignSparse
 pub mod SignCode
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers

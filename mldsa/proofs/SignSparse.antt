@@ -1,0 +1,433 @@
+-- FIPS 204, Algorithm 29 and Algorithm 7 step 19.
+-- The bounded rejection loop may exhaust its fuel, so we use only that a
+-- sample contains *at most* τ nonzero coefficients, each +1 or −1 mod q.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, inl, inr, length, refl, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+from native.List use get_or, set, length-set, get_or-set-ne, replicate, length-replicate
+from native.Nat use mul-le-mul_left, mod-mul-mod
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, SampleInBall, SampleInBall_i, SampleInBall_while, XOF_State, XOF_Squeeze, H_rate, fuel,
+    q, τ, η, β, add_q, sub_q, mul_q, neg_q, abs_q, NTT, zetas, MultiplyNTT, BytesToBits, H
+from Rattle.mldsa.specs use ntt_bfly, xof_state
+from Rattle.mldsa.crate.proofs.SampleTwin use sib-init
+from Rattle.mldsa.crate.proofs.MatrixTwin use mul_q-comm, mul_q-assoc, add_q-mul, sub_q-mul
+from Rattle.mldsa.crate.proofs.NttTwin use NTT-layers, ntt_layer, bfly-lo, bfly-hi, length-ntt_layer
+
+abbrev pub weight : List ℕ → ℕ
+weight [] = 0
+weight (x ∷ xs) = cond (eqb x 0) 0 1 + weight xs
+
+abbrev ternary : ℕ → Type 0
+ternary x = (x ≡ 0) ⊎ (x ≡ 1) ⊎ (x ≡ q - 1)
+
+abbrev pub signed-coefficients : List ℕ → Type 0
+signed-coefficients xs = (j : ℕ) → ternary (get_or xs j 0)
+
+set-weight : (xs : List ℕ) (i x : ℕ)
+  → weight (set xs i x) + cond (eqb (get_or xs i 0) 0) 0 1 ≤ weight xs + cond (eqb x 0) 0 1
+set-weight [] i x = omega
+set-weight (y ∷ ys) zero x = omega
+set-weight (y ∷ ys) (suc i) x = omega (set-weight ys i x)
+
+set-signed : (xs : List ℕ) (i x : ℕ)
+  → signed-coefficients xs → ternary x → signed-coefficients (set xs i x)
+set-signed [] i x s t j = inl refl
+set-signed (y ∷ ys) zero x s t zero = t
+set-signed (y ∷ ys) zero x s t (suc j) = s (suc j)
+set-signed (y ∷ ys) (suc i) x s t zero = s 0
+set-signed (y ∷ ys) (suc i) x s t (suc j) = set-signed ys i x (λ u. s (suc u)) t j
+
+set-old : (xs : List ℕ) (i : ℕ) → set xs i (get_or xs i 0) ≡ xs
+set-old [] i = refl
+set-old (x ∷ xs) zero = refl
+set-old (x ∷ xs) (suc i) = ap (λ ys. x ∷ ys) (set-old xs i)
+
+-- Copy c[j] to i, then overwrite j. The second write removes the
+-- contribution that the first write may have copied, also when i = j.
+sample-step : (xs : List ℕ) (i j : ℕ) (b : Bool) → signed-coefficients xs
+  → let ys = set (set xs i (get_or xs j 0)) j (cond b (q - 1) 1) in
+    (length ys ≡ length xs) × signed-coefficients ys × (weight ys ≤ weight xs + 1)
+sample-step xs i j b s =
+  let x = get_or xs j 0 in
+  let ys = set xs i x in
+  let z = cond b (q - 1) 1 in
+  let t : ternary z = grind in
+  let same : get_or ys j 0 ≡ x =
+    let cases : (i ≡ j) ⊎ (i ≢ j) = omega in
+    elim cases [
+      | inl e ↦ rw e (ap (λ vs. get_or vs j 0) (set-old xs j))
+      | inr ne ↦ get_or-set-ne xs i j x 0 ne
+    ] in
+  ( length-set ys j z ∙ length-set xs i x
+  , set-signed ys j z (set-signed xs i x s (s j)) t
+  , grind only (set-weight xs i x, set-weight ys j z, same) )
+
+sample-steps : (n : ℕ) (p : ParameterSet) (i : ℕ) (h : List Bool) (ctx : XOF_State) (xs : List ℕ)
+  → signed-coefficients xs
+  → let ys = SampleInBall_i n p i h ctx xs in
+    (length ys ≡ length xs) × signed-coefficients ys × (weight ys ≤ weight xs + n)
+sample-steps zero p i h ctx xs s = (refl, s, omega)
+sample-steps (suc n) p i h ctx xs s =
+  let r = XOF_Squeeze H_rate ctx 1 in
+  let w = SampleInBall_while fuel i r.0 (get_or r.1 0 0) in
+  let b = get_or h (i + τ p - 256) false in
+  let ys = set (set xs i (get_or xs w.1 0)) w.1 (cond b (q - 1) 1) in
+  let step = sample-step xs i w.1 b s in
+  let ih = sample-steps n p (suc i) h w.0 ys step.1 in
+  (ih.0 ∙ step.0, ih.1, omega (step.2, ih.2))
+
+zero-signed : (n : ℕ) → signed-coefficients (replicate n 0)
+unfolding replicate
+zero-signed zero j = inl refl
+zero-signed (suc n) zero = inl refl
+zero-signed (suc n) (suc j) = zero-signed n j
+
+pub sample-sparse : (p : ParameterSet) (seed : List ℕ)
+  → let c = SampleInBall p seed in
+    (length c ≡ 256) × signed-coefficients c × (weight c ≤ τ p)
+unfolding replicate
+sample-sparse p seed =
+  let z = replicate 256 0 in
+  let h = sample-steps (τ p) p (256 - τ p) (BytesToBits (H seed 8)) (xof_state 136 seed 8) z (zero-signed 256) in
+  let w : weight z ≡ 0 = refl in
+  rw (sib-init p seed) (h.0 ∙ length-replicate {A = ℕ} 256 0, h.1, omega (h.2, w))
+
+-- Multiplication by X in a block modulo X^d − r. At the top d = 256
+-- and r = −1, so a wrap changes the sign of just that coefficient.
+abbrev shift : ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+shift d r v zero = mul_q (v (d - 1)) r
+shift d r v (suc j) = v j
+
+-- Horner evaluation of c(X) times v(X), with the constant term first.
+abbrev pub product : List ℕ → ℕ → ℕ → (ℕ → ℕ) → ℕ → ℕ
+product [] d r v i = 0
+product (a ∷ c) d r v i = add_q (mul_q (v i) a) (shift d r (product c d r v) i)
+
+abbrev pub negacyclic : List ℕ → List ℕ → List ℕ
+negacyclic c s = of_fn 256 (product c 256 (q - 1) (λ i. get_or s i 0))
+
+pub length-negacyclic : (c s : List ℕ) → length (negacyclic c s) ≡ 256
+length-negacyclic c s = length-of_fn 256 (product c 256 (q - 1) (λ i. get_or s i 0))
+
+abs-plus : (a b : ℕ) → abs_q (add_q a b) ≤ abs_q a + abs_q b
+abs-plus a b = grind
+
+abs-term : (a x e : ℕ) → ternary a → abs_q x ≤ e
+  → abs_q (mul_q x a) ≤ cond (eqb a 0) 0 1 * e
+abs-term a x e t h =
+  elim t [
+    | inl z ↦ rw z (grind)
+    | inr rest ↦ elim rest [
+      | inl p ↦ rw p (grind only h)
+      | inr m ↦ rw m (grind only h)
+    ]
+  ]
+
+abs-shift : (v : ℕ → ℕ) (e : ℕ) → ((i : ℕ) → i < 256 → abs_q (v i) ≤ e)
+  → (j : ℕ) → j < 256 → abs_q (shift 256 (q - 1) v j) ≤ e
+abs-shift v e b zero lt = grind only (b 255 omega)
+abs-shift v e b (suc j) lt = b j (omega lt)
+
+product-bound : (c : List ℕ) (v : ℕ → ℕ) (e : ℕ)
+  → signed-coefficients c → ((i : ℕ) → i < 256 → abs_q (v i) ≤ e)
+  → (j : ℕ) → j < 256 → abs_q (product c 256 (q - 1) v j) ≤ weight c * e
+product-bound [] v e s b j lt = omega
+product-bound (a ∷ c) v e s b j lt =
+  let p = product c 256 (q - 1) v in
+  let ih = product-bound c v e (λ u. s (suc u)) b in
+  let head = abs-term a (v j) e (s 0) (b j lt) in
+  let tail = abs-shift p (weight c * e) ih j lt in
+  omega (abs-plus (mul_q (v j) a) (shift 256 (q - 1) p j), head, tail)
+
+pub sample-product-bound : (p : ParameterSet) (seed s : List ℕ)
+  → ((i : ℕ) → i < 256 → abs_q (get_or s i 0) ≤ η p)
+  → (j : ℕ) → j < 256 → abs_q (get_or (negacyclic (SampleInBall p seed) s) j 0) ≤ β p
+sample-product-bound p seed s b j lt =
+  let c = SampleInBall p seed in
+  let v = λ (i : ℕ). get_or s i 0 in
+  let sparse = sample-sparse p seed in
+  let bd = product-bound c v (η p) sparse.1 b j lt in
+  rw (get_or-of_fn 256 (product c 256 (q - 1) v) j 0 lt)
+    (omega (bd, mul-le-mul_left (η p) sparse.2))
+
+-- A butterfly reduces a block modulo X^n − z, by adding z times
+-- its upper half to its lower half. It commutes with the Horner
+-- recurrence whenever the original block was modulo X^(2n) − z².
+abbrev combine : ℕ → ℕ → ℕ → ℕ
+combine z x y = add_q x (mul_q y z)
+
+mul-swap : (x y z : ℕ) → mul_q (mul_q x y) z ≡ mul_q (mul_q x z) y
+mul-swap x y z = sym (mul_q-assoc x y z) ∙ ap (mul_q x) (mul_q-comm y z) ∙ mul_q-assoc x z y
+
+interleave : (x y a b : ℕ) → add_q (add_q x a) (add_q y b) ≡ add_q (add_q x y) (add_q a b)
+interleave x y a b = omega
+
+combine-step : (z a x y u v : ℕ)
+  → combine z (add_q (mul_q x a) u) (add_q (mul_q y a) v)
+    ≡ add_q (mul_q (combine z x y) a) (combine z u v)
+combine-step z a x y u v =
+  ap (add_q (add_q (mul_q x a) u)) (sym (add_q-mul (mul_q y a) v z))
+    ∙ interleave (mul_q x a) (mul_q (mul_q y a) z) u (mul_q v z)
+    ∙ ap (λ k. add_q k (combine z u v))
+      (ap (add_q (mul_q x a)) (mul-swap y a z) ∙ add_q-mul x (mul_q y z) a)
+
+combine-wrap : (r z a b : ℕ) → mul_q z z ≡ r
+  → combine z (mul_q b r) a ≡ mul_q (combine z a b) z
+combine-wrap r z a b sq =
+  let swap : add_q (mul_q b r) (mul_q a z) ≡ add_q (mul_q a z) (mul_q b r) = omega in
+  swap ∙ ap (add_q (mul_q a z)) (ap (mul_q b) (sym sq) ∙ mul_q-assoc b z z)
+    ∙ add_q-mul a (mul_q b z) z
+
+combine-shift : (n r z : ℕ) (u v : ℕ → ℕ)
+  → mul_q z z ≡ r → ((i : ℕ) → i < n → combine z (u i) (u (n + i)) ≡ v i)
+  → (i : ℕ) → i < n
+  → combine z (shift (2 * n) r u i) (shift (2 * n) r u (n + i)) ≡ shift n z v i
+combine-shift n r z u v sq ih zero lt =
+  let a = u (n - 1) in
+  let b = u (n + (n - 1)) in
+  let e : n + 0 ≡ suc (n - 1) = omega lt in
+  let f : 2 * n - 1 ≡ n + (n - 1) = omega lt in
+  rw (e, f) (combine-wrap r z a b sq ∙ ap (λ x. mul_q x z) (ih (n - 1) (omega lt)))
+combine-shift n r z u v sq ih (suc i) lt =
+  let e : n + suc i ≡ suc (n + i) = omega in
+  rw e (ih i (omega lt))
+
+combine-product : (c : List ℕ) (n r z : ℕ) (u v : ℕ → ℕ)
+  → mul_q z z ≡ r → ((i : ℕ) → i < n → combine z (u i) (u (n + i)) ≡ v i)
+  → (i : ℕ) → i < n
+  → combine z (product c (2 * n) r u i) (product c (2 * n) r u (n + i)) ≡ product c n z v i
+combine-product [] n r z u v sq h i lt = omega
+combine-product (a ∷ c) n r z u v sq h i lt =
+  let U = product c (2 * n) r u in
+  let V = product c n z v in
+  let t = shift (2 * n) r U in
+  combine-step z a (u i) (u (n + i)) (t i) (t (n + i))
+    ∙ ap₂ (λ x y. add_q (mul_q x a) y) (h i lt)
+        (combine-shift n r z U V sq (combine-product c n r z u v sq h) i lt)
+
+-- With m blocks at the current stage, block b is the quotient by
+-- X^(256/m) − root(m,b). Check both children directly against the
+-- twin's bit-reversed powers, including the initial root −1.
+abbrev root : ℕ → ℕ → ℕ
+root m b =
+  let z = zetas (m / 2 + b / 2) in
+  cond (eqb m 1) (q - 1) (cond (eqb (b % 2) 0) z (neg_q z))
+
+abbrev every : ℕ → (ℕ → Bool) → Bool
+every zero f = true
+every (suc n) f = every n f && f n
+
+each : (n : ℕ) (f : ℕ → Bool) → every n f ≡ true → (i : ℕ) → i < n → f i ≡ true
+each zero f h i lt = absurd (omega lt)
+each (suc n) f h i lt =
+  let cases : (i ≡ n) ⊎ (i < n) = omega lt in
+  elim cases [
+    | inl e ↦ rw e (grind only h)
+    | inr l ↦ each n f (grind only h) i l
+  ]
+
+abbrev check-child : ℕ → ℕ → Bool
+check-child m t =
+  let z = root (2 * m) t in
+  eqb (mul_q z z) (root m (t / 2))
+
+abbrev roots-ok : ℕ → Type 0
+roots-ok m = every (2 * m) (check-child m) ≡ true
+
+roots-1 : roots-ok 1
+roots-1 = refl
+roots-2 : roots-ok 2
+roots-2 = refl
+roots-4 : roots-ok 4
+roots-4 = refl
+roots-8 : roots-ok 8
+roots-8 = refl
+roots-16 : roots-ok 16
+roots-16 = refl
+roots-32 : roots-ok 32
+roots-32 = refl
+roots-64 : roots-ok 64
+roots-64 = refl
+roots-128 : roots-ok 128
+roots-128 = refl
+
+root-square : (m t : ℕ) → roots-ok m → t < 2 * m
+  → mul_q (root (2 * m) t) (root (2 * m) t) ≡ root m (t / 2)
+root-square m t ok lt = grind only (each (2 * m) (check-child m) ok t lt)
+
+combine-minus : (z x y : ℕ) → sub_q x (mul_q z y) ≡ combine (neg_q z) x y
+combine-minus z x y =
+  let e : neg_q z ≡ sub_q 0 z = omega in
+  let mul : mul_q y (neg_q z) ≡ sub_q (mul_q 0 y) (mul_q z y) =
+    mul_q-comm y (neg_q z) ∙ ap (λ c. mul_q c y) e ∙ sym (sub_q-mul 0 z y) in
+  rw mul omega
+
+abbrev block : List ℕ → ℕ → ℕ → ℕ → ℕ
+block w d b i = get_or w (d * b + i) 0
+
+-- Read one butterfly at local index i in the child block t.
+layer-at : (n m : ℕ) (w : List ℕ) (t i : ℕ)
+  → 2 * n * m ≡ 256 → t < 2 * m → i < n
+  → let b = t / 2 in
+    block (ntt_layer n (m - 1) w) n t i
+      ≡ combine (root (2 * m) t) (block w (2 * n) b i) (block w (2 * n) b (n + i))
+unfolding ntt_layer
+layer-at n m w t i dim lt li =
+  let b = t / 2 in
+  let Z = λ (j : ℕ). zetas (m - 1 + 1 + j) in
+  let X = n * t + i in
+  let A = 2 * n * b + i in
+  let B = 2 * n * b + (n + i) in
+  let sm : X < 256 = omega (mul-le-mul_left n lt, dim, li) in
+  let get = get_or-of_fn 256 (ntt_bfly n Z w) X 0 sm in
+  let e : (2 * m) / 2 + t / 2 ≡ m - 1 + 1 + b = omega lt in
+  let r : eqb (2 * m) 1 ≡ false = grind in
+  let cases : ((t ≡ 2 * b) × (eqb (t % 2) 0 ≡ true)) ⊎ ((t ≡ 2 * b + 1) × (eqb (t % 2) 0 ≡ false)) =
+    grind in
+  elim cases [
+    | inl lo ↦
+        let z : root (2 * m) t ≡ Z b = rw (e, r, lo.1) refl in
+        let index : X ≡ A = ap (λ j. n * j + i) lo.0 ∙ omega in
+        get ∙ bfly-lo n Z w b X (omega index) (omega (index, li))
+          ∙ ap₂ (λ j k. add_q (get_or w j 0) (mul_q (Z b) (get_or w k 0))) index (omega index)
+          ∙ ap (add_q (get_or w A 0)) (mul_q-comm (Z b) (get_or w B 0))
+          ∙ ap (λ u. combine u (get_or w A 0) (get_or w B 0)) (sym z)
+    | inr hi ↦
+        let z : root (2 * m) t ≡ neg_q (Z b) = rw (e, r, hi.1) refl in
+        let index : X ≡ B = ap (λ j. n * j + i) hi.0 ∙ omega in
+        get ∙ bfly-hi n Z w b X (omega index) (omega (index, li))
+          ∙ ap₂ (λ j k. sub_q (get_or w j 0) (mul_q (Z b) (get_or w k 0))) (omega index) index
+          ∙ combine-minus (Z b) (get_or w A 0) (get_or w B 0)
+          ∙ ap (λ u. combine u (get_or w A 0) (get_or w B 0)) (sym z)
+  ]
+
+-- The same recurrence works for the challenge itself (multiply by 1)
+-- and for the product with an arbitrary vector component.
+abbrev one : ℕ → ℕ
+one zero = 1
+one (suc i) = 0
+
+combine-one : (z n i : ℕ) → i < n → combine z (one i) (one (n + i)) ≡ one i
+combine-one z n i lt =
+  let e : n + i ≡ suc (n + i - 1) = omega lt in
+  let cases : (one i ≡ 1) ⊎ (one i ≡ 0) = one-binary i in
+  rw e (omega cases)
+  where
+    one-binary : (i : ℕ) → (one i ≡ 1) ⊎ (one i ≡ 0)
+    one-binary zero = inl refl
+    one-binary (suc j) = inr refl
+
+abbrev stage : ℕ → ℕ → List ℕ → List ℕ → List ℕ → List ℕ → Type 0
+stage d m c C S P = (b i : ℕ) → b < m → i < d
+  → (block C d b i ≡ product c d (root m b) one i)
+    × (block P d b i ≡ product c d (root m b) (block S d b) i)
+
+stage-next : (n m : ℕ) (c C S P : List ℕ) → 2 * n * m ≡ 256 → roots-ok m
+  → stage (2 * n) m c C S P
+  → stage n (2 * m) c (ntt_layer n (m - 1) C) (ntt_layer n (m - 1) S) (ntt_layer n (m - 1) P)
+stage-next n m c C S P dim ok prev t i lt li =
+  let b = t / 2 in
+  let z = root (2 * m) t in
+  let r = root m b in
+  let sq = root-square m t ok lt in
+  let h = prev b i (omega lt) (omega li) in
+  let k = prev b (n + i) (omega lt) (omega li) in
+  let F = block S (2 * n) b in
+  let G = block (ntt_layer n (m - 1) S) n t in
+  ( layer-at n m C t i dim lt li ∙ ap₂ (combine z) h.0 k.0
+      ∙ combine-product c n r z one one sq (combine-one z n) i li
+  , layer-at n m P t i dim lt li ∙ ap₂ (combine z) h.1 k.1
+      ∙ combine-product c n r z F G sq (λ j lj. sym (layer-at n m S t j dim lt lj)) i li )
+
+-- No coefficient wraps around when multiplying by 1 a list of length ≤ d.
+past : (c : List ℕ) (i : ℕ) → length c ≤ i → get_or c i 0 ≡ 0
+past [] i l = refl
+past (a ∷ c) zero l = absurd (omega l)
+past (a ∷ c) (suc i) l = past c i (omega l)
+
+product-one : (c : List ℕ) (d r : ℕ) → length c ≤ d → signed-coefficients c
+  → (j : ℕ) → j < d → product c d r one j ≡ get_or c j 0
+product-one [] d r l s j lt = refl
+product-one (a ∷ c) d r l s zero lt =
+  let ih = product-one c d r (omega l) (λ i. s (suc i)) (d - 1) (omega lt) in
+  let small : a < q = grind only (s 0) in
+  rw (ih ∙ past c (d - 1) (omega l)) (omega small)
+product-one (a ∷ c) d r l s (suc j) lt =
+  let ih = product-one c d r (omega l) (λ i. s (suc i)) j (omega lt) in
+  let small : get_or c j 0 < q = grind only (s (suc j)) in
+  rw ih (omega small)
+
+stage-start : (c s : List ℕ) → length c ≡ 256 → signed-coefficients c
+  → stage 256 1 c c s (negacyclic c s)
+stage-start c s l h b i lt li =
+  let v = λ (j : ℕ). get_or s j 0 in
+  let e : (j : ℕ) → 256 * b + j ≡ j = λ j. omega lt in
+  let r : root 1 b ≡ q - 1 = refl in
+  let f : block s 256 b ≡ v = λ t j. get_or s (e j t) 0 in
+  ( ap (λ j. get_or c j 0) (e i) ∙ sym (product-one c 256 (root 1 b) (omega l) h i li)
+  , ap (λ j. get_or (negacyclic c s) j 0) (e i) ∙ get_or-of_fn 256 (product c 256 (q - 1) v) i 0 li
+      ∙ sym (ap₂ (λ z w. product c 256 z w i) r f) )
+
+-- In a block of length one multiplication is scalar multiplication.
+product-scalar : (c : List ℕ) (z : ℕ) (v : ℕ → ℕ)
+  → mul_q (product c 1 z one 0) (v 0) ≡ product c 1 z v 0
+product-scalar [] z v = omega
+product-scalar (a ∷ c) z v =
+  let T = product c 1 z one 0 in
+  let x = v 0 in
+  let e : mul_q (mul_q 1 a) x ≡ mul_q x a =
+    mod-mul-mod (1 * a) x q ∙ ap (λ y. (y * x) % q) (omega) ∙ mul_q-comm a x in
+  sym (add_q-mul (mul_q 1 a) (mul_q T z) x)
+    ∙ ap₂ add_q e (mul-swap T z x ∙ ap (λ y. mul_q y z) (product-scalar c z v))
+
+stage-end : (c s : List ℕ) → length c ≡ 256 → signed-coefficients c → length s ≡ 256
+  → stage 1 256 c (NTT c) (NTT s) (NTT (negacyclic c s))
+stage-end c s lc h ls =
+  let p = negacyclic c s in
+  let a = stage-next 128 1 c c s p refl roots-1 (stage-start c s lc h) in
+  let b = stage-next 64 2 c _ _ _ refl roots-2 a in
+  let d = stage-next 32 4 c _ _ _ refl roots-4 b in
+  let e = stage-next 16 8 c _ _ _ refl roots-8 d in
+  let f = stage-next 8 16 c _ _ _ refl roots-16 e in
+  let g = stage-next 4 32 c _ _ _ refl roots-32 f in
+  let j = stage-next 2 64 c _ _ _ refl roots-64 g in
+  let k = stage-next 1 128 c _ _ _ refl roots-128 j in
+  rw (NTT-layers c lc, NTT-layers s ls, NTT-layers p (length-negacyclic c s)) k
+
+length-NTT : (w : List ℕ) → length w ≡ 256 → length (NTT w) ≡ 256
+length-NTT w l = ap length (NTT-layers w l) ∙ length-ntt_layer 1 127 _
+
+multiply-ext : (x y z : List ℕ)
+  → length x ≡ length z → length y ≡ length z
+  → ((i : ℕ) → i < length z → mul_q (get_or x i 0) (get_or y i 0) ≡ get_or z i 0)
+  → MultiplyNTT x y ≡ z
+multiply-ext [] y [] lx ly h = refl
+multiply-ext [] y (c ∷ z) lx ly h = absurd (omega lx)
+multiply-ext (a ∷ x) [] z lx ly h = absurd (omega (lx, ly))
+multiply-ext (a ∷ x) (b ∷ y) [] lx ly h = absurd (omega lx)
+multiply-ext (a ∷ x) (b ∷ y) (c ∷ z) lx ly h =
+  ap₂ (λ d t. d ∷ t) (h 0 omega)
+    (multiply-ext x y z (omega lx) (omega ly) (λ i lt. h (suc i) (omega lt)))
+
+pub sample-NTT : (p : ParameterSet) (seed s : List ℕ) → length s ≡ 256
+  → MultiplyNTT (NTT (SampleInBall p seed)) (NTT s) ≡ NTT (negacyclic (SampleInBall p seed) s)
+sample-NTT p seed s ls =
+  let c = SampleInBall p seed in
+  let sparse = sample-sparse p seed in
+  let last = stage-end c s sparse.0 sparse.1 ls in
+  let z = negacyclic c s in
+  let lz = length-NTT z (length-negacyclic c s) in
+  multiply-ext (NTT c) (NTT s) (NTT z)
+    (length-NTT c sparse.0 ∙ sym lz) (length-NTT s ls ∙ sym lz)
+    (λ i lt.
+      let h = last i 0 (omega (lt, lz)) omega in
+      let index : 1 * i + 0 ≡ i = omega in
+      let step = ap (λ x. mul_q x (block (NTT s) 1 i 0)) h.0
+        ∙ product-scalar c (root 256 i) (block (NTT s) 1 i) ∙ sym h.1 in
+      rw index at step)
