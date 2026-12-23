@@ -18,7 +18,7 @@ from Rattle.fips202.specs.Fips202 use of_fn
 from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
 from Rattle.fips204.specs.Fips204 use
     add_q, sub_q, mul_q, zetas, neg_q, NTTInv, MatrixVectorNTT, MatrixVectorNTT_i, MatrixVectorNTT_j, AddNTT, MultiplyNTT,
-    vec_at, mat_at, zip_with
+    vec_at, mat_at, zip_with, vec_NTTInv
 from Rattle.mldsa.specs use zq, intt_bfly, MONT_R, MONT_R_INV, flatten, poly, changed_below, rowacc, matrix_of, units_bounded
 from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
@@ -306,3 +306,29 @@ pub length-poly : (p : PolynomialRingElement) → length p.simd_units ≡ 32
   → ((k : ℕ) (u : Coefficients) → get_elem? p.simd_units k ≡ Some u → length u.values ≡ 8)
   → length (poly p) ≡ 256
 length-poly p l32 each = coeffs-length p.simd_units each ∙ omega (l32)
+
+-- The matrix products in Algorithms 6 and 7 accumulate rows with a factor R⁻¹.
+pub rowacc-next : (M : List (List (List ℕ))) (v : List (List ℕ)) (i j : ℕ) (a b : List ℕ)
+  → mat_at M i j ≡ a → vec_at v j ≡ b
+  → AddNTT (map (λ x. mul_q x MONT_R_INV) (rowacc M v i j)) (map (λ x. mul_q x MONT_R_INV) (MultiplyNTT a b))
+    ≡ map (λ x. mul_q x MONT_R_INV) (rowacc M v i (j + 1))
+rowacc-next M v i j a b eM ev =
+  let nj : suc j ≡ j + 1 = omega in
+  zip-scale-add MONT_R_INV (rowacc M v i j) (MultiplyNTT a b)
+    ∙ ap (λ X. map (λ x. mul_q x MONT_R_INV) (AddNTT (rowacc M v i j) X)) (ap₂ MultiplyNTT (sym eM) (sym ev))
+    ∙ ap (λ n. map (λ x. mul_q x MONT_R_INV) (rowacc M v i n)) nj
+
+-- The operand the implementation supplies has 256 coefficients. Transport its length
+-- to the unscaled product to cancel the Montgomery factors under NTT⁻¹.
+pub invert-scaled : (w operand : List ℕ) → length operand ≡ 256
+  → operand ≡ map (λ x. mul_q x MONT_R_INV) w
+  → map (λ x. mul_q x MONT_R) (NTTInv operand) ≡ NTTInv w
+invert-scaled w operand len scaled =
+  ap (λ X. map (λ x. mul_q x MONT_R) (NTTInv X)) scaled
+    ∙ NTTInv-mont w (sym (length-map w (λ x. mul_q x MONT_R_INV)) ∙ sym (ap length scaled) ∙ len)
+
+pub inverse-row : (rows cols : ℕ) (M : List (List (List ℕ))) (v : List (List ℕ)) (k : ℕ) → k < rows
+  → vec_at (vec_NTTInv (MatrixVectorNTT rows cols M v)) k ≡ NTTInv (rowacc M v k cols)
+inverse-row rows cols M v k lt =
+  get_or-map_of_lt (MatrixVectorNTT rows cols M v) [] [] k NTTInv (omega (length-MatrixVectorNTT rows cols M v, lt))
+    ∙ ap NTTInv (MatrixVectorNTT-row rows cols M v k lt)
