@@ -1,7 +1,7 @@
-"""Check the ML-DSA Verify contracts against individual source changes.
+"""Check the ML-DSA Verify or KeyGen contracts against individual source changes.
 
 First run bazel run //mldsa:mldsa.dev -- --only ml_dsa_
-Then run python3 -I tools/plant_verify.py [--check]
+Then run python3 -I tools/plant_verify.py [--check] [--keygen]
 
 Each check uses the generated Rattle trial runner with its regular dependencies
 and a disposable copy of mldsa. The clean copy must pass first. A failed
@@ -62,9 +62,59 @@ for parameter_set in ("65", "87"):
     ))
 
 
-def trial(work, prefix):
+KEYGEN_PLANTS = [
+    ("matrix-add", "matrix.rt",
+     "&s1_s2[columns_in_a + i]", "&s1_s2[i]",
+     "matrix-compute_as1_plus_s2", "loop-i-2-preserved"),
+    ("round-high", "arithmetic.rt",
+     "(map specs.poly t1.new ≡ (fips.vec_Power2Round (map specs.poly t.old)).0)",
+     "(map specs.poly t1.new ≡ (fips.vec_Power2Round (map specs.poly t.old)).1)",
+     "arithmetic-power2round_vector", "returns-clause-twin"),
+    ("key-encoding", "encoding/signing_key.rt",
+     ".copy_from_slice(seed_signing);", ".copy_from_slice(seed_matrix);",
+     "encoding-signing_key-generate_serialized", "loop-i-init"),
+    ("eta-two-low", "simd/portable/sample.rt",
+     "let try_0_comp = try_0 < 15;", "let try_0_comp = try_0 < 14;",
+     "simd-portable-sample-rejection_sample_less_than_eta_equals_2", "loop-i-preserved"),
+    ("eta-four-high", "simd/portable/sample.rt",
+     "let try_1_comp = try_1 < 9;", "let try_1_comp = try_1 < 8;",
+     "simd-portable-sample-rejection_sample_less_than_eta_equals_4", "loop-i-preserved"),
+    ("separator", "sample.rt",
+     "out[65] = (domain_separator >> 8)", "out[65] = (domain_separator >> 9)",
+     "sample-add_error_domain_separator", "returns"),
+    ("stream", "sample.rt",
+     "add_error_domain_separator(seed, start_index + 2);", "add_error_domain_separator(seed, start_index + 1);",
+     "sample-sample_four_error_ring_elements", "returns-clause-twin"),
+    ("last-group", "samplex4.rt",
+     "(len - remainder) as u16, s1_s2", "0u16, s1_s2",
+     "samplex4-sample_s1_and_s2", "returns-clause-twin"),
+    ("dimensions", GENERIC,
+     "shake.absorb_final(&[p.rows_in_a as u8, p.columns_in_a as u8]);",
+     "shake.absorb_final(&[p.columns_in_a as u8, p.rows_in_a as u8]);",
+     "ml_dsa_generic-generate_key_pair", "returns-clause-twin"),
+    ("signing-seed", GENERIC,
+     "seed_for_signing,\n        verification_key,", "seed_for_a,\n        verification_key,",
+     "ml_dsa_generic-generate_key_pair", "returns-clause-twin"),
+]
+for parameter_set in ("65", "87"):
+    KEYGEN_PLANTS.append((
+        "seed-" + parameter_set, f"ml_dsa_{parameter_set}.rt",
+        "generate_key_pair(parameters(), randomness, signing_key, verification_key);",
+        "generate_key_pair(parameters(), [0u8; 32], signing_key, verification_key);",
+        f"ml_dsa_{parameter_set}-generate_key_pair", "returns-clause-twin",
+    ))
+
+
+def trial(work, *prefixes, local=False):
+    args = [RUNNER]
+    # The KeyGen mutations target individual contracts. Check the same
+    # functions on the clean copy, with callees checked in the full build.
+    if local:
+        args.append("--no-callees")
+    for prefix in prefixes:
+        args.extend(["--only", prefix])
     return subprocess.run(
-        [RUNNER, "--only", prefix], cwd=work / "_main",
+        args, cwd=work / "_main",
         env=dict(os.environ, RATTLE_DEV_STATE=str(work / "state")),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
@@ -75,8 +125,8 @@ def refused_at(output, prefix, goal):
     # points at a line in the declaration whose type no longer checks.
     if f"`{prefix}`" in output and re.search(rf"goal [^,]*{goal},", output):
         return True
-    declarations = (ROOT / "mldsa/proofs/VerifyCode.antt").read_text().splitlines()
-    for location in re.findall(r"--> mldsa/proofs/VerifyCode.antt:(\d+):", output):
+    for file, location in re.findall(r"--> (mldsa/proofs/\w+\.antt):(\d+):", output):
+        declarations = (ROOT / file).read_text().splitlines()
         for line in reversed(declarations[:int(location)]):
             if line.startswith("pub "):
                 if line.startswith(f"pub {prefix}-{goal} "):
@@ -88,12 +138,18 @@ def refused_at(output, prefix, goal):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="only check the patches")
+    parser.add_argument("--keygen", action="store_true", help="check the key generation contracts")
     args = parser.parse_args()
-    for name, file, old, *_ in PLANTS:
+    plants = KEYGEN_PLANTS if args.keygen else PLANTS
+    if args.keygen:
+        targets = [tuple(dict.fromkeys(plant[4] for plant in plants))]
+    else:
+        targets = [("ml_dsa_",), ("encoding-signature-deserialize",)]
+    for name, file, old, *_ in plants:
         if (ROOT / "mldsa/src" / file).read_text().count(old) != 1:
             raise SystemExit(f"{name} no longer matches exactly once in {file}")
     if args.check:
-        print(f"{len(PLANTS)} patches match")
+        print(f"{len(plants)} patches match")
         return
     if not (RUNFILES / "_main").is_dir():
         raise SystemExit("Run bazel run //mldsa:mldsa.dev -- --only ml_dsa_ first")
@@ -104,16 +160,16 @@ def main():
                 (work / directory.name).symlink_to(directory)
         shutil.copytree(ROOT / "mldsa", work / "_main/mldsa")
         (work / "_main/fips204").symlink_to(RUNFILES / "_main/fips204")
-        for prefix in ("ml_dsa_", "encoding-signature-deserialize"):
-            clean = trial(work, prefix)
+        for prefixes in targets:
+            clean = trial(work, *prefixes, local=args.keygen)
             if clean.returncode:
-                raise SystemExit(f"Clean trial failed for {prefix}\n{clean.stdout}")
+                raise SystemExit(f"Clean trial failed for {prefixes}\n{clean.stdout}")
         failures = []
-        for name, file, old, new, prefix, goal in PLANTS:
+        for name, file, old, new, prefix, goal in plants:
             path = work / "_main/mldsa/src" / file
             source = path.read_text()
             path.write_text(source.replace(old, new))
-            result = trial(work, prefix)
+            result = trial(work, prefix, local=args.keygen)
             path.write_text(source)
             if result.returncode != 1 or not refused_at(result.stdout, prefix, goal):
                 failures.append(name)

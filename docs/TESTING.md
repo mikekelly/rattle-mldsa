@@ -77,3 +77,7 @@ decoder that accepts repeated indices, and others) each failed the build, and so
 γ₂, M′ without the context's length, wrong counters in the signing loop and ExpandMask, the XOF
 read one bit late, and others) each failed its known answers
 ([SPEC-REVIEW.md](SPEC-REVIEW.md) has the table).
+
+[Key generation mutations](PROOFS.md#key-generation-mutations) exercise the samplers,
+seed expansion, polynomial operations, signing key encoding and both public
+entry points. Run them with `python3 -I tools/plant_verify.py --keygen`.

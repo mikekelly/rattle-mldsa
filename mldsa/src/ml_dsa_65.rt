@@ -7,7 +7,7 @@
 //! These follow libcrux's `generate_key_pair_mut`, `sign_mut` and `verify` (portable), which
 //! write into the caller's arrays; `sign_from_seed` is new: it expands the 32-byte seed to the
 //! key pair (as `generate_key_pair` does) and signs with that signing key. Verification is total.
-//! Generation and signing are `#[partial]` and `#[never_panics]`. Signing returns
+//! Key generation is total. Signing is `#[partial]` and `#[never_panics]`. Signing returns
 //! `ContextTooLongError` for a context longer than 255 bytes, `InvalidSigningKey` for a signing
 //! key whose s1 or s2 has a coefficient outside [-η, η] (a stricter policy than FIPS 204's; see
 //! docs/PORTING.md), and `RejectionSamplingError` if 814 attempts all fail (FIPS 204, Appendix
@@ -54,13 +54,13 @@ fn parameters() -> ParameterSet
 }
 
 /// Generate an ML-DSA-65 key pair from a 32-byte seed (FIPS 204, Algorithm 6, ML-DSA.KeyGen_internal).
-#[partial]
-#[never_panics]
 pub fn generate_key_pair(
     randomness: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
     signing_key: &mut [u8; SIGNING_KEY_SIZE],
     verification_key: &mut [u8; VERIFICATION_KEY_SIZE],
-) {
+)
+    ensures twin { (verification_key.new, signing_key.new) ≡ fips.KeyGen_internal fips.ML_DSA_65 randomness }
+{
     ml_dsa_generic::generate_key_pair(parameters(), randomness, signing_key, verification_key);
 }
 

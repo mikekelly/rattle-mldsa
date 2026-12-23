@@ -22,7 +22,9 @@ from Rattle.mldsa.specs use shake_at
 from Rattle.fips204.specs.Fips204 use H, BytesToBits, SampleInBall
 from native.List use length-drop
 from Rattle.mldsa.crate.proofs.RejTwin use block-byte-G, rej-accept, rej-reject, coef3, cftb, append-set, kept-set, G_from-between, length-between
-from Rattle.mldsa.specs use rej_row, xof_state
+from Rattle.mldsa.crate.proofs.EtaTwin use eta-full, H_from-between
+from Rattle.fips204.specs.Fips204 use RejBoundedPoly_loop
+from Rattle.mldsa.specs use eta_inv, eta_row, rej_row, xof_state
 from Rattle.fips204.specs.Fips204 use RejNTTPoly_loop, RejNTTPoly
 from Rattle.mldsa.specs use poly
 from native.List use take-append-drop, length-take_of_le
@@ -34,14 +36,12 @@ from Rattle.mldsa.specs use sib_measure, sib_inv, H_byte, H_from
 from native.List use get_elem?, set, lengths, replicate
 from Rattle.mldsa.crate.needs use
     sample-inside_out_shuffle-loop-i-preserved-goal,
-    sample-sample_four_error_ring_elements-loop-done0-init-goal,
     sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved-goal,
     sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved-goal,
     sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done0-requires-goal,
     sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done1-requires-goal,
     sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requires-goal,
     sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires-goal,
-    sample-sample_four_error_ring_elements-loop-i-preserved-goal,
     sample-sample_mask_vector-returns-clause-unnamed-2-goal,
     sample-sample_challenge_ring_element-inside_out_shuffle-done-requires-goal,
     samplex4-matrix_flat-loop-start_index-init-goal,
@@ -58,53 +58,185 @@ from Rattle.mldsa.crate.needs use
 pub sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved {𝓁} : sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved-goal {𝓁}
 sample-rejection_sample_less_than_eta_equals_2-loop-i-preserved known =
   let inv = known.loop-i.invariant in
-  elim known.if-not-done.branch [
-    inl way ↦
-      let s = known.loop-i.sampled_coefficients in
-      let lend = way.index.ensures.value in
-      let call = way.rejection_sample_less_than_eta_equals_2-sampled.ensures.value in
-      let kept : kept_or_in (neg_ℤ (pos 2)) (pos 2) (drop s known.loop-i.out) way.borrow.new = rw (← lend.0) call.1 in
-      let out_is : known.if-not-done.out ≡ take s known.loop-i.out ++ way.borrow.new =
-        way.out-is ∙ lend.1 ∙ ap (λ x. take s known.loop-i.out ++ x) way.end-value in
-      let few : way.rejection_sample_less_than_eta_equals_2-sampled.result ≤ 8 = grind (call.0, known.index-random_bytes.ensures.value, lengths) in
-      ( λ not_done. elim way.if-sampled_coefficients-ge256.branch [
-          inl full ↦ absurd (grind (not_done, way.done-is, full.done-is))
-        | inr short ↦ omega (way.sampled_coefficients-is, short.if-sampled_coefficients-ge256.is)
+  let i = known.loop-i.i in
+  let s = known.loop-i.sampled_coefficients in
+  let u = known.loop-i.units in
+  let out = known.loop-i.out in
+  let rnd = known.args.randomness.now in
+  let F = known.if-not-done in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.loop-i-test.is, known.ranges-loop-i.i-end, known.wide_words.address_space)) in
+  elim F.branch [
+    | inl way ↦
+        let nd : known.loop-i.done ≡ false = way.if-not-done.is in
+        let lt : s < 256 = inv.0 nd in
+        let U = way.if-units-ge4611686018427387904 in
+        elim U.branch [
+          | inl cap ↦
+              let es : F.sampled_coefficients ≡ s = way.sampled_coefficients-is ∙ cap.sampled_coefficients-is in
+              let eu : F.units ≡ u = way.units-is ∙ cap.units-is in
+              let eo : F.out ≡ out = way.out-is ∙ cap.out-is in
+              let ed : F.done ≡ true = way.done-is ∙ cap.done-is in
+              rw (known.wide_words.address_space, next, es, eu, eo, ed)
+                ( λ f. absurd (grind f)
+                , inv.1, inv.2, inv.3
+                , λ f. absurd (grind f)
+                , λ p ep ρ T hr h0.
+                    let prev = inv.5 p ep ρ T hr h0 in
+                    let fz : fuel ≡ 2 ^ 64 = refl in
+                    let z : 0 ≡ fuel - 4 * u = omega (fz, cap.if-units-ge4611686018427387904.is) in
+                    ( prev.0
+                    , λ _. ap (λ f. RejBoundedPoly_loop f p (xof_state 136 ρ (4 * u)) (eta_row s out)) z ∙ prev.0 )
+                )
+          | inr go ↦
+              let lend = go.index.ensures.value in
+              let call = go.rejection_sample_less_than_eta_equals_2-sampled in
+              let r = call.result in
+              let bytes = known.index-random_bytes.result.now in
+              let lr : length bytes ≡ 4 =
+                ap length known.index-random_bytes.ensures.value
+                  ∙ length-between rnd (i * 4) (i * 4 + 4) (omega (known.loop-i-test.is, known.len.ensures.value)) ∙ omega in
+              let few : r ≤ 8 = omega (call.ensures.value.0, lr) in
+              let kept : kept_or_in (neg_ℤ (pos 2)) (pos 2) (drop s out) go.borrow.new = rw (← lend.0) call.ensures.value.1 in
+              let out_is : F.out ≡ take s out ++ go.borrow.new =
+                way.out-is ∙ go.out-is ∙ lend.1 ∙ ap (λ x. take s out ++ x) go.end-value in
+              let es : F.sampled_coefficients ≡ s + r = way.sampled_coefficients-is ∙ go.sampled_coefficients-is in
+              let eu : F.units ≡ u + 1 = way.units-is ∙ go.units-is in
+              let ul : u < 2 ^ 62 = omega go.if-units-ge4611686018427387904.is in
+              let G = go.if-sampled_coefficients-ge256 in
+              let ed : F.done ≡ G.done = way.done-is ∙ go.done-is in
+              rw (known.wide_words.address_space, next, es, eu)
+                ( λ f. elim G.branch [
+                      | inl full ↦ absurd (grind (f, ed, full.done-is))
+                      | inr short ↦ short.if-sampled_coefficients-ge256.is
+                    ]
+                , omega (lt, few)
+                , rw out_is (bounded-lend-from 2 out go.borrow.new s inv.2 kept)
+                , λ _. omega ul
+                , λ f. omega (inv.4 nd)
+                , λ p ep ρ T hr h0.
+                    let prev = inv.5 p ep ρ T hr h0 in
+                    let u0 = known.args.units.old in
+                    let eq_u : u ≡ u0 + i = inv.4 nd in
+                    let q = 4 * u in
+                    let hb : bytes ≡ H_from ρ q (length bytes) =
+                      known.index-random_bytes.ensures.value ∙ ap (λ L. between L (i * 4) (i * 4 + 4)) hr
+                        ∙ H_from-between ρ (4 * u0) (length rnd) (i * 4) (i * 4 + 4) (omega) (omega (known.loop-i-test.is, known.len.ensures.value))
+                        ∙ ap₂ (H_from ρ) (omega eq_u) (omega lr) in
+                    let ls : length (take s out) ≡ s = length-take_of_le s out (omega (inv.1, known.ranges-loop-i.out-length)) in
+                    let whole : take s out ++ go.index.result.old ≡ out = ap (λ x. take s out ++ x) lend.0 ∙ take-append-drop s out in
+                    let h1 : eta_inv p ρ T q s (take s out ++ go.index.result.old) = subst (λ L. eta_inv p ρ T q s L) (sym whole) prev.0 in
+                    let fl : q + length bytes ≤ fuel = let fz : fuel ≡ 2 ^ 64 = refl in omega (fz, ul, lr) in
+                    let step = call.ensures.twin p ep ρ T q s (take s out) ls hb fl h1 in
+                    let eq_q : q + length bytes ≡ 4 * (u + 1) = omega lr in
+                    let now_inv : eta_inv p ρ T (4 * (u + 1)) (s + r) F.out =
+                      subst (λ L. eta_inv p ρ T (4 * (u + 1)) (s + r) L) (sym out_is)
+                        (subst (λ X. eta_inv p ρ T X (s + r) (take s out ++ go.borrow.new)) eq_q step) in
+                    ( now_inv
+                    , λ d. elim G.branch [
+                          | inl full ↦ eta-full p ρ T (4 * (u + 1)) (s + r) F.out full.if-sampled_coefficients-ge256.is now_inv
+                          | inr short ↦ absurd (grind (d, ed, short.done-is, nd))
+                        ] )
+                )
         ]
-      , omega (way.sampled_coefficients-is, few, inv.0 way.if-not-done.is)
-      , rw out_is (bounded-lend-from 2 known.loop-i.out way.borrow.new s inv.2 kept)
-      )
-  | inr way ↦
-      ( λ not_done. omega (inv.0 (grind (not_done, way.done-is)), way.sampled_coefficients-is)
-      , rw way.sampled_coefficients-is inv.1
-      , rw way.out-is inv.2
-      )
+    | inr way ↦
+        let dn : known.loop-i.done ≡ true = way.if-not-done.is in
+        rw (known.wide_words.address_space, next, way.sampled_coefficients-is, way.units-is, way.out-is, way.done-is)
+          ( λ f. absurd (grind (f, dn))
+          , inv.1, inv.2, inv.3
+          , λ f. absurd (grind (f, dn))
+          , inv.5 )
   ]
 
 pub sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved {𝓁} : sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved-goal {𝓁}
 sample-rejection_sample_less_than_eta_equals_4-loop-i-preserved known =
   let inv = known.loop-i.invariant in
-  elim known.if-not-done.branch [
-    inl way ↦
-      let s = known.loop-i.sampled_coefficients in
-      let lend = way.index.ensures.value in
-      let call = way.rejection_sample_less_than_eta_equals_4-sampled.ensures.value in
-      let kept : kept_or_in (neg_ℤ (pos 4)) (pos 4) (drop s known.loop-i.out) way.borrow.new = rw (← lend.0) call.1 in
-      let out_is : known.if-not-done.out ≡ take s known.loop-i.out ++ way.borrow.new =
-        way.out-is ∙ lend.1 ∙ ap (λ x. take s known.loop-i.out ++ x) way.end-value in
-      let few : way.rejection_sample_less_than_eta_equals_4-sampled.result ≤ 8 = grind (call.0, known.index-random_bytes.ensures.value, lengths) in
-      ( λ not_done. elim way.if-sampled_coefficients-ge256.branch [
-          inl full ↦ absurd (grind (not_done, way.done-is, full.done-is))
-        | inr short ↦ omega (way.sampled_coefficients-is, short.if-sampled_coefficients-ge256.is)
+  let i = known.loop-i.i in
+  let s = known.loop-i.sampled_coefficients in
+  let u = known.loop-i.units in
+  let out = known.loop-i.out in
+  let rnd = known.args.randomness.now in
+  let F = known.if-not-done in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.loop-i-test.is, known.ranges-loop-i.i-end, known.wide_words.address_space)) in
+  elim F.branch [
+    | inl way ↦
+        let nd : known.loop-i.done ≡ false = way.if-not-done.is in
+        let lt : s < 256 = inv.0 nd in
+        let U = way.if-units-ge4611686018427387904 in
+        elim U.branch [
+          | inl cap ↦
+              let es : F.sampled_coefficients ≡ s = way.sampled_coefficients-is ∙ cap.sampled_coefficients-is in
+              let eu : F.units ≡ u = way.units-is ∙ cap.units-is in
+              let eo : F.out ≡ out = way.out-is ∙ cap.out-is in
+              let ed : F.done ≡ true = way.done-is ∙ cap.done-is in
+              rw (known.wide_words.address_space, next, es, eu, eo, ed)
+                ( λ f. absurd (grind f)
+                , inv.1, inv.2, inv.3
+                , λ f. absurd (grind f)
+                , λ p ep ρ T hr h0.
+                    let prev = inv.5 p ep ρ T hr h0 in
+                    let fz : fuel ≡ 2 ^ 64 = refl in
+                    let z : 0 ≡ fuel - 4 * u = omega (fz, cap.if-units-ge4611686018427387904.is) in
+                    ( prev.0
+                    , λ _. ap (λ f. RejBoundedPoly_loop f p (xof_state 136 ρ (4 * u)) (eta_row s out)) z ∙ prev.0 )
+                )
+          | inr go ↦
+              let lend = go.index.ensures.value in
+              let call = go.rejection_sample_less_than_eta_equals_4-sampled in
+              let r = call.result in
+              let bytes = known.index-random_bytes.result.now in
+              let lr : length bytes ≡ 4 =
+                ap length known.index-random_bytes.ensures.value
+                  ∙ length-between rnd (i * 4) (i * 4 + 4) (omega (known.loop-i-test.is, known.len.ensures.value)) ∙ omega in
+              let few : r ≤ 8 = omega (call.ensures.value.0, lr) in
+              let kept : kept_or_in (neg_ℤ (pos 4)) (pos 4) (drop s out) go.borrow.new = rw (← lend.0) call.ensures.value.1 in
+              let out_is : F.out ≡ take s out ++ go.borrow.new =
+                way.out-is ∙ go.out-is ∙ lend.1 ∙ ap (λ x. take s out ++ x) go.end-value in
+              let es : F.sampled_coefficients ≡ s + r = way.sampled_coefficients-is ∙ go.sampled_coefficients-is in
+              let eu : F.units ≡ u + 1 = way.units-is ∙ go.units-is in
+              let ul : u < 2 ^ 62 = omega go.if-units-ge4611686018427387904.is in
+              let G = go.if-sampled_coefficients-ge256 in
+              let ed : F.done ≡ G.done = way.done-is ∙ go.done-is in
+              rw (known.wide_words.address_space, next, es, eu)
+                ( λ f. elim G.branch [
+                      | inl full ↦ absurd (grind (f, ed, full.done-is))
+                      | inr short ↦ short.if-sampled_coefficients-ge256.is
+                    ]
+                , omega (lt, few)
+                , rw out_is (bounded-lend-from 4 out go.borrow.new s inv.2 kept)
+                , λ _. omega ul
+                , λ f. omega (inv.4 nd)
+                , λ p ep ρ T hr h0.
+                    let prev = inv.5 p ep ρ T hr h0 in
+                    let u0 = known.args.units.old in
+                    let eq_u : u ≡ u0 + i = inv.4 nd in
+                    let q = 4 * u in
+                    let hb : bytes ≡ H_from ρ q (length bytes) =
+                      known.index-random_bytes.ensures.value ∙ ap (λ L. between L (i * 4) (i * 4 + 4)) hr
+                        ∙ H_from-between ρ (4 * u0) (length rnd) (i * 4) (i * 4 + 4) (omega) (omega (known.loop-i-test.is, known.len.ensures.value))
+                        ∙ ap₂ (H_from ρ) (omega eq_u) (omega lr) in
+                    let ls : length (take s out) ≡ s = length-take_of_le s out (omega (inv.1, known.ranges-loop-i.out-length)) in
+                    let whole : take s out ++ go.index.result.old ≡ out = ap (λ x. take s out ++ x) lend.0 ∙ take-append-drop s out in
+                    let h1 : eta_inv p ρ T q s (take s out ++ go.index.result.old) = subst (λ L. eta_inv p ρ T q s L) (sym whole) prev.0 in
+                    let fl : q + length bytes ≤ fuel = let fz : fuel ≡ 2 ^ 64 = refl in omega (fz, ul, lr) in
+                    let step = call.ensures.twin p ep ρ T q s (take s out) ls hb fl h1 in
+                    let eq_q : q + length bytes ≡ 4 * (u + 1) = omega lr in
+                    let now_inv : eta_inv p ρ T (4 * (u + 1)) (s + r) F.out =
+                      subst (λ L. eta_inv p ρ T (4 * (u + 1)) (s + r) L) (sym out_is)
+                        (subst (λ X. eta_inv p ρ T X (s + r) (take s out ++ go.borrow.new)) eq_q step) in
+                    ( now_inv
+                    , λ d. elim G.branch [
+                          | inl full ↦ eta-full p ρ T (4 * (u + 1)) (s + r) F.out full.if-sampled_coefficients-ge256.is now_inv
+                          | inr short ↦ absurd (grind (d, ed, short.done-is, nd))
+                        ] )
+                )
         ]
-      , omega (way.sampled_coefficients-is, few, inv.0 way.if-not-done.is)
-      , rw out_is (bounded-lend-from 4 known.loop-i.out way.borrow.new s inv.2 kept)
-      )
-  | inr way ↦
-      ( λ not_done. omega (inv.0 (grind (not_done, way.done-is)), way.sampled_coefficients-is)
-      , rw way.sampled_coefficients-is inv.1
-      , rw way.out-is inv.2
-      )
+    | inr way ↦
+        let dn : known.loop-i.done ≡ true = way.if-not-done.is in
+        rw (known.wide_words.address_space, next, way.sampled_coefficients-is, way.units-is, way.out-is, way.done-is)
+          ( λ f. absurd (grind (f, dn))
+          , inv.1, inv.2, inv.3
+          , λ f. absurd (grind (f, dn))
+          , inv.5 )
   ]
 
 zero-out : (b k : ℕ) (r : List ℤ) → get_elem? (replicate 4 (replicate 263 (pos 0))) k ≡ Some r → bounded b r
@@ -125,17 +257,6 @@ sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done2-requ
 pub sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires {𝓁} : sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires-goal {𝓁}
 sample-sample_four_error_ring_elements-rejection_sample_less_than_eta-done3-requires known =
   (omega, zero-out _ 3 _ (at-unwritten _ 0 3 _ (omega) (at-unwritten _ 1 3 _ (omega) (at-unwritten _ 2 3 _ (omega) known.element-out-4.is))))
-
-pub sample-sample_four_error_ring_elements-loop-i-preserved {𝓁} : sample-sample_four_error_ring_elements-loop-i-preserved-goal {𝓁}
-sample-sample_four_error_ring_elements-loop-i-preserved known =
-  let inv = known.loop-i.invariant in
-  let b = known.args.eta in
-  let row_ok = known.loop-done0.invariant.5 (known.loop-i.i % 4) known.element-out-5.value known.element-out-5.is in
-  let units = units_ranged-from-array _ _ known.element-out-5.value known.borrow-from_i32_array.new.simd_units
-    row_ok known.from_i32_array.ensures.value in
-  ( grind (lengths, inv.0)
-  , polys_bounded-set _ known.loop-i.re known.loop-i.i _ inv.1 units
-  )
 
 pub sample-sample_mask_vector-returns-clause-unnamed-2 {𝓁} : sample-sample_mask_vector-returns-clause-unnamed-2-goal {𝓁}
 sample-sample_mask_vector-returns-clause-unnamed-2 known =
@@ -292,17 +413,6 @@ out4-bounded b r0 r1 r2 r3 h0 h1 h2 h3 k r at =
               ]
         ]
   ]
-
-pub sample-sample_four_error_ring_elements-loop-done0-init {𝓁} : sample-sample_four_error_ring_elements-loop-done0-init-goal {𝓁}
-sample-sample_four_error_ring_elements-loop-done0-init known =
-  let e0 = known.rejection_sample_less_than_eta-done0.ensures.value in
-  let e1 = known.rejection_sample_less_than_eta-done1.ensures.value in
-  let e2 = known.rejection_sample_less_than_eta-done2.ensures.value in
-  let e3 = known.rejection_sample_less_than_eta-done3.ensures.value in
-  ( e0.0, e1.0, e2.0, e3.0
-  , grind only (lengths)
-  , out4-bounded _ _ _ _ _ e0.1 e1.1 e2.1 e3.1
-  )
 
 pub ranged-set : (lo hi : ℤ) (xs : List ℤ) (k : ℕ) (v : ℤ) → ranged lo hi xs → in_range lo hi v → ranged lo hi (set xs k v)
 ranged-set lo hi xs k v r h j w at =

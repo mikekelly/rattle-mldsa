@@ -28,6 +28,8 @@ pub mod MatrixTwin
 pub mod SampleTwin
 pub mod RejTwin
 pub mod RejCode
+pub mod EtaTwin
+pub mod EtaCode
 pub mod HintTwin
 pub mod VerifyTwin
 pub mod VerifyCode

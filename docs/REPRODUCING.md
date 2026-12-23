@@ -34,13 +34,13 @@ echo "accumulate 87 10000" | bazel-bin/cli/mldsacli    # 80a8cf39…
 The first build also checks the proofs of Rattle's standard library and of rattle-sha3: about
 3 minutes on 8 cores for us. After that, a change to `mldsa` rechecks it in under a minute.
 `bazel build //...` builds everything, the known answers among them: from a fresh clone, 12
-minutes on 8 cores for us. On 23 December 2026, `bazel build --jobs=1 //...` passed all eight targets
+minutes on 8 cores for us. At the earlier Verify milestone on 23 December 2026, `bazel build --jobs=1 //...` passed all eight targets
 with the shared cache, including the 129 known answers and the driver's verdict.
-The driver has SHA-256
+That milestone's driver had SHA-256
 `4c33e2082a4fee0825bbfb41be0f2bfa8fb74d6a2978c1c73b15b9a0e452fbb2`,
 unchanged from `6982375`. The Rattle compiler and rattle-sha3 pins are those above.
 
-At this build both Python suites passed. `tests/vectors.py` checked 485 requests
+At that build both Python suites passed. `tests/vectors.py` checked 485 requests
 for ML-DSA-65 and 498 for ML-DSA-87. `tests/openssl.py` passed 1,050 checks with
 OpenSSL 3.5.5, 25 rounds per set and seed 1. [TESTING.md](TESTING.md) lists the
 counts and exclusions by suite.
@@ -61,4 +61,27 @@ proof. A trial gives no verdict. The verdict comes from the full build above.
 ```sh
 bazel run //mldsa:mldsa.dev -- --only ml_dsa_
 python3 -I tools/plant_verify.py
+```
+
+## Checking the key generation contracts
+
+Prepare the trial runner with the same Bazel command as above. Then run
+`python3 -I tools/plant_verify.py --keygen` for twelve individual changes in
+a disposable copy. The script checks the affected functions against their
+callees' contracts. The full build checks those callees and gives the verdict.
+
+The KeyGen branch passed a focused trial of the changed functions, including
+both public entry points. The command below uses the trial runner from
+the root of its runfiles. This intermediate check gives no driver verdict.
+The full build, tests and mutation results belong to the integrated revision.
+
+```sh
+runner="$PWD/bazel-bin/mldsa/mldsa.dev"
+(cd "$runner.runfiles/_main" && "$runner" --no-callees \
+  --only sample-sample_four --only sample-rejection_sample_less_than_eta \
+  --only simd-portable-sample-rejection_sample_less_than_eta \
+  --only samplex4-sample_s1 --only sample-add_error \
+  --only ml_dsa_generic-generate_key_pair --only ml_dsa_65-generate_key_pair \
+  --only ml_dsa_87-generate_key_pair --only arithmetic-power2round_vector \
+  --only matrix-compute_as1_plus_s2 --only encoding-signing_key-generate_serialized)
 ```

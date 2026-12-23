@@ -1,9 +1,9 @@
-# Functional proofs of Verify and its kernels against the FIPS 204 twin
+# Functional proofs of KeyGen, Verify and their kernels against the FIPS 204 twin
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
-and totality except for RejBoundedPoly, its callers and signing. The verification functions,
+and totality except for signing. The key generation and verification functions,
 arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
-arithmetic on polynomials, the encodings of public keys and signatures and the decoding of s₁ and
+arithmetic on polynomials, the encodings of both keys and signatures and the decoding of s₁ and
 s₂ have functional contracts that cite the
 FIPS 204 twin, `fips204/specs/Fips204.antt` (imported in each `.rt` file
 as `fips`), as rattle-mlkem's kernels cite the FIPS 203 twin. Each is proved for every input that
@@ -341,6 +341,60 @@ The verification functions are total. Their two rejection samplers use the
 twin's 2^64 bounds. The connection of that bounded twin to the standard's
 unbounded samplers remains a review claim ([SPEC-REVIEW.md](SPEC-REVIEW.md)).
 
+## Key generation
+
+Both public `generate_key_pair` contracts equate the pair of output buffers
+`(verification_key.new, signing_key.new)` with `KeyGen_internal` of the same
+32-byte ξ and the corresponding ML-DSA-65 or ML-DSA-87 parameter set. The
+contract is independent of the buffers' previous contents. The generic
+function states this for any matching set. The caller supplies ξ.
+
+### RejBoundedPoly and ExpandS
+
+`EtaTwin.antt` and `EtaCode.antt` prove the connection to Algorithms 15 and
+31. A byte from SHAKE256 gives two candidates, low nibble first. For η = 2,
+`eta-two` proves that the multiply and shift by seven produce the reduction
+modulo five for an accepted candidate. For η = 4, `eta-four` gives the
+residue of the signed subtraction. The `half-yes` and `half-no` lemmas track
+the sample count and the entire polynomial across a write or rejection.
+The code can accept more than 256 coefficients before finishing a SIMD unit.
+The twin sees the first 256, including when the low nibble completes the
+polynomial and the code writes the high nibble into scratch space.
+
+`eta-byte` combines the two half-byte decisions with a one-byte XOF squeeze.
+`Sampling.antt` relates each four-byte unit to the same part of SHAKE256's
+stream. Each stream has its own counter, with at most 2^62 units, exactly
+the twin's 2^64 bytes. At exhaustion the twin returns the buffer so far,
+including any remaining zeros. The four-stream loop decreases the sum of
+`eta_measure` for the four streams. A completed stream can be squeezed again
+while another still needs bytes, with no change to its result.
+
+`add_error_domain_separator` appends the two little-endian bytes of the
+counter to a 64-byte seed. Each call to `sample_four_error_ring_elements`
+extends the established prefix from an aligned counter by up to four entries.
+`samplex4::sample_s1_and_s2` covers the final partial group too. Its `twin`
+clause gives both vectors of ExpandS (Algorithm 33), with s₂ starting at ℓ.
+
+### Algorithm 6
+
+`Generic.antt` proves the SHAKE256 input ξ ‖ k ‖ ℓ and the split into ρ,
+ρ′ and K. The proof combines ExpandA and ExpandS with the NTT loop on s₁
+and the following functional clauses.
+
+- `compute_as1_plus_s2` gives step 5. `Matrix.antt` keeps the unread matrix
+  entries intact and tracks the Montgomery factor in each partial row
+  sum. The inverse transform cancels the factor before the addition of s₂.
+- `power2round_vector` gives both vectors of step 6 in the twin's order,
+  t₁ and t₀. `Vectors.antt` lifts the unit contract through both loops.
+- The verification key encoder gives pkEncode. The signing key encoder
+  `encoding::signing_key::generate_serialized` gives skEncode (Algorithm 24),
+  including tr = H(pk, 64). `PolyCodec.antt` joins ρ, K and tr to the
+  encodings of s₁, s₂ and t₀.
+
+`keygen-join` then identifies both complete byte strings with the result of
+the twin. Key generation is total under the twin's sampler bounds. Agreement
+with the standard's unbounded loops still depends on finishing within them.
+
 ## Bugs planted to show that the contracts can fail
 
 Each change below was made by hand, checked with `bazel run //mldsa:mldsa.dev -- --only …`, refused,
@@ -393,16 +447,32 @@ The verification code and the standard's twin in the checkout stay unchanged.
 | State `params_of` for the other parameter set, once per set | Both `parameters` functions' `returns-clause-twin` |
 | Switch the message and context arguments, once per set | Both public `verify` functions' `returns-clause-twin` |
 
+### Key generation mutations
+
+`tools/plant_verify.py --keygen` checks the unchanged functions first,
+then changes one expression at a time in a disposable copy. The script
+requires a refusal at the indicated goal or its handwritten answer.
+
+| Change in the copy | Expected refusal |
+|---|---|
+| Use s₁ instead of s₂ for the final addition | `compute_as1_plus_s2` second outer loop invariant |
+| State the high vector contract with the low projection | `power2round_vector` return |
+| Write ρ in place of K | `signing_key::generate_serialized` first loop initialization |
+| Refuse low nibble 14 for η = 2 or high nibble 8 for η = 4, separately | Each portable kernel's loop invariant |
+| Shift the high counter byte by nine | `add_error_domain_separator` return |
+| Give the third stream the second counter | `sample_four_error_ring_elements` return |
+| Restart the final group at zero | `sample_s1_and_s2` return |
+| Swap k and ℓ in the seed expansion | Generic `generate_key_pair` return |
+| Give the signing key encoder ρ in place of K | Generic `generate_key_pair` return |
+| Ignore the caller's seed, once per set | Both public `generate_key_pair` returns |
+
 ## What is not proved
 
 - **MakeHint.** `compute_one_hint(low, high)` takes w₀ − cs₂ + ct₀ and w₁, the alternative form of
   the hint of the Dilithium specification, not FIPS 204's MakeHint(z, r) = [[HighBits(r) ≠
   HighBits(r + z)]]. They agree only under the bounds that signing ensures (‖cs₂‖∞ ≤ β,
   ‖ct₀‖∞ < γ₂, ‖r₀‖∞ < γ₂ − β); that argument is not formalized here.
-- **skEncode and skDecode** as wholes. The polynomial encodings of s₁, s₂ and t₀
-  are proved. skEncode also hashes pk for tr and the signer decodes t₀ straight into
-  the NTT.
-- **RejBoundedPoly, ExpandMask, key generation and signing** as whole operations
-  remain tested only.
-- **Vector-level Power2Round and Decompose** have per-coefficient contracts through
-  the unit functions, with no contract for the vector as a whole.
+- **skDecode** as a whole. The signer decodes t₀ straight into the NTT.
+- **ExpandMask and signing** as whole operations remain tested only.
+- **Vector-level Decompose** has a per-coefficient contract through the unit
+  functions, with no contract for the vector as a whole.

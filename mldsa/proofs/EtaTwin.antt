@@ -1,0 +1,239 @@
+-- RejBoundedPoly (Algorithm 31), one stream byte at a time.
+
+from Rattle.fips204.specs.Fips204 use H
+from Rattle.mldsa.specs use H_from
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.sha3.specs.Lemmas.Output use output-prefix
+from Rattle.mldsa.crate.proofs.Shake use output-H
+
+from Rattle.fips204.specs.Fips204 use RejBoundedPoly, XOF_Absorb, XOF_Init
+from native.List use replicate, take-replicate, get_or-set_same, get_or-set-ne
+from Rattle.sha3.types use sponge-KeccakState as KeccakState
+from Rattle.mldsa.specs use eta_stream, eta_measure, rows_ranged, bounded, shake_at
+from Rattle.mldsa.crate.proofs.SampleTwin use zeros-zq
+from Rattle.mldsa.crate.proofs.Shake use xof-absorb
+from Rattle.mldsa.crate.proofs.RejTwin use get_or-of-elem-L, bool-cases
+from Rattle.mldsa.crate.proofs.Lemmas use rows_ranged-set
+from RattleIntegers.Integer use neg_ℤ
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from std.Option use some, none
+from native.List use get_elem?, get_or, get_or-drop, set, take-set, take-set_of_le, map-set, length-set, drop-take, drop-drop, length-drop, length-take_of_le
+from Rattle.fips204.specs.Fips204 use ParameterSet, RejBoundedPoly_loop, accept, fuel, η, CoeffFromHalfByte, XOF_Squeeze, H_rate
+from Rattle.sha3.specs.Sponge use output
+from Rattle.mldsa.specs use eta_inv, eta_row, rej_row, zq, xof_state, H_byte
+from Rattle.mldsa.crate.proofs.Shake use xof-squeeze
+from Rattle.mldsa.crate.proofs.SampleTwin use byte1
+from Rattle.mldsa.crate.proofs.RejTwin use append-set
+from Rattle.mldsa.crate.proofs.Twin use zq-sub
+from RattleIntegers.Integer use floor_div
+from RattleIntegers.Proofs.Integer use integers
+
+-- Both halves use the same guarded update. For a full polynomial the guard
+-- discards any writes the code made in its scratch area.
+abbrev pub half : ParameterSet → ℕ → ℕ × List ℕ → ℕ × List ℕ
+half p b ja = cond (ltb ja.0 256) (accept (CoeffFromHalfByte p b) ja) ja
+
+abbrev pub half_step : ParameterSet → ℕ → ℕ → List ℤ → ℕ → List ℤ → Type 0
+half_step p b j L j' L' = (s : ℕ) (pre : List ℤ) → length pre ≡ s
+  → half p b (eta_row (s + j) (pre ++ L)) ≡ eta_row (s + j') (pre ++ L')
+
+pub half-no : (p : ParameterSet) (b j : ℕ) (L : List ℤ) → CoeffFromHalfByte p b ≡ none
+  → half_step p b j L j L
+half-no p b j L n s pre len =
+  let ja = eta_row (s + j) (pre ++ L) in
+  ap (λ o. cond (ltb ja.0 256) (accept o ja) ja) n ∙ grind_qf
+
+pub half-yes : (p : ParameterSet) (b j : ℕ) (L : List ℤ) (v : ℤ)
+  → CoeffFromHalfByte p b ≡ some (zq v) → half_step p b j L (j + 1) (set L j v)
+half-yes p b j L v a s pre len =
+  let n = s + j in
+  let out = pre ++ L in
+  let w : set out n v ≡ pre ++ set L j v =
+    ap (λ i. set out (i + j) v) (sym len) ∙ sym (append-set pre L j v) in
+  let cases : (n < 256) ⊎ (256 ≤ n) = omega in
+  elim cases [
+    | inl lt ↦
+        let c : ltb (min 256 n) 256 ≡ true = grind lt in
+        let r : rej_row (set out n v) ≡ set (rej_row out) n (zq v) =
+          ap (map zq) (take-set 256 out n v) ∙ map-set zq (take 256 out) n v in
+        let i : suc (min 256 n) ≡ min 256 (s + (j + 1)) = omega lt in
+        let j0 : min 256 n ≡ n = omega lt in
+        rw (c, a)
+          (ap₂ (λ k R. (k, R)) i
+             (ap (λ k. set (rej_row out) k (zq v)) j0 ∙ sym r ∙ ap rej_row w))
+    | inr ge ↦
+        let c : ltb (min 256 n) 256 ≡ false = grind ge in
+        let i : min 256 n ≡ min 256 (s + (j + 1)) = omega ge in
+        rw c (ap₂ (λ k R. (k, R)) i
+             (sym (ap (map zq) (take-set_of_le 256 out n v ge)) ∙ ap rej_row w))
+  ]
+
+pub eta-unfold : (m : ℕ) (p : ParameterSet) (ρ : List ℕ) (q : ℕ) (ja : ℕ × List ℕ)
+  → RejBoundedPoly_loop (suc m) p (xof_state 136 ρ q) ja
+      ≡ RejBoundedPoly_loop m p (xof_state 136 ρ (q + 1))
+          (half p (H_byte ρ q / 16) (half p (H_byte ρ q % 16) ja))
+eta-unfold m p ρ q ja =
+  let X = xof_state 136 ρ (q + 1) in
+  let L = drop q (output 136 31 ρ (q + 1)) in
+  let sq : XOF_Squeeze H_rate (xof_state 136 ρ q) 1 ≡ (X, L) = xof-squeeze 136 ρ q 1 (omega) (omega) (omega) in
+  let cases : (ja.0 < 256) ⊎ (256 ≤ ja.0) = omega in
+  elim cases [
+    | inl lt ↦
+      let c : ltb ja.0 256 ≡ true = grind lt in
+      rw c
+        (ap (λ r. RejBoundedPoly_loop m p r.0
+                (half p (get_or r.1 0 0 / 16) (accept (CoeffFromHalfByte p (get_or r.1 0 0 % 16)) ja))) sq
+          ∙ ap (λ z. RejBoundedPoly_loop m p X
+                (half p (z / 16) (accept (CoeffFromHalfByte p (z % 16)) ja))) (byte1 ρ q))
+    | inr ge ↦
+      let c : ltb ja.0 256 ≡ false = grind ge in
+      rw (c, c) (sym (end m p X ja c))
+  ]
+  where
+    end : (i : ℕ) (p : ParameterSet) (X : _) (ja : ℕ × List ℕ) → ltb ja.0 256 ≡ false
+      → RejBoundedPoly_loop i p X ja ≡ ja.1
+    end zero p X ja c = refl
+    end (suc i) p X ja c = rw c refl
+
+pub eta-byte : (p : ParameterSet) (ρ T : List ℕ) (q s b i j k : ℕ) (pre L L' L'' : List ℤ)
+  → q < fuel → length pre ≡ s → b ≡ H_byte ρ q
+  → half_step p (b % 16) i L j L' → half_step p (b / 16) j L' k L''
+  → eta_inv p ρ T q (s + i) (pre ++ L)
+  → eta_inv p ρ T (q + 1) (s + k) (pre ++ L'')
+eta-byte p ρ T q s b i j k pre L L' L'' lt len hb low high inv =
+  let m = fuel - (q + 1) in
+  let start = eta_row (s + i) (pre ++ L) in
+  let e : fuel - q ≡ suc m = omega lt in
+  let step : half p (H_byte ρ q / 16) (half p (H_byte ρ q % 16) start) ≡ eta_row (s + k) (pre ++ L'') =
+    rw (← hb) (ap (half p (b / 16)) (low s pre len) ∙ high s pre len) in
+  sym (ap (λ n. RejBoundedPoly_loop n p (xof_state 136 ρ q) start) e
+        ∙ eta-unfold m p ρ q start ∙ ap (RejBoundedPoly_loop m p (xof_state 136 ρ (q + 1))) step) ∙ inv
+
+-- The arithmetic in the portable kernels, as residues modulo q.
+pub eta-two : (b : ℕ) → b < 15
+  → zq (pos 2 -ℤ (pos b -ℤ floor_div (pos b *ℤ pos 26) 128 *ℤ pos 5)) ≡ (8380417 + 2 - b % 5) % 8380417
+eta-two b lt =
+  let reduced : pos b -ℤ floor_div (pos b *ℤ pos 26) 128 *ℤ pos 5 ≡ pos (b % 5) = grind (lt, integers) in
+  rw reduced (zq-sub 2 (b % 5) (omega) (omega) ∙ omega)
+
+pub eta-four : (b : ℕ) → b < 9 → zq (pos 4 -ℤ pos b) ≡ (8380417 + 4 - b) % 8380417
+eta-four b lt = zq-sub 4 b (omega) (omega lt) ∙ omega lt
+
+pub eta-full : (p : ParameterSet) (ρ T : List ℕ) (q s : ℕ) (out : List ℤ)
+  → 256 ≤ s → eta_inv p ρ T q s out → rej_row out ≡ T
+eta-full p ρ T q s out ge inv = sym (end (fuel - q)) ∙ inv
+  where
+    end : (i : ℕ) → RejBoundedPoly_loop i p (xof_state 136 ρ q) (eta_row s out) ≡ rej_row out
+    end zero = refl
+    end (suc i) = let c : ltb (min 256 s) 256 ≡ false = grind ge in rw c refl
+
+-- The first a bytes of H's stream.
+pub H-prefix : (ρ : List ℕ) (a c : ℕ) → take a (H ρ (a + c)) ≡ H ρ a
+H-prefix ρ a c = sym (ap (take a) (output-H ρ (a + c))) ∙ output-prefix 136 31 ρ a c (omega) (omega) (omega) (inr refl) ∙ output-H ρ a
+
+-- Bytes a to b of H's stream from q are H's stream from q + a.
+pub H_from-between : (ρ : List ℕ) (q n a b : ℕ) → a ≤ b → b ≤ n → between (H_from ρ q n) a b ≡ H_from ρ (q + a) (b - a)
+H_from-between ρ q n a b ab bn =
+  let L = H ρ (q + n) in
+  let k1 : b ≡ q + b - q = omega in
+  let e1 : take b (drop q L) ≡ drop q (take (q + b) L) = ap (λ k. take k (drop q L)) k1 ∙ sym (drop-take q (q + b) L) in
+  let k2 : q + n ≡ q + b + (n - b) = omega bn in
+  let e2 : take (q + b) L ≡ H ρ (q + b) = ap (λ k. take (q + b) (H ρ k)) k2 ∙ H-prefix ρ (q + b) (n - b) in
+  let k3 : q + b ≡ q + a + (b - a) = omega ab in
+  ap (drop a) e1 ∙ ap (λ X. drop a (drop q X)) e2 ∙ drop-drop a q (H ρ (q + b)) ∙ ap (λ k. drop (q + a) (H ρ k)) k3
+
+pub eta-init : (p : ParameterSet) (m : List ℕ)
+  → eta_inv p m (RejBoundedPoly p m) 0 0 (replicate 263 (pos 0))
+unfolding RejBoundedPoly
+eta-init p m =
+  let row : rej_row (replicate 263 (pos 0)) ≡ replicate 256 0 =
+    ap (map zq) (take-replicate 256 263 (pos 0)) ∙ zeros-zq 256 in
+  let x : XOF_Absorb H_rate XOF_Init m ≡ xof_state 136 m 0 = xof-absorb 136 m (omega) in
+  ap (λ P. RejBoundedPoly_loop fuel p (xof_state 136 m 0) (0, P)) row
+    ∙ ap (λ X. RejBoundedPoly_loop fuel p X (0, replicate 256 0)) (sym x)
+
+-- A stream's first block.
+pub eta-stream-first : (b : ℕ) (st st' : KeccakState) (m rnd : List ℕ) (u s : ℕ) (d : Bool) (row0 row : List ℤ)
+  → row0 ≡ replicate 263 (pos 0)
+  → shake_at 136 st m 0
+  → ((j : ℕ) → shake_at 136 st m j → (rnd ≡ H_from m j 136) × shake_at 136 st' m (j + 136))
+  → length rnd ≡ 136
+  → ((p : ParameterSet) → η p ≡ b → (ρ T : List ℕ) → rnd ≡ H_from ρ (4 * 0) (length rnd) → eta_inv p ρ T (4 * 0) 0 row0
+       → eta_inv p ρ T (4 * u) s row × (d ≡ true → rej_row row ≡ T))
+  → (d ≡ false → u ≡ 0 + length rnd / 4)
+  → eta_stream b st' m u s d row
+eta-stream-first b st st' m rnd u s d row0 row ez h0 sq lr tw pr =
+  let sqr = sq 0 h0 in
+  let hr : rnd ≡ H_from m (4 * 0) (length rnd) = sqr.0 ∙ ap (H_from m 0) (sym lr) in
+  let c = λ (p : ParameterSet) (ep : η p ≡ b). tw p ep m (RejBoundedPoly p m) hr (subst (λ r. eta_inv p m (RejBoundedPoly p m) 0 0 r) (sym ez) (eta-init p m)) in
+  ( λ nd. let e : 0 + 136 ≡ 4 * u = omega (pr nd, lr) in (subst (λ x. shake_at 136 st' m x) e sqr.1, λ p ep. (c p ep).0)
+  , λ d p ep. (c p ep).1 d )
+
+-- What one stream's step in the loop gives: the buffers, its own state, the others' rows kept, and
+-- its part of the measure.
+abbrev pub eta_post : ℕ → List (List ℤ) → List (List ℤ) → ℕ → KeccakState → List ℕ → ℕ → ℕ → Bool → Bool → ℕ → Type 0
+eta_post b T T' k st' m u' s' d' d u =
+    (length T' ≡ length T) × rows_ranged (neg_ℤ (pos b)) (pos b) T' × (d' ≡ false → s' < 256) × (u' ≤ 2 ^ 62)
+  × eta_stream b st' m u' s' d' (get_or T' k [])
+  × ((j : ℕ) → (j ≡ k → ⊥) → get_or T' j [] ≡ get_or T j [])
+  × (eta_measure d' u' ≤ eta_measure d u) × (d ≡ false → eta_measure d' u' < eta_measure d u)
+
+-- The stream was not done: one more block.
+pub eta-stream-go : (b : ℕ) (T T' : List (List ℤ)) (k : ℕ) (row row' : List ℤ) (st st' : KeccakState) (m rnd : List ℕ) (u s u' s' : ℕ) (d' : Bool)
+  → k < length T → rows_ranged (neg_ℤ (pos b)) (pos b) T → u ≤ 2 ^ 62
+  → get_elem? T k ≡ Some row → T' ≡ set T k row'
+  → eta_stream b st m u s false (get_or T k [])
+  → ((j : ℕ) → shake_at 136 st m j → (rnd ≡ H_from m j 136) × shake_at 136 st' m (j + 136))
+  → length rnd ≡ 136
+  → (d' ≡ false → s' < 256) × (u ≤ 2 ^ 62 → u' ≤ 2 ^ 62) × bounded b row'
+  → (d' ≡ false → u' ≡ u + length rnd / 4)
+  → ((p : ParameterSet) → η p ≡ b → (ρ T0 : List ℕ) → rnd ≡ H_from ρ (4 * u) (length rnd) → eta_inv p ρ T0 (4 * u) s row
+       → eta_inv p ρ T0 (4 * u') s' row' × (d' ≡ true → rej_row row' ≡ T0))
+  → eta_post b T T' k st' m u' s' d' false u
+eta-stream-go b T T' k row row' st st' m rnd u s u' s' d' lk rr lu at eT inv sq lr val pr tw =
+  let er : get_or T k [] ≡ row = get_or-of-elem-L T k row at in
+  let a = inv.0 refl in
+  let sqr = sq (4 * u) a.0 in
+  let hr : rnd ≡ H_from m (4 * u) (length rnd) = sqr.0 ∙ ap (H_from m (4 * u)) (sym lr) in
+  let c = λ (p : ParameterSet) (ep : η p ≡ b). tw p ep m (RejBoundedPoly p m) hr (subst (λ r. eta_inv p m (RejBoundedPoly p m) (4 * u) s r) er (a.1 p ep)) in
+  let er' : get_or T' k [] ≡ row' = ap (λ L. get_or L k []) eT ∙ get_or-set_same T k row' [] lk in
+  let lu' : u' ≤ 2 ^ 62 = val.1 lu in
+  ( ap length eT ∙ length-set T k row'
+  , subst (rows_ranged (neg_ℤ (pos b)) (pos b)) (sym eT) (rows_ranged-set (neg_ℤ (pos b)) (pos b) T k row' rr val.2)
+  , val.0
+  , lu'
+  , subst (λ r. eta_stream b st' m u' s' d' r) (sym er')
+      ( λ nd. let e : 4 * u + 136 ≡ 4 * u' = omega (pr nd, lr) in (subst (λ x. shake_at 136 st' m x) e sqr.1, λ p ep. (c p ep).0)
+      , λ d p ep. (c p ep).1 d )
+  , λ j ne. ap (λ L. get_or L j []) eT ∙ get_or-set-ne T k j row' [] (λ e. ne (sym e))
+  , elim (bool-cases d') [
+      | inl f ↦ let e1 : eta_measure d' u' ≡ 2 ^ 62 + 1 - u' = ap (λ b. eta_measure b u') f in
+                let e0 : eta_measure false u ≡ 2 ^ 62 + 1 - u = refl in
+                omega (e1, e0, pr f, lr, lu', lu)
+      | inr t ↦ let e1 : eta_measure d' u' ≡ 0 = ap (λ b. eta_measure b u') t in
+                let e0 : eta_measure false u ≡ 2 ^ 62 + 1 - u = refl in
+                omega (e1, e0, lu)
+    ]
+  , λ _. elim (bool-cases d') [
+      | inl f ↦ let e1 : eta_measure d' u' ≡ 2 ^ 62 + 1 - u' = ap (λ b. eta_measure b u') f in
+                let e0 : eta_measure false u ≡ 2 ^ 62 + 1 - u = refl in
+                omega (e1, e0, pr f, lr, lu', lu)
+      | inr t ↦ let e1 : eta_measure d' u' ≡ 0 = ap (λ b. eta_measure b u') t in
+                let e0 : eta_measure false u ≡ 2 ^ 62 + 1 - u = refl in
+                omega (e1, e0, lu)
+    ]
+  )
+
+-- The stream was done: nothing changes.
+pub eta-stream-stay : (b : ℕ) (T : List (List ℤ)) (k : ℕ) (st st' : KeccakState) (m : List ℕ) (u s : ℕ)
+  → rows_ranged (neg_ℤ (pos b)) (pos b) T → u ≤ 2 ^ 62
+  → eta_stream b st m u s true (get_or T k [])
+  → eta_post b T T k st' m u s true true u
+eta-stream-stay b T k st st' m u s rr lu inv =
+  (refl, rr, λ f. absurd (grind f), lu, (λ f. absurd (grind f), inv.1), λ j ne. refl, omega, λ f. absurd (grind f))

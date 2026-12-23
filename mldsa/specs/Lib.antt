@@ -24,7 +24,7 @@ from Rattle.sha3.types use sponge-KeccakState as KeccakState
 from Rattle.sha3.specs.State use Absorbed, Holds
 from Rattle.sha3.specs.Sponge use absorbed, iterate
 from Rattle.fips202.specs.Fips202 use Trunc
-from Rattle.fips204.specs.Fips204 use XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ, RejNTTPoly_loop, RejNTTPoly
+from Rattle.fips204.specs.Fips204 use IntegerToBytes, η, RejBoundedPoly, RejBoundedPoly_loop, XOF_State, SampleInBall_while, SampleInBall_i, fuel, τ, RejNTTPoly_loop, RejNTTPoly
 from Rattle.fips204.specs.Fips204 use k as fk, ℓ, λ_, γ₁, β, pk_length, sig_length
 from native.Bits use test_bit
 from Rattle.mldsa.types use
@@ -517,3 +517,31 @@ verify_result (Err VerificationError.VerificationContextTooLongError) = none
 verify_result (Err VerificationError.MalformedHintError) = some false
 verify_result (Err VerificationError.SignerResponseExceedsBoundError) = some false
 verify_result (Err VerificationError.CommitmentHashesDontMatchError) = some false
+
+-- RejBoundedPoly (Algorithm 31). The code may append extra coefficients at the end
+-- of a SIMD unit. Only the first 256 are part of the polynomial.
+
+abbrev pub eta_row : ℕ → List ℤ → ℕ × List ℕ
+eta_row s out = (min 256 s, rej_row out)
+
+abbrev pub eta_inv : FipsParameterSet → List ℕ → List ℕ → ℕ → ℕ → List ℤ → Type 0
+eta_inv p ρ T q s out =
+  RejBoundedPoly_loop (fuel - q) p (xof_state 136 ρ q) (eta_row s out) ≡ T
+
+-- Each stream advances by four-byte units until the polynomial fills or
+-- the byte budget runs out. Finished streams no longer need a SHAKE state.
+abbrev pub eta_stream : ℕ → KeccakState → List ℕ → ℕ → ℕ → Bool → List ℤ → Type 0
+eta_stream b st m u s done out =
+    ((done ≡ false) → shake_at 136 st m (4 * u)
+      × ((p : FipsParameterSet) → η p ≡ b → eta_inv p m (RejBoundedPoly p m) (4 * u) s out))
+  × ((done ≡ true) → (p : FipsParameterSet) → η p ≡ b → rej_row out ≡ RejBoundedPoly p m)
+
+abbrev pub eta_measure : Bool → ℕ → ℕ
+eta_measure done u = cond done 0 (2 ^ 62 + 1 - u)
+
+-- The first n entries of the joint s₁,s₂ buffer, counting from zero.
+abbrev pub eta_prefix : ℕ → List ℕ → ℕ → List PolynomialRingElement → Type 0
+eta_prefix b S n L =
+  (p : FipsParameterSet) → η p ≡ b → length S ≡ 64 →
+    (i : ℕ) (pe : PolynomialRingElement) → i < n → get_elem? L i ≡ Some pe
+      → poly pe ≡ RejBoundedPoly p (S ++ IntegerToBytes i 2)

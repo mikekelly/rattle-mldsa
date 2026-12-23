@@ -3,6 +3,18 @@ mod Generic ⦃this_target : ThisTarget⦄ where
 
 -- Answers for src/ml_dsa_generic.rt.
 
+from std.Path use ap₂
+from std.List use map, append_assoc
+from native.List use drop-drop, length-drop, take-take, length-replicate
+from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
+from Rattle.fips204.specs.Fips204 use η, ℓ, k, ML_DSA_44, ML_DSA_65, ML_DSA_87, H, IntegerToBytes,
+    slice, ExpandA, ExpandS, MatrixVectorNTT, vec_NTT, vec_NTTInv, vec_add, vec_Power2Round, pkEncode, skEncode, KeyGen_internal
+from Rattle.mldsa.specs use params_of, matrix_of
+from Rattle.mldsa.crate.proofs.VerifyTwin use cb-ntt, lend-part, matrix-ExpandA
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-generate_key_pair-returns-clause-twin-goal,
+    ml_dsa_65-generate_key_pair-returns-clause-twin-goal,
+    ml_dsa_87-generate_key_pair-returns-clause-twin-goal
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
@@ -123,18 +135,26 @@ ml_dsa_generic-generate_key_pair-loop-i-init known =
     rw (lend3.1, known.copy_from_slice.ensures.value, known.index-4.ensures.value)
       (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero-4.ensures.value) (pb-take _ _ _ s_all)) in
   let small = pb-mono _ (ntt_bound 0) _ (omega (eta-le4 known.args.p.eta)) copied in
-  λ k p at_p. (λ below. absurd (omega below), λ _. small k p at_p)
+  ( λ k p at_p. (λ below. absurd (omega below), λ _. small k p at_p)
+  , (refl, λ i x y lt atx aty. absurd (omega lt), λ i ge. refl) )
 
 pub ml_dsa_generic-generate_key_pair-loop-i-preserved {𝓁} : ml_dsa_generic-generate_key_pair-loop-i-preserved-goal {𝓁}
 ml_dsa_generic-generate_key_pair-loop-i-preserved known =
   let i = known.loop-i.i in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
   rw (known.wide_words.address_space, next)
-    (polys_progress-set _ _ known.loop-i.s1_ntt i _ known.loop-i.invariant known.ntt.ensures.value)
+    ( polys_progress-set _ _ known.loop-i.s1_ntt i _ known.loop-i.invariant.0 known.ntt.ensures.value
+    , changed_below-step (λ k a b. poly b ≡ NTT (poly a)) known.borrow-index-3.new known.loop-i.s1_ntt i
+        known.borrow-ntt.new known.loop-i.invariant.1
+        (omega (known.loop-i-test.is, known.loop-i.invariant.1.0, known.ranges-loop-i.s1_ntt-length, known.requires.unnamed-1))
+        (λ a at_a.
+          let ea : a ≡ known.element-s1_ntt.value =
+            same-at _ i a _ (known.loop-i.invariant.1.2 i (omega) ∙ at_a) known.element-s1_ntt.is in
+          rw ea known.ntt.ensures.twin) )
 
 pub ml_dsa_generic-generate_key_pair-ntt-requires {𝓁} : ml_dsa_generic-generate_key_pair-ntt-requires-goal {𝓁}
 ml_dsa_generic-generate_key_pair-ntt-requires known =
-  (known.loop-i.invariant known.loop-i.i known.element-s1_ntt.value known.element-s1_ntt.is).1 (omega)
+  (known.loop-i.invariant.0 known.loop-i.i known.element-s1_ntt.value known.element-s1_ntt.is).1 (omega)
 
 pub ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires {𝓁} : ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires-goal {𝓁}
 ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires known =
@@ -156,7 +176,7 @@ ml_dsa_generic-generate_key_pair-compute_as1_plus_s2-requires known =
       , grind (lend8.0, lengths, vp)
       , grind (known.index-7.ensures.value, lengths, known.ranges-returned-s1_s2.s1_s2-length, known.row_column.is, vp));
     unnamed-3 = ( rw lend5.0 (pb-take _ _ _ a_all)
-      , rw known.index-6.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega))));
+      , rw known.index-6.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant.0 (omega))));
     unnamed-4 = ( rw known.index-7.ensures.value (pb-take _ _ _ (pb-mono _ 4 _ (eta-le4 known.args.p.eta) s_all))
       , rw lend8.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-2.ensures.value)));
   }
@@ -580,3 +600,152 @@ ml_dsa_generic-sign_internal-vector_infinity_norm_exceeds-else-vector_infinity_n
   ( grind only (signed, vp.7, vp.8, beta-small known.args.p vp)
   , rw known.index-else-vector_infinity_norm_exceeds.ensures.value (pb-mono _ 8380416 _ (omega) known.prove-12)
   )
+
+-- ---- ML-DSA.KeyGen_internal, Algorithm 6.
+
+keygen-eta : (p : ParameterSet) (fp : FipsParameterSet)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta
+keygen-eta p ML_DSA_44 vp pf = elim vp.18 [ inl a ↦ absurd (omega (a.0, pf.0)) | inr a ↦ absurd (omega (a.0, pf.0)) ]
+keygen-eta p ML_DSA_65 vp pf = elim vp.18 [ inl a ↦ rw a.2 refl | inr a ↦ absurd (omega (a.0, pf.0)) ]
+keygen-eta p ML_DSA_87 vp pf = elim vp.18 [ inl a ↦ absurd (omega (a.0, pf.0)) | inr a ↦ rw a.2 refl ]
+
+keygen-join : (fp : FipsParameterSet) (ξ ρ ρ' K pk sk : List ℕ) (rows cols : ℕ)
+  (s1 s2 t t1 t0 : List (List ℕ))
+  → k fp ≡ rows → ℓ fp ≡ cols
+  → ◌≡◌ {A = List ℕ × List ℕ × List ℕ} (ρ, ρ', K)
+      (let seeds = H (ξ ++ IntegerToBytes (k fp) 1 ++ IntegerToBytes (ℓ fp) 1) 128 in
+        (slice seeds 0 32, slice seeds 32 64, slice seeds 96 32))
+  → (s1, s2) ≡ ExpandS fp ρ'
+  → t ≡ vec_add rows (vec_NTTInv (MatrixVectorNTT rows cols (ExpandA fp ρ) (vec_NTT s1))) s2
+  → t1 ≡ (vec_Power2Round t).0 → t0 ≡ (vec_Power2Round t).1
+  → pk ≡ pkEncode fp ρ t1
+  → sk ≡ skEncode fp ρ K (H pk 64) s1 s2 t0
+  → (pk, sk) ≡ KeyGen_internal fp ξ
+unfolding KeyGen_internal
+keygen-join fp ξ ρ ρ' K pk sk rows cols s1 s2 t t1 t0 er ec seeds s et hi lo pubkey secret =
+  let join : List ℕ × List ℕ × List ℕ → List (List ℕ) × List (List ℕ) → List ℕ × List ℕ =
+      λ triple pair.
+        let z = vec_add rows (vec_NTTInv (MatrixVectorNTT rows cols (ExpandA fp triple.0) (vec_NTT pair.0))) pair.1 in
+        let key = pkEncode fp triple.0 (vec_Power2Round z).0 in
+        (key, skEncode fp triple.0 triple.2 (H key 64) pair.0 pair.1 (vec_Power2Round z).1) in
+  let r : (pk, sk) ≡ join (ρ, ρ', K) (s1, s2) = rw (secret, pubkey, hi, lo, et) refl in
+  let u = ap (join (ρ, ρ', K)) s in
+  let v = ap (λ triple. join triple (ExpandS fp triple.1)) seeds in
+  r ∙ u ∙ v ∙ rw (← er, ← ec) refl
+
+pub ml_dsa_generic-generate_key_pair-returns-clause-twin {𝓁} : ml_dsa_generic-generate_key_pair-returns-clause-twin-goal {𝓁}
+ml_dsa_generic-generate_key_pair-returns-clause-twin known fp pf =
+  let vp = known.requires.unnamed-1 in
+  let ep = keygen-eta known.args.p fp vp pf in
+  let ξ = known.args.randomness in
+  let rows = known.args.p.rows_in_a in
+  let cols = known.args.p.columns_in_a in
+  let N = known.row_column.result in
+  let R = known.row_x_column.result in
+  -- H on the seed and two one-byte dimensions.
+  let sa = known.split_at-seed_for_a in
+  let ss = known.split_at-seed_for_error_vectors in
+  let ρ = sa.result.0.now in
+  let ρ' = ss.result.0.now in
+  let K = ss.result.1.now in
+  let seeds = H (ξ ++ IntegerToBytes (k fp) 1 ++ IntegerToBytes (ℓ fp) 1) 128 in
+  let l32 : length ρ ≡ 32 = grind only (sa.ensures.front, lengths, known.ranges-returned-seed_expanded.seed_expanded-length) in
+  let l64 : length ρ' ≡ 64 = grind only (sa.ensures.rest, ss.ensures.front, lengths, known.ranges-returned-seed_expanded.seed_expanded-length) in
+  let e1 : k fp % 256 ≡ rows = omega (pf.0, vp.3) in
+  let e2 : ℓ fp % 256 ≡ cols = omega (pf.1, vp.1) in
+  let input : ξ ++ [ rows, cols ] ≡ ξ ++ IntegerToBytes (k fp) 1 ++ IntegerToBytes (ℓ fp) 1 =
+    sym (append_assoc ξ [ rows ] [ cols ]) ∙ ap₂ (λ x y. (ξ ++ [ x ]) ++ [ y ]) (sym e1) (sym e2) in
+  let stage = known.absorb.ensures.value [] known.init-shake.ensures.value in
+  let last = known.absorb_final.ensures.value ξ stage in
+  let basis : known.borrow-squeeze.new ≡ seeds =
+    known.squeeze.ensures.value (ξ ++ [ rows, cols ]) last
+      ∙ ap (H (ξ ++ [ rows, cols ])) (length-replicate 128 0) ∙ ap (λ L. H L 128) input in
+  let a : ρ ≡ slice seeds 0 32 = sa.ensures.front ∙ ap (take 32) basis in
+  let rest = sa.ensures.rest ∙ ap (drop 32) basis in
+  let r : ρ' ≡ slice seeds 32 64 = ss.ensures.front ∙ ap (take 64) rest in
+  let h : K ≡ slice seeds 96 32 =
+    let lK : length K ≡ 32 = grind only (sa.ensures.rest, ss.ensures.rest, lengths, known.ranges-returned-seed_expanded.seed_expanded-length) in
+    sym (take_of_length-le K {i = 32} (omega lK))
+      ∙ ap (take 32) (ss.ensures.rest ∙ ap (drop 64) rest ∙ drop-drop 64 32 seeds) in
+  let split : ◌≡◌ {A = List ℕ × List ℕ × List ℕ} (ρ, ρ', K) (slice seeds 0 32, slice seeds 32 64, slice seeds 96 32) =
+    ap (λ x. (x, ρ', K)) a ∙ ap₂ (λ x y. (slice seeds 0 32, x, y)) r h in
+  -- The joint vector and the two uses of its borrowed prefix.
+  let S = known.borrow.new in
+  let lS : length S ≡ N = grind only (known.borrow.length, known.index.ensures.value.0, lengths, known.row_column.is, vp.1, vp.3) in
+  let readS = lend-part (replicate 15 known.zero.result) known.borrow-index.new known.index.result.new S N lS
+    known.index.ensures.value.1 known.end-value in
+  let es : (map poly (take (ℓ fp) S), map poly (drop (ℓ fp) S)) ≡ ExpandS fp ρ' =
+    known.sample_s1_and_s2.ensures.twin fp ep l64 (omega (lS, known.row_column.is, pf.0, pf.1)) in
+  let first = take (ℓ fp) S in
+  let second = drop (ℓ fp) S in
+  let eFirst : known.index-4.result.now ≡ first =
+    let a : min cols N ≡ cols = omega known.row_column.is in
+    known.index-4.ensures.value ∙ ap (λ n. take n known.borrow-index.new) (sym a)
+      ∙ sym (take-take cols N known.borrow-index.new) ∙ ap (take cols) readS ∙ ap (λ n. take n S) (sym pf.1) in
+  let lf : length known.index-4.result.now ≡ cols =
+    grind only (known.index-4.ensures.value, lengths, known.ranges-returned-s1_s2.s1_s2-length, vp.1) in
+  let lInit : length known.borrow-index-3.new ≡ 7 = omega (known.loop-i.invariant.1.0, known.ranges-loop-i.s1_ntt-length) in
+  let en : map poly known.index-6.result.now ≡ vec_NTT (map poly first) =
+    ap (map poly) known.index-6.ensures.value
+      ∙ cb-ntt known.borrow-index-3.new known.loop-i.s1_ntt known.loop-i.i cols known.loop-i.invariant.1
+          known.loop-i-test.is (omega (lInit, vp.1))
+      ∙ ap (λ xs. vec_NTT (map poly xs))
+          (lend-part (replicate 7 known.zero-4.result) known.borrow-index-3.new known.index-3.result.new
+             known.index-4.result.now cols lf known.index-3.ensures.value.1 known.copy_from_slice.ensures.value ∙ eFirst) in
+  -- A, the matrix product, the inverse transform, and s₂.
+  let M = known.index-5.result.old in
+  let lM : length known.borrow-2.new ≡ R =
+    grind only (known.borrow-2.length, known.index-2.ensures.value.0, lengths, known.row_x_column.is, rxc-le known.args.p vp) in
+  let eM : M ≡ known.borrow-2.new = known.index-5.ensures.value.0
+    ∙ lend-part (replicate 56 known.zero-3.result) known.borrow-index-2.new known.index-2.result.new known.borrow-2.new R lM
+        known.index-2.ensures.value.1 known.end-value-2 in
+  let mat : matrix_of rows cols M ≡ ExpandA fp ρ =
+    ap (matrix_of rows cols) eM ∙ matrix-ExpandA fp ρ rows cols known.borrow-2.new pf.0 pf.1
+      (lM ∙ known.row_x_column.is) (known.matrix_flat.ensures.twin l32) in
+  let t = known.index-9.result.old in
+  let lt : length known.borrow-3.new ≡ rows =
+    grind only (known.borrow-3.length, known.index-8.ensures.value.0, lengths, vp.3) in
+  let et : t ≡ known.borrow-3.new =
+    known.index-9.ensures.value.0 ∙ lend-part (replicate 8 known.zero-2.result) known.borrow-index-5.new
+      known.index-8.result.new known.borrow-3.new rows lt known.index-8.ensures.value.1 known.end-value-3 in
+  let eSecond : drop cols known.index-7.result.now ≡ second =
+    ap (drop cols) (known.index-7.ensures.value ∙ readS) ∙ ap (λ k. drop k S) (sym pf.1) in
+  let product : map poly t ≡ vec_add rows (vec_NTTInv (MatrixVectorNTT rows cols (ExpandA fp ρ) (vec_NTT (map poly first)))) (map poly second) =
+    ap (map poly) et ∙ known.compute_as1_plus_s2.ensures.twin
+      ∙ ap₂ (λ A V. vec_add rows (vec_NTTInv (MatrixVectorNTT rows cols A V))
+           (map poly (drop cols known.index-7.result.now))) mat en
+      ∙ ap (λ v. vec_add rows (vec_NTTInv (MatrixVectorNTT rows cols (ExpandA fp ρ) (vec_NTT (map poly first)))) (map poly v)) eSecond in
+  -- Power2Round and the two serializations.
+  let t1 = known.index-11.result.now in
+  let t0 = known.index-13.result.now in
+  let l1 : length known.borrow-5.new ≡ rows =
+    grind only (known.borrow-5.length, known.index-10.ensures.value.0, lengths, vp.3) in
+  let l0 : length known.borrow-6.new ≡ rows =
+    grind only (known.borrow-6.length, known.index-9.ensures.value.0, lengths, known.ranges-returned-t0.t0-length, vp.3) in
+  let e1 : t1 ≡ known.borrow-5.new =
+    known.index-11.ensures.value ∙ lend-part (replicate 8 known.zero-5.result) known.borrow-index-7.new
+      known.index-10.result.new known.borrow-5.new rows l1 known.index-10.ensures.value.1 known.end-value-5 in
+  let e0 : t0 ≡ known.borrow-6.new =
+    known.index-13.ensures.value ∙ lend-part known.borrow-index-5.new known.borrow-index-6.new
+      known.index-9.result.new known.borrow-6.new rows l0 known.index-9.ensures.value.1 known.end-value-6 in
+  let eP = known.power2round_vector.ensures in
+  let pk = known.args.verification_key.new in
+  let sk = known.args.signing_key.new in
+  let eS : known.index-12.result.now ≡ S = known.index-12.ensures.value ∙ readS in
+  let packed = known.generate_serialized-2.ensures.twin fp ep
+    (omega (ap length eS, lS, known.row_column.is, pf.0, pf.1)) (omega (ap length e0, l0, pf.0)) in
+  keygen-join fp ξ ρ ρ' K pk sk rows cols (map poly first) (map poly second) (map poly t) (map poly t1) (map poly t0)
+    pf.0 pf.1 split es product (ap (map poly) e1 ∙ eP.twin.0) (ap (map poly) e0 ∙ eP.twin.1)
+    (known.end-verification_key ∙ known.generate_serialized.ensures.twin
+      (rw e1 eP.value.1) fp (omega (ap length e1, l1, pf.0)))
+    (known.end-signing_key ∙ packed
+       ∙ ap₂ (λ pubkey V. skEncode fp ρ K (H pubkey 64) (map poly (take (ℓ fp) V)) (map poly (drop (ℓ fp) V)) (map poly t0))
+           (sym known.end-verification_key) eS)
+
+pub ml_dsa_65-generate_key_pair-returns-clause-twin {𝓁} : ml_dsa_65-generate_key_pair-returns-clause-twin-goal {𝓁}
+ml_dsa_65-generate_key_pair-returns-clause-twin known =
+  known.generate_key_pair.ensures.twin ML_DSA_65 known.parameters.ensures.twin
+
+pub ml_dsa_87-generate_key_pair-returns-clause-twin {𝓁} : ml_dsa_87-generate_key_pair-returns-clause-twin-goal {𝓁}
+ml_dsa_87-generate_key_pair-returns-clause-twin known =
+  known.generate_key_pair.ensures.twin ML_DSA_87 known.parameters.ensures.twin

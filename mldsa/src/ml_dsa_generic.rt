@@ -12,7 +12,7 @@
 //! (`sign_pre_hashed` and `verify_pre_hashed`) is not ported.
 //!
 //! Verification is total, with the twin's bounds for RejNTTPoly and SampleInBall.
-//! Generation and signing are `#[partial]` and `#[never_panics]`. Signing's own loop is bounded,
+//! Key generation is total. Signing is `#[partial]` and `#[never_panics]`. Signing's own loop is bounded,
 //! as libcrux bounds it: it tries at most REJECTION_SAMPLE_BOUND_SIGN = 814 times (FIPS 204,
 //! Appendix C), and then returns `RejectionSamplingError`.
 
@@ -63,8 +63,6 @@ const MAX_ROW_X_COLUMN: usize = MAX_ROWS_IN_A * MAX_COLUMNS_IN_A;
 const MAX_COMMITMENT_HASH_SIZE: usize = 64;
 const MAX_COMMITMENT_VECTOR_SIZE: usize = 128 * MAX_ROWS_IN_A;
 
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn generate_key_pair(
     p: ParameterSet,
@@ -75,6 +73,10 @@ pub(crate) fn generate_key_pair(
     requires { specs.valid_params p }
     requires { (length signing_key.old ≡ p.signing_key_size) × (length verification_key.old ≡ p.verification_key_size) }
     ensures { (length signing_key.new ≡ length signing_key.old) × (length verification_key.new ≡ length verification_key.old) }
+    ensures twin {
+        (fp : fips.ParameterSet) → specs.params_of p fp →
+            (verification_key.new, signing_key.new) ≡ fips.KeyGen_internal fp randomness
+    }
 {
     // Check key sizes
     // Rattle: libcrux's `debug_assert!`s of the two sizes are a `requires`.

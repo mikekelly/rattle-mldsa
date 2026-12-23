@@ -3,9 +3,7 @@
 // Modified for Rattle, 2026-12-20: see docs/PORTING.md.
 
 //! Rattle: libcrux's `X4Sampler` trait picks a backend; only the portable one is ported, and its
-//! `matrix_flat` is the function here. `sample_s1_and_s2` calls RejBoundedPoly's sampler, whose
-//! loop is not proved to end, so it is `#[partial]` and `#[never_panics]`; `matrix_flat` calls
-//! RejNTTPoly's, which stops at the twin's bound, and is total.
+//! `matrix_flat` is the function here. Both samplers stop at the twin's bounds.
 
 use crate::{
     constants::Eta,
@@ -16,6 +14,7 @@ use crate::{
 
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from native.List use get_elem? };
+ghost { from std.List use map };
 
 #[inline(always)]
 pub(crate) fn matrix_flat(columns: usize, seed: &[u8], matrix: &mut [PolynomialRingElement])
@@ -57,12 +56,16 @@ pub(crate) fn matrix_flat(columns: usize, seed: &[u8], matrix: &mut [PolynomialR
 }
 
 // Not inling this causes a 10x slow-down
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn sample_s1_and_s2(eta: Eta, seed: &[u8], s1_s2: &mut [PolynomialRingElement])
     requires { (length s1_s2.old ≤ 15) × (length seed.now ≤ 64) × specs.polys_bounded (specs.eta_value eta) s1_s2.old }
     ensures { specs.polys_bounded (specs.eta_value eta) s1_s2.new }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.η p ≡ specs.eta_value eta → length seed.now ≡ 64
+            → fips.ℓ p + fips.k p ≡ length s1_s2.new
+            → (map specs.poly (take (fips.ℓ p) s1_s2.new), map specs.poly (drop (fips.ℓ p) s1_s2.new))
+                ≡ fips.ExpandS p seed.now
+    }
 {
     let len = s1_s2.len();
 

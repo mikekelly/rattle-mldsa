@@ -64,6 +64,7 @@ gone and the generic code calls the portable functions directly:
 | `u64::from_le_bytes(randomness[0..8].try_into().unwrap())` (`sample_challenge_ring_element`) | `u64::from_le_bytes([randomness[0], …, randomness[7]])` | The same eight bytes, with no `unwrap` to prove away. |
 | SampleInBall's inner loop (`inside_out_shuffle`) rejects a byte past the position being filled, with no bound on how many | A counter, `rejections` (a `u128`), of the bytes rejected for that position; after `SAMPLE_IN_BALL_REJECTION_BOUND` = 2^64 of them the next byte is taken whatever it is | The FIPS 204 twin bounds the loop at 2^64 passes (its departure 1) and takes the byte after them. With the same bound the code computes the twin's SampleInBall on every input, proved, and terminates. The two differ from libcrux only on a seed that rejects 2^64 bytes in a row for one position, which no input comes near (a byte is accepted with probability at least 197/256, since τ ≤ 60 for ML-DSA-65 and ML-DSA-87). |
 | RejNTTPoly's loop (`sample_up_to_four_ring_elements_flat`) squeezes until each of its four polynomials has 256 samples, with no bound; `tmp_stack`'s buffers keep the samples of the previous call | A counter per polynomial, `units0` to `units3` (`u64`), of the blocks of 24 bytes (8 candidates) read for it; `rejection_sample_less_than_field_modulus` stops the polynomial once it reaches `REJ_NTT_POLY_UNIT_BOUND` = 2^61 blocks (2^64 candidates), with what it has. Each call clears the four buffers first | The FIPS 204 twin bounds RejNTTPoly's loop at 2^64 passes (its departure 1), one candidate a pass, and returns the polynomial as it is then, with zeros after its samples. With the same bound and zeroed buffers the code computes the twin's RejNTTPoly on every input, proved, and terminates. A candidate is accepted with probability q/2^23 > 0.99, so no input comes near the bound; the clearing writes 4 · 263 words a call. |
+| RejBoundedPoly samples four polynomials together until each has 256 coefficients | `sample_four_error_ring_elements` counts four-byte units per stream in four `u64` counters. Each stream stops after `REJ_BOUNDED_UNIT_BOUND` = 2^62 units and retains the zeros in any unfilled positions. | Algorithm 31 in the twin allows 2^64 bytes (departure 1). The bound falls on a SIMD unit boundary, possibly inside a 136-byte SHAKE256 block. Beyond it no candidate is consumed. The unbounded source and this port could differ if a polynomial still has fewer than 256 coefficients after that many bytes. |
 | `fn generate_domain_separator((row, column): (u8, u8))` | `fn generate_domain_separator(indices: (u8, u8))` with `let (row, column) = indices;` | So that its contract can name the pair. |
 | `PolynomialRingElement::add(&mut a_as_ntt[…], …)`'s right operand passed as `&mut` (`compute_as1_plus_s2`) | Passed as `&` | `add` takes a `&`. |
 | Parameters named `result` | `output` (or `result_` in `inside_out_shuffle`) | `result` is the return value in a clause. |
@@ -169,21 +170,16 @@ contracts, which are bounds rather than functional equations:
 
 ### What is `#[partial]`, and why
 
-RejBoundedPoly squeezes SHAKE until it has enough samples, with no bound on the number of
-squeezes (FIPS 204 bounds none either). Nothing here proves that it ends, so the functions that
-call it are `#[partial]` and `#[never_panics]`: proved never to panic, with every index in bounds
-and no overflow, but not proved to terminate.
+All three samplers terminate. RejNTTPoly and RejBoundedPoly decrease
+the sum of `specs.rej_measure` or `specs.eta_measure` over four independent
+streams. For each unfinished stream the measure counts units remaining plus
+one for stopping at the bound. A finished stream contributes zero.
+SampleInBall decreases `specs.sib_measure` on the remaining positions and
+rejections. Key generation and verification are total at the generic and
+public entry points.
 
-- The sampler: `sample::sample_four_error_ring_elements` (RejBoundedPoly). RejNTTPoly
-  (`sample::sample_up_to_four_ring_elements_flat`, and `samplex4::matrix_flat`, ExpandA) and
-  SampleInBall (`sample::sample_challenge_ring_element`) are total: they take the twin's bounds
-  (above). RejNTTPoly's loop decreases `specs.rej_measure`, the blocks left to the bound for each
-  polynomial not done; SampleInBall's decreases `specs.sib_measure`, the positions left and then
-  the rejections left for one.
-- Its callers include `samplex4::sample_s1_and_s2`, `ml_dsa_generic::generate_key_pair`,
-  and the public `generate_key_pair` and `sign_from_seed` of both sets.
-- `ml_dsa_generic::sign_internal`, `sign_mut` and the public `sign` of both sets also
-  remain partial. Verification is total at both the generic and public entry points.
+Only `ml_dsa_generic::sign_internal`, `sign_mut` and the public `sign` and
+`sign_from_seed` of both sets remain `#[partial]` and `#[never_panics]`.
 
 Signing's own rejection loop is bounded: libcrux stops it after 814 attempts and returns
 `RejectionSamplingError` (FIPS 204, Appendix C, puts the probability of that at most 2^-256,
