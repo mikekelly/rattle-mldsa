@@ -9,7 +9,8 @@ established. The [README](../README.md) summarises it; this page is the authorit
 
 The [linked build at 4bba3e0](REPRODUCING.md#integrated-keygen-and-signing-build)
 checked KeyGen, verification and the signing policy and output contracts.
-The exact signing contract was added in `7a6280f`.
+The [exact signing build](REPRODUCING.md#exact-signing-build) checked the
+first accepted candidate and exhaustion contracts at `7a6280f`.
 
 Each library passes Rattle's proof check and declares no axioms. A library's contracts count
 once a proved program uses them (the threat model's

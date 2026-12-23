@@ -575,7 +575,7 @@ case changes a disposable copy. The twin stays unchanged.
 |---|---|
 | Report exhaustion on a malformed key | `sign_internal`'s invalid-key `policy` goal |
 | Report a malformed key for an overlong context | `sign_mut`'s context `policy` goal |
-| Raise the response threshold by one | `sign_internal`'s attempt invariant |
+| Raise the response threshold by one | `candidate-code` in `SignStep.antt` |
 | Swap two of the first four mask inputs | `sample_mask_vector`'s initial invariant |
 | Reuse the first seed for a later polynomial | `sample_mask_vector`'s invariant step |
 | Skip the NTT in `ntt_vector` or the t₀ decoder | The respective invariant steps |
@@ -589,6 +589,25 @@ case changes a disposable copy. The twin stays unchanged.
 | Reuse the first high group when making hints | The inner hint loop |
 | Substitute the matrix seed for the signing seed | Initialization of the signing loop |
 | Sign from the all-zero seed instead of the caller's seed, once per set | Both `sign_from_seed` policy clauses |
+
+### Exact signing mutations
+
+`python3 -I tools/plant_verify.py --exact` tries 22 changes on disposable copies. The clean trial must pass first. Each change must cause a refusal at the specified Rattle goal or AnTT declaration, including private lemmas. The twin stays unchanged.
+
+| Change | Expected refusal |
+|---|---|
+| Cancel 128 in the final inverse scaling in place of 256 | `cancel-256` |
+| Require strictly fewer than τ nonzero challenge coefficients | `sample-sparse` |
+| Drop the multiplier when a polynomial coefficient wraps | `combine-shift` |
+| Require ‖cs₂‖∞ < β | `cs₂-norm` |
+| Remove the margin b from the low-part sum bound | `sum-small` |
+| Swap the high and low hint inputs | `hint-vector` |
+| Exclude a hint of weight exactly ω from the success condition | `sign-candidate` |
+| Advance κ by 1 after rejection, or split at 813 attempts | `one-step` or `split-internal` |
+| Hash the mask seed in place of μ, omit β from the low check, subtract β from the ct₀ threshold, or reject weight ω | `candidate-code` |
+| Return success for an invalid key or exhaustion, or report exhaustion after serializing a signature | The corresponding `sign_internal` return’s `exact` clause |
+| Return success for an overlong context or forward the context as the message | The corresponding `sign_mut` return’s `exact` clause |
+| Pass the context for the message to `sign`’s callee or zero the caller's randomness in `sign_from_seed`, once per set | Both public paths’ `exact` clauses |
 
 ## What is not proved
 

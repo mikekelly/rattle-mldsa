@@ -164,7 +164,8 @@ hax annotations and `debug_assert!`s.
   norm-check and encoding kernels have functional contracts against this repository's FIPS 204
   twin, listed in [PROOFS.md](PROOFS.md). So do the NTT, its inverse and both public
   verification functions. The SIMD MakeHint proof needs the input relation and bounds
-  in [PROOFS.md](PROOFS.md). Their use in the signer remains open.
+  in [PROOFS.md](PROOFS.md). The [signing proof](PROOFS.md#the-four-rejection-tests)
+  establishes the required relation and bounds for the accepted attempt.
 - `ml_dsa_generic.rt` states the bounds that its later steps rely on with `prove!` (for
   example `prove! { specs.polys_bounded 4211178 (take p.columns_in_a challenge_times_s1) }`),
   which are proof annotations and compile to nothing.

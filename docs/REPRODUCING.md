@@ -56,8 +56,18 @@ each RejBoundedPoly stream.
 
 All 983 driver checks passed, 485 for ML-DSA-65 and 498 for ML-DSA-87. The
 OpenSSL 3.5.5 suite passed 1,050 interoperability checks with seed 1. This
-tests signature equality on the selected inputs. The first accepted signing
-candidate remains an [open proof obligation](PROOFS.md#what-is-not-proved).
+tests signature equality on the selected inputs. That revision still left the first accepted signing
+candidate open.
+
+### Exact signing build
+
+The [exact signer](https://github.com/mikekelly/rattle-mldsa/commit/7a6280f45b4b9fb3bb310567023669ebbaf65aff)
+passed `bazel build //...` on 23 December 2026 using one job and the shared
+cache. All eight targets passed. The driver and its verdict have the same
+SHA-256 as at `4bba3e0`. The two Python suites passed 983 driver checks
+and 1,050 OpenSSL 3.5.5 comparisons. No executable operation, sampler limit
+or twin changed. See [the signing proof](PROOFS.md#signing-from-a-key-or-seed)
+for the first accepted candidate and the precise result on exhaustion.
 
 Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 While editing proofs,
@@ -111,3 +121,14 @@ This checks the unmodified copy first and then one change at a time.
 Use `--check` to check only that the patches still match, or `--plant sign-tie`
 to select a particular change. See [PROOFS.md](PROOFS.md#signing-mutations)
 for the expected failures. A trial gives no verdict.
+
+
+## Checking the first accepted signing candidate
+
+Prepare the trial runner as above. Run
+`python3 -I tools/plant_verify.py --exact` for the
+[22 exact signing checks](PROOFS.md#exact-signing-mutations).
+The harness checks a clean copy before each suite and requires a diagnostic
+at the intended proof declaration or generated goal. Use `--check` to check
+only the patches. Each trial uses the callees' contracts. The full build
+checks those callees.

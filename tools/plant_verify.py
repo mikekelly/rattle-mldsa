@@ -119,6 +119,7 @@ for parameter_set in ("65", "87"):
     ))
 
 
+CANDIDATE = Proof("SignStep.antt", "candidate-code")
 SIGNING_PLANTS = [
     ("matrix-mask", "matrix.rt",
      "&matrix[i * columns_in_a + j]", "&matrix[j]",
@@ -151,7 +152,7 @@ SIGNING_PLANTS = [
     ("sign-norm", GENERIC,
      "(1 << p.gamma1_exponent) - p.beta) {",
      "(1 << p.gamma1_exponent) - p.beta + 1) {",
-     "ml_dsa_generic-sign_internal", "loop-attempt-preserved"),
+     SIGN_INTERNAL, CANDIDATE),
     ("mask-hash", "sample.rt",
      "&seed0, &seed1, &seed2, &seed3, &mut out0, &mut out1, &mut out2, &mut out3,",
      "&seed0, &seed2, &seed1, &seed3, &mut out0, &mut out1, &mut out2, &mut out3,",
@@ -196,7 +197,6 @@ for parameter_set in ("65", "87"):
 
 # Each entry names a function for the trial and the expected refusal.
 # Use a goal name for a contract and a file and declaration for a lemma.
-CANDIDATE = Proof("SignStep.antt", "candidate-code")
 EXACT_PLANTS = [
     signing_lemma("inverse-factor", "SignInverse.antt",
         "mul_q 8347681 (mul_q x 256) ≡ x % q",

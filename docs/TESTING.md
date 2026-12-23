@@ -90,3 +90,16 @@ the two public seed-based signing policies. Each group started with a clean
 trial and used disposable copies. The KeyGen and signing probes check the
 selected function against its callees' contracts. The [full build](REPRODUCING.md#integrated-keygen-and-signing-build)
 checked the callees and the driver verdict.
+
+At [`77090fa`](https://github.com/mikekelly/rattle-mldsa/commit/77090fabb5f802b8620b78996882753040fd51d3)
+the [exact signing probes](PROOFS.md#exact-signing-mutations) were checked
+in groups, with a clean baseline for each group. All 22 changes failed at
+the named proof. The nine proof-module changes were also checked during
+integration. All 21 earlier signing probes were rerun. The altered response
+threshold now fails earlier, in `SignStep.candidate-code`. The updated
+matcher checks that declaration. All 65 patch patterns matched once each.
+
+Run `python3 -I tools/plant_verify.py --exact` with the [prepared
+runner](REPRODUCING.md#checking-the-first-accepted-signing-candidate).
+The [full build](REPRODUCING.md#exact-signing-build) checks the original
+source and the driver verdict.
