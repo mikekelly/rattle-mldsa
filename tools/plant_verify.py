@@ -1,11 +1,12 @@
 """Check the ML-DSA verification, key generation and signing contracts against individual source changes.
 
 First run bazel run //mldsa:mldsa.dev -- --only ml_dsa_
-Then run python3 -I tools/plant_verify.py [--check] [--sign | --keygen]
+Then run python3 -I tools/plant_verify.py [--check] [--sign | --keygen | --exact]
 
 Each check uses the generated Rattle trial runner with its regular dependencies
 and a disposable copy of mldsa. The clean copy must pass first. A failed
 command counts only when the expected proof goal appears in its diagnostic.
+Use --exact for signing candidate selection and both public signing paths.
 """
 
 import argparse
@@ -15,11 +16,24 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "bazel-bin/mldsa/mldsa.dev"
 RUNFILES = RUNNER.with_suffix(".dev.runfiles")
 GENERIC = "ml_dsa_generic.rt"
+SIGN_INTERNAL = "ml_dsa_generic-sign_internal"
+
+
+class Proof(NamedTuple):
+    file: str
+    declaration: str
+
+
+def signing_lemma(name, file, old, new, declaration):
+    return name, file, old, new, SIGN_INTERNAL, Proof(file, declaration)
+
+
 PLANTS = [
     ("hint-error", "encoding/signature.rt",
      "Err(VerificationError::MalformedHintError)\n    } else",
@@ -160,10 +174,10 @@ SIGNING_PLANTS = [
      "result ≡ leb b (fips.vec_norm (map specs.poly vector.now))",
      "result ≡ ltb b (fips.vec_norm (map specs.poly vector.now))",
      "arithmetic-vector_infinity_norm_exceeds", "returns-clause-twin"),
-    ("sign-prefix", "SignTwin.antt",
-     "(Sign_loop more p A s t u μ seed (κ + n * ℓ p))",
-     "(Sign_loop more p A s t u μ seed (κ + n))",
-     "split-sign", "loop"),
+    signing_lemma("sign-prefix", "SignTwin.antt",
+        "(Sign_loop more p A s t u μ seed (κ + n * ℓ p))",
+        "(Sign_loop more p A s t u μ seed (κ + n))",
+        "split-sign-loop"),
 ]
 for parameter_set in ("65", "87"):
     SIGNING_PLANTS.append((
@@ -177,6 +191,95 @@ for parameter_set in ("65", "87"):
         "*signature = [0u8; SIGNATURE_SIZE];\n    ml_dsa_generic::sign_mut(parameters(), signing_key,",
         "*signature = [1u8; SIGNATURE_SIZE];\n    ml_dsa_generic::sign_mut(parameters(), signing_key,",
         f"ml_dsa_{parameter_set}-sign", "returns-clause-output",
+    ))
+
+
+# Each entry names a function for the trial and the expected refusal.
+# Use a goal name for a contract and a file and declaration for a lemma.
+CANDIDATE = Proof("SignStep.antt", "candidate-code")
+EXACT_PLANTS = [
+    signing_lemma("inverse-factor", "SignInverse.antt",
+        "mul_q 8347681 (mul_q x 256) ≡ x % q",
+        "mul_q 8347681 (mul_q x 128) ≡ x % q",
+        "cancel-256"),
+    signing_lemma("challenge-weight", "SignSparse.antt",
+        "(weight c ≤ τ p)", "(weight c < τ p)",
+        "sample-sparse"),
+    signing_lemma("product-wrap", "SignSparse.antt",
+        "shift d r v zero = mul_q (v (d - 1)) r",
+        "shift d r v zero = v (d - 1)",
+        "combine-shift"),
+    signing_lemma("product-bound", "SignNorm.antt",
+        "(vec_NTT (skDecode p sk).4))) ≤ β p",
+        "(vec_NTT (skDecode p sk).4))) < β p",
+        "cs₂-norm"),
+    signing_lemma("low-margin", "SignLow.antt",
+        "abs_q x < 261888 - b → abs_q y ≤ b",
+        "abs_q x < 261888 → abs_q y ≤ b",
+        "sum-small"),
+    signing_lemma("hint-parts", "SignHint.antt",
+        "hint_vector n (map poly L) (map poly H)",
+        "hint_vector n (map poly H) (map poly L)",
+        "hint-vector"),
+    signing_lemma("candidate-weight", "SignCandidate.antt",
+        "ltb (ω fp) (count_ones h) ≡ false → cand ≡ some (c_tilde, z, h))\nunfolding Sign_attempt",
+        "leb (ω fp) (count_ones h) ≡ false → cand ≡ some (c_tilde, z, h))\nunfolding Sign_attempt",
+        "sign-candidate"),
+    signing_lemma("retry-step", "SignLoop.antt",
+        "signing_loop ref n p A s t u μ seed (κ + ℓ p)",
+        "signing_loop ref n p A s t u μ seed (κ + 1)",
+        "one-step"),
+    signing_lemma("prefix-cut", "SignLoop.antt",
+        "continue-sign (sign_slice true 814 0 p sk M' rnd)",
+        "continue-sign (sign_slice true 813 0 p sk M' rnd)",
+        "split-internal"),
+    ("challenge-input", GENERIC,
+     "shake.absorb(&message_representative);\n            shake.absorb_final(&commitment_serialized",
+     "shake.absorb(&mask_seed);\n            shake.absorb_final(&commitment_serialized",
+     SIGN_INTERNAL, CANDIDATE),
+    ("low-check", GENERIC,
+     "&w0[0..p.rows_in_a], p.gamma2 - p.beta)",
+     "&w0[0..p.rows_in_a], p.gamma2)",
+     SIGN_INTERNAL, CANDIDATE),
+    ("t0-check", GENERIC,
+     "&challenge_times_t0[0..p.rows_in_a], p.gamma2)",
+     "&challenge_times_t0[0..p.rows_in_a], p.gamma2 - p.beta)",
+     SIGN_INTERNAL, CANDIDATE),
+    ("hint-check", GENERIC,
+     "if ones_in_hint > p.max_ones_in_hint {",
+     "if ones_in_hint >= p.max_ones_in_hint {",
+     SIGN_INTERNAL, CANDIDATE),
+    ("invalid-key-success", GENERIC,
+     "return Err(SigningError::InvalidSigningKey);", "return Ok(());",
+     SIGN_INTERNAL, "returns-then-not-secret_vectors_in_range-clause-exact"),
+    ("early-success", GENERIC,
+     "None => return Err(SigningError::RejectionSamplingError),\n    };\n\n    let signer_response",
+     "None => return Ok(()),\n    };\n\n    let signer_response",
+     SIGN_INTERNAL, "returns-in-None-clause-exact"),
+    ("discard-success", GENERIC,
+     "p.max_ones_in_hint,\n        signature,\n    );\n\n    Ok(())",
+     "p.max_ones_in_hint,\n        signature,\n    );\n\n    Err(SigningError::RejectionSamplingError)",
+     SIGN_INTERNAL, "returns-clause-exact"),
+    ("long-context-success", GENERIC,
+     "Err(_) => return Err(SigningError::ContextTooLongError),", "Err(_) => return Ok(()),",
+     "ml_dsa_generic-sign_mut", "returns-in-Err-clause-exact"),
+    ("internal-message", GENERIC,
+     "signing_key,\n        message,\n        Some(domain_separation_context),",
+     "signing_key,\n        context,\n        Some(domain_separation_context),",
+     "ml_dsa_generic-sign_mut", "returns-clause-exact"),
+]
+for parameter_set in ("65", "87"):
+    EXACT_PLANTS.append((
+        "sign-message-" + parameter_set, f"ml_dsa_{parameter_set}.rt",
+        "sign_mut(parameters(), signing_key, message, context, randomness, signature)",
+        "sign_mut(parameters(), signing_key, context, context, randomness, signature)",
+        f"ml_dsa_{parameter_set}-sign", "returns-clause-exact",
+    ))
+    EXACT_PLANTS.append((
+        "seed-sign-randomness-" + parameter_set, f"ml_dsa_{parameter_set}.rt",
+        "sign_mut(parameters(), &signing_key, message, context, randomness, signature)",
+        "sign_mut(parameters(), &signing_key, message, context, [0u8; SIGNING_RANDOMNESS_SIZE], signature)",
+        f"ml_dsa_{parameter_set}-sign_from_seed", "returns-clause-exact",
     ))
 
 
@@ -199,19 +302,37 @@ def trial(work, *prefixes, local=False):
     )
 
 
-def refused_at(output, prefix, goal):
-    # Rattle names unproved goals. For handwritten answers AnTT instead
-    # points at a line in the declaration whose type no longer checks.
-    for error in output.split("error: "):
-        if error.startswith(f"`{prefix}`") and re.search(rf"goal [^,]*{goal},", error):
-            return True
-    for file, location in re.findall(r"--> mldsa/proofs/(\w+\.antt):(\d+):", output):
-        declarations = (ROOT / "mldsa/proofs" / file).read_text().splitlines()
-        for line in reversed(declarations[:int(location)]):
-            if line.startswith("pub "):
-                if line.startswith(f"pub {prefix}-{goal} "):
+def declaration_at(path, location):
+    # A top-level signature can be public or private and may bind a level
+    # before the colon. Do not look past a private lemma to a public one.
+    lines = path.read_text().splitlines()
+    if not 1 <= location <= len(lines):
+        return None
+    for i in range(location - 1, -1, -1):
+        # A long declaration can put its colon on the following line.
+        header = "\n".join(lines[i:i + 2])
+        match = re.match(r"^(?:(?:abbrev|unfoldable|pub) +)*([^\s:]+)(?: +\{[^}\n]*\})?\s*:", header)
+        if match:
+            return match[1]
+    return None
+
+
+def refused_at(output, proofs, prefix, goal):
+    lemma = isinstance(goal, Proof)
+    declaration = goal.declaration if lemma else f"{prefix}-{goal}"
+    for error in re.split(r"^error: ", output, flags=re.MULTILINE)[1:]:
+        # Rattle names unproved goals. Two older tests select a named
+        # clause across the different return paths that can generate it.
+        if not lemma and error.startswith(f"`{prefix}` "):
+            for name in re.findall(r"^ +goal ([^,\s]+),", error, re.MULTILINE):
+                if name == goal or (goal.startswith("clause-") and name.endswith("-" + goal)):
                     return True
-                break
+        # AnTT points to the failed declaration. Read the actual mutated
+        # copy so the line number remains correct even after an insertion.
+        where = re.search(r"^ *--> mldsa/proofs/(\w+\.antt):(\d+):", error, re.MULTILINE)
+        if where and (not lemma or where[1] == goal.file):
+            if declaration_at(proofs / where[1], int(where[2])) == declaration:
+                return True
     return False
 
 
@@ -221,9 +342,17 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--keygen", action="store_true", help="check the key generation contracts")
     group.add_argument("--sign", action="store_true", help="check the signing changes")
+    group.add_argument("--exact", action="store_true", help="check the exact signing contracts")
     parser.add_argument("--plant", action="append", help="run just the named change (repeatable)")
     args = parser.parse_args()
-    plants = SIGNING_PLANTS if args.sign else KEYGEN_PLANTS if args.keygen else PLANTS
+    if args.exact:
+        plants = EXACT_PLANTS
+    elif args.sign:
+        plants = SIGNING_PLANTS
+    elif args.keygen:
+        plants = KEYGEN_PLANTS
+    else:
+        plants = PLANTS
     if args.plant:
         unknown = set(args.plant).difference(plant[0] for plant in plants)
         if unknown:
@@ -248,12 +377,8 @@ def main():
         cache = RUNNER.with_suffix(".dev.state")
         if cache.is_dir():
             shutil.copytree(cache, work / "state", ignore=shutil.ignore_patterns("lock"))
-        # The split-sign-loop proof belongs to the signing loop's module.
-        def target(prefix):
-            return "ml_dsa_generic-sign_internal" if prefix == "split-sign" else prefix
-
-        local = args.keygen or args.sign
-        prefixes = tuple(dict.fromkeys(target(p[4]) for p in plants)) if local else (
+        local = args.keygen or args.sign or args.exact
+        prefixes = tuple(dict.fromkeys(p[4] for p in plants)) if local else (
             "ml_dsa_", "encoding-signature-deserialize")
         clean = trial(work, *prefixes, local=local)
         if clean.returncode:
@@ -263,13 +388,18 @@ def main():
             path = work / "_main" / plant_path(file)
             source = path.read_text()
             path.write_text(source.replace(old, new))
-            result = trial(work, target(prefix), local=True) if local else trial(work, *prefixes)
-            path.write_text(source)
-            if result.returncode != 1 or not refused_at(result.stdout, prefix, goal):
+            try:
+                result = trial(work, prefix, local=True) if local else trial(work, *prefixes)
+                refused = result.returncode == 1 and refused_at(
+                    result.stdout, work / "_main/mldsa/proofs", prefix, goal)
+            finally:
+                path.write_text(source)
+            if not refused:
                 failures.append(name)
                 print(f"Expected proof refusal missing for {name}\n{result.stdout}", flush=True)
                 continue
-            print(f"{name} refused by {prefix} {goal}", flush=True)
+            target = f"{goal.file} {goal.declaration}" if isinstance(goal, Proof) else f"{prefix} {goal}"
+            print(f"{name} refused by {target}", flush=True)
         if failures:
             raise SystemExit("Unexpected results for " + ", ".join(failures))
 
