@@ -45,6 +45,20 @@ for ML-DSA-65 and 498 for ML-DSA-87. `tests/openssl.py` passed 1,050 checks with
 OpenSSL 3.5.5, 25 rounds per set and seed 1. [TESTING.md](TESTING.md) lists the
 counts and exclusions by suite.
 
+### Integrated KeyGen and signing build
+
+On 23 December 2026 [`4bba3e0`](https://github.com/mikekelly/rattle-mldsa/commit/4bba3e01f55173e9b1780b80059f7ec7afe050ac)
+passed `bazel build //...` on all eight targets, including the driver's verdict,
+using one job and the shared disk cache. The executable and verdict both had
+SHA-256 `152fa9848b3d85c6682a062316daf545d63348ab7c3d3daf92bc4a622c852a1b`.
+The compiler hash was unchanged. This build includes the 2^64-byte limit on
+each RejBoundedPoly stream.
+
+All 983 driver checks passed, 485 for ML-DSA-65 and 498 for ML-DSA-87. The
+OpenSSL 3.5.5 suite passed 1,050 interoperability checks with seed 1. This
+tests signature equality on the selected inputs. The first accepted signing
+candidate remains an [open proof obligation](PROOFS.md#what-is-not-proved).
+
 Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`.
 While editing proofs,
 `bazel run //mldsa:mldsa.dev -- --only PREFIX` checks a part in seconds. To regenerate the
@@ -73,7 +87,6 @@ callees' contracts. The full build checks those callees and gives the verdict.
 The KeyGen branch passed a focused trial of the changed functions, including
 both public entry points. The command below uses the trial runner from
 the root of its runfiles. This intermediate check gives no driver verdict.
-The full build, tests and mutation results belong to the integrated revision.
 
 ```sh
 runner="$PWD/bazel-bin/mldsa/mldsa.dev"

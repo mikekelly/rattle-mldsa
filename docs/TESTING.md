@@ -81,3 +81,12 @@ read one bit late, and others) each failed its known answers
 [Key generation mutations](PROOFS.md#key-generation-mutations) exercise the samplers,
 seed expansion, polynomial operations, signing key encoding and both public
 entry points. Run them with `python3 -I tools/plant_verify.py --keygen`.
+
+At [`4bba3e0`](https://github.com/mikekelly/rattle-mldsa/commit/4bba3e01f55173e9b1780b80059f7ec7afe050ac),
+the integrated checker rejected all 43 changes at the expected proof goals.
+These comprised the ten verification changes, twelve for key generation and
+[21 for signing](PROOFS.md#signing-mutations), including the loop seed and
+the two public seed-based signing policies. Each group started with a clean
+trial and used disposable copies. The KeyGen and signing probes check the
+selected function against its callees' contracts. The [full build](REPRODUCING.md#integrated-keygen-and-signing-build)
+checked the callees and the driver verdict.

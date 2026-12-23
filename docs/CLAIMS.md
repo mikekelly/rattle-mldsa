@@ -7,9 +7,8 @@ established. The [README](../README.md) summarises it; this page is the authorit
 
 ## The claims
 
-The KeyGen rows below describe the guarantees of a successful linked build.
-A focused trial alone leaves those claims open. [REPRODUCING.md](REPRODUCING.md)
-records the build evidence by milestone.
+The [linked build at 4bba3e0](REPRODUCING.md#integrated-keygen-and-signing-build)
+checked the KeyGen, signing and verification contracts together.
 
 Each library passes Rattle's proof check and declares no axioms. A library's contracts count
 once a proved program uses them (the threat model's
