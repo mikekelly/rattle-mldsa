@@ -1,7 +1,7 @@
 # Key generation, verification and signing contracts against the FIPS 204 twin
 
 `mldsa/` is proved safe ([PORTING.md](PORTING.md)): no panic, every index in bounds, no overflow,
-and termination of every call. The key generation and verification functions,
+and termination of every call. The key generation, signing and verification functions,
 arithmetic, rounding and hint, norm-check and encoding kernels, coefficientwise
 arithmetic on polynomials, the encodings of both keys and signatures and the decoding of s₁ and
 s₂ have functional contracts that cite the
@@ -132,9 +132,9 @@ both comparisons fail. `abs_q-wide` proves that fact, and `norm-wide` lifts
 it to vectors using the existing proof of `vec_norm-lt`.
 
 The signer's ranges ±4,735,466 for z, ±4,473,066 for w₀ − cs₂ and ±4,211,178
-for ct₀ all fit, since no threshold exceeds 524,288. This proves what is
-measured for each input vector. Relating the second vector to the twin's
-LowBits(w − cs₂) remains open.
+for ct₀ all fit, since no threshold exceeds 524,288. The
+[signing proof](#signing-from-a-key-or-seed) shows that the second test
+gives the same answer on the twin's LowBits(w − cs₂).
 
 ```
 fn secret_vectors_in_range(eta, s1, s2) -> bool                // src/ml_dsa_generic.rt
@@ -472,10 +472,29 @@ requires a refusal at the indicated goal or its handwritten answer.
 
 ## Signing from a key or seed
 
-The `policy` and `output` clauses in both public `sign` functions require no
-premises. `sign_from_seed` has the same `output` clause and instantiates
-`policy` with the signing key from KeyGen_internal. The proofs
-use `SignCode.antt`, `SignTwin.antt` and the loop invariant in `Invariants.antt`.
+For both parameter sets, `sign` and `sign_from_seed` carry three contracts with
+no premises. The `policy` clause describes which keys and contexts the library
+accepts. The `output` clause describes the encoding on success and the all-zero
+buffer on every error. The `exact` clause identifies the actual bytes and the
+first successful candidate. For signing from a seed, the key is the second
+output of KeyGen_internal on that seed. The proof uses the same message,
+context and signing randomness as the caller, including all-zero randomness.
+
+| Outcome | What the proof establishes |
+|---|---|
+| `ContextTooLongError` | The context exceeds 255 bytes. Sign returns ⊥. |
+| `InvalidSigningKey` | The context fits and a decoded s₁ or s₂ coefficient lies outside [−η,η]. The library refuses the key before trying a candidate. |
+| `Ok` | The context and key pass. The first 814 attempts contain a success and Sign returns exactly the bytes in the signature buffer. |
+| `RejectionSamplingError` | The context and key pass. All 814 attempts fail, and Sign gives the result of the remaining 2⁶⁴ − 814 attempts starting at counter 814ℓ. |
+
+The `sign_exact` and `sign_match` predicates rule out every other outcome
+for the same input and prefix. The generic `sign_internal` and `sign_mut`
+clauses require the parameter correspondence and a zeroed initial buffer
+for the exact output equation. The public wrappers supply both facts. In
+particular, clearing the buffer ensures that any untouched hint padding
+equals the zeros from sigEncode.
+
+### Key and mask inputs
 
 - `sign_mut` checks the context first. On a short context `sign_internal` tests
   s₁ and s₂. `error-section` identifies each slice with the corresponding
@@ -495,29 +514,57 @@ use `SignCode.antt`, `SignTwin.antt` and the loop invariant in `Invariants.antt`
   dimension ℓ. The invariant relates the first four simultaneous SHAKE256
   outputs and each subsequent single output to the same sequence of BitUnpacks
   of H(seed ‖ IntegerToBytes(κ + i, 2), 640). The returned counter is κ + ℓ.
-- Each attempt starts with counter `attempt * ℓ`. For the twin,
-  `split-sign-loop` proves that any successful prefix is final. After an
-  exhausted n-attempt prefix, the remaining computation starts at κ + nℓ.
-  This applies to n = 814 with the remaining 2⁶⁴ − 814 attempts. The
-  splitting law is a theorem about the twin alone.
-- `compute_matrix_x_mask` and `vector_times_ring_element` identify the mask
-  and challenge products, including the inverse transform. For γ₂ = 261888,
-  `decompose_vector` gives the twin's HighBits and LowBits vectors.
-- The accepted response passes the integer norm test. Its tighter range
-  lets `norm-code` prove the FIPS norm inequality for the selected response.
-  `few-ones` identifies the sum of binary hint entries with the twin's
-  count_ones. Both public wrappers start with zeros. The encoder's untouched
-  suffix therefore meets the sigEncode premise, and every error path leaves
-  the buffer zero. `specs.sign_output` quantifies over the encoded values.
-- `compute_hint` proves MakeHint (Algorithm 39) per SIMD lane. Write a for its
-  low input and h for the high input. For γ₂ = 261888, 0 ≤ h < 16,
-  |a| < 2γ₂, r = (2γ₂ h + a) mod q and HighBits(r + z) = h, the bit equals
-  MakeHint(z, r). `high-rounded` proves HighBits rounds with ties down and
-  wraps at 16. `high-unchanged` accounts for the negative tie a = −γ₂ at
-  h = 0. The vector contract `make_hint` carries this conditional equality
-  to every coefficient and identifies each bit using the signed low and high
-  parts. The caller still has to establish the arithmetic premises to use
-  the equality in the full signing proof.
+
+### The four rejection tests
+
+`SignStep.antt` reads each mutable prefix back after its borrow.
+`candidate-code` identifies w, its low and high parts, the serialized high
+part, the SHAKE256 transcript for c̃ and the NTT of SampleInBall(c̃). It
+uses `compute_matrix_x_mask`, `decompose_vector` and
+`vector_times_ring_element` to identify the mask product, the two rounded
+vectors, all three challenge products and z. `SignCandidate.antt` separates
+Algorithm 7's two pairs of rejection tests into four branches. They reject
+for ‖z‖∞ ≥ γ₁ − β, ‖r₀‖∞ ≥ γ₂ − β, ‖ct₀‖∞ ≥ γ₂ or more than ω ones in h.
+
+The second check needs an arithmetic proof because the implementation
+subtracts cs₂ **after** taking LowBits. Algorithm 7 takes LowBits after
+subtracting cs₂. The following lemmas prove that both tests agree.
+
+- `SignSparse.antt` proves that SampleInBall has at most τ nonzero
+  coefficients, each ±1. The negacyclic product of that challenge and
+  an η-bounded polynomial has coefficient magnitudes at most τη = β.
+  `sample-NTT` relates the transform of this product to MultiplyNTT.
+- `SignInverse.antt` proves cancellation of the eight transform layers,
+  including the final inverse scaling. `SignNorm.antt` lifts the result
+  to the decoded s₂ vector. `signing-product` in `SignCode.antt` then
+  derives ‖cs₂‖∞ ≤ β from the key policy for every challenge seed.
+- `low-test` in `SignLow.antt` proves equivalence of the two comparisons
+  at γ₂ − β, including ties. When both the low-part and ct₀ tests pass,
+  each signed summand has magnitude at most 261887. The final addition
+  therefore gives magnitudes below 2γ₂.
+- `SignHint.antt` identifies the optimized hint on these signed inputs.
+  `make-hints` in `SignLow.antt` identifies every resulting bit with
+  MakeHint(−ct₀, w − cs₂ + ct₀). The coefficient proof in
+  `SignTwin.antt` uses `high-rounded` for the ties-down rounding rule and
+  `high-unchanged` for the negative tie at high part zero. The exact count
+  of binary entries determines the last branch.
+
+### First acceptance and exhaustion
+
+`sign_state` in `specs/Lib.antt` relates the three optional arrays and the
+attempt counter to the optimized `opt_loop` and the twin's `Sign_loop`.
+At the start of attempt i all three arrays are absent, and the
+original 814-attempt result equals that of the remaining 814 − i attempts
+starting at iℓ. `advance` in `SignLoop.antt` consumes one attempt on each
+rejection. On acceptance the code sets the loop index to 814 and saves the
+three arrays together. Their sigEncode equals the original result. At loop
+exit `terminal` derives the signature or exhaustion from that invariant.
+
+`sign_prefix` equates the two 814-attempt results with the stored signature
+or ⊥. `finish` uses `split-sign-loop` to connect this result to Sign_internal.
+A success in the prefix fixes the full answer. On exhaustion the remainder
+starts at 814ℓ. Finally `sign_mut` supplies the exact domain-separated
+message and connects Sign_internal to Sign.
 
 ### Signing mutations
 
@@ -545,11 +592,10 @@ case changes a disposable copy. The twin stays unchanged.
 
 ## What is not proved
 
-- **Sign and Sign_internal.** The `output` clause leaves the candidate
-  existential. Neither the message nor rnd determines it in this clause.
-  The proof does not show that the code reaches the same first accepted
-  attempt as the twin. In particular, relating the test on w₀ − cs₂ to
-  LowBits(w − cs₂) and using the conditional vector MakeHint equation
-  still require the appropriate bounds on cs₂ and the high-part equality.
-  The port may stop with `RejectionSamplingError` after 814 attempts.
-  That error does not imply failure after the twin's 2⁶⁴ attempts.
+- The library checks decoded s₁ and s₂ before signing. FIPS 204 does not
+  require this check, and there is no equality claim for the signature a
+  twin might produce on a key the library rejects.
+- The proof gives no guarantee of acceptance within 814 attempts and no
+  probability bound. Exhaustion leaves the twin free to succeed later.
+  The reviewed link from the bounded twin to unbounded FIPS 204 retains
+  the sampler limits described in [SPEC-REVIEW.md](SPEC-REVIEW.md).

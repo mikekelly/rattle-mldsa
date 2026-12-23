@@ -12,9 +12,9 @@ itself (the twin), which the proofs and known answers cite. SHA-3 and SHAKE come
 [rattle-sha3](https://github.com/mikekelly/rattle-sha3).
 
 **Research code.** Key generation and verification are proved against the bounded
-twin. Signing has proved safety, termination, policy and output contracts.
-Agreement with the twin's choice of signing candidate remains open. This code
-is unaudited and has no constant-time proof. See [the claims](docs/CLAIMS.md).
+twin. Signing agrees with its first 814 attempts, subject to the library's
+expanded-key check. This code is unaudited and has no constant-time proof.
+See [the claims](docs/CLAIMS.md).
 
 ## At a glance
 
@@ -22,8 +22,12 @@ is unaudited and has no constant-time proof. See [the claims](docs/CLAIMS.md).
   overflow, every loop ends), including both signing paths for both parameter sets.
 - **Proved** for both sets, both signing paths enforce the context limit and key policy
   against the twin's skDecode. For `sign_from_seed` the key is the result of the twin's
-  KeyGen_internal. Both APIs write zeros on error and an encoding with bounded response
-  and hint weight on success. Whether the signer picks the twin's candidate remains open.
+  KeyGen_internal. Both APIs write zeros on error.
+- **Proved** for in-range keys and contexts of at most 255 bytes, the public signers
+  write exactly the bytes of the first accepted FIPS 204 twin candidate for the
+  given message, context and randomness. They return `RejectionSamplingError`
+  exactly when the first 814 attempts all fail. The twin can keep trying
+  after that point. See [the signing proof](docs/PROOFS.md#signing-from-a-key-or-seed).
 - **Proved** (the `prove!`s: checked, not claimed): the coefficient bounds that libcrux's
   annotations state, and those that libcrux leaves unproved, hold.
 - **Proved:** the arithmetic, rounding, hint, norm-check and encoding kernels compute the
@@ -44,8 +48,7 @@ is unaudited and has no constant-time proof. See [the claims](docs/CLAIMS.md).
   Wycheproof, FIPS 204's tables and libcrux's unit tests.
 - **Reviewed** line by line: the twin says what FIPS 204 says, on inputs of the lengths that
   FIPS 204 states, and given that its unbounded loops end within 2^64 passes.
-- **Tested only:** signing gives FIPS 204's outputs (NIST ACVP,
-  Wycheproof and C2SP CCTV's accumulated hashes all pass).
+- **Tested** signing against NIST ACVP, Wycheproof and C2SP CCTV's accumulated hashes.
 - **Tested only:** interoperability with OpenSSL 3.5's ML-DSA. From the same seed both make the
   same keys and byte-identical deterministic and hedged signatures, and each verifies the
   other's.
