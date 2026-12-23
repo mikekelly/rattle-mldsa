@@ -1,0 +1,51 @@
+-- The signed hint test used in sign_internal, expressed on coefficient residues.
+from RattleGenerated.Prelude use List, Some, length, pos, ℕ, ℤ, ◌<◌, ◌≡◌
+from std.Path use ap₂, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?
+from RattleIntegers.Integer use neg_ℤ, negsuc
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.fips204.specs.Fips204 use vec_at, zip_with
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.mldsa.specs use
+    flatten, hint_bits, hint_test, hint_vector, hint_zero, in_range, poly, polys_bounded,
+    polys_ranged, rows_ranged, within, zq
+from Rattle.mldsa.crate.proofs.Compose use map-indices, unit-pointwise, vec_at-map
+from Rattle.mldsa.crate.proofs.Lemmas use ranged-flatten
+from Rattle.mldsa.crate.proofs.Twin use zq-nat
+
+-- Negative inputs are represented by q + a, with the tie at q − γ₂.
+hint-bit : (a b v : ℤ)
+  → within 523775 a → in_range (pos 0) (pos 15) b → in_range (pos 0) (pos 1) v
+  → hint_zero a b v → zq v ≡ hint_test (zq a) (zq b)
+hint-bit (pos x) b v lo hi bit test =
+  let ev = zq-nat v bit.0 (grind only (bit.1)) in
+  grind only (integers, lo, bit, test, ev)
+hint-bit (negsuc x) b v lo hi bit test =
+  let ev = zq-nat v bit.0 (grind only (bit.1)) in
+  let eb = zq-nat b hi.0 (grind only (hi.1)) in
+  grind only (integers, lo, bit, test, ev, eb)
+
+-- hint_bits gives equal row lengths. Flatten the SIMD bounds before applying the test pointwise.
+pub hint-vector : (n : ℕ) (L H : List PolynomialRingElement) (out : List (List ℤ))
+  → length L ≡ n → length H ≡ n → length out ≡ n
+  → polys_bounded 523775 L → polys_ranged (pos 0) (pos 15) H → rows_ranged (pos 0) (pos 1) out
+  → ((i : ℕ) (l h : PolynomialRingElement) (x : List ℤ)
+      → get_elem? L i ≡ Some l → get_elem? H i ≡ Some h → get_elem? out i ≡ Some x
+      → hint_bits (flatten l.simd_units) (flatten h.simd_units) x)
+  → map (map zq) out ≡ hint_vector n (map poly L) (map poly H)
+hint-vector n L H out ll lh lx low high bits exact =
+  let F = λ (i : ℕ). zip_with hint_test (vec_at (map poly L) i) (vec_at (map poly H) i) in
+  map-indices (map zq) F out 0 n (omega lx)
+    (λ i x at.
+      let li : i < n = omega (at_bound out i at, lx) in
+      let l = has_some L i (omega (li, ll)) in
+      let h = has_some H i (omega (li, lh)) in
+      let row = exact i l.0 h.0 x l.1 h.1 at in
+      let rl = ranged-flatten (neg_ℤ (pos 523775)) (pos 523775) l.0.simd_units (low i l.0 l.1) in
+      let rh = ranged-flatten (pos 0) (pos 15) h.0.simd_units (high i h.0 h.1) in
+      unit-pointwise hint_test (flatten l.0.simd_units) (flatten h.0.simd_units) x row.0 row.1
+        (λ j a b v la hb xv. hint-bit a b v (rl j a la) (rh j b hb) (bits i x at j v xv)
+          (row.2 j a b v la hb xv))
+        ∙ sym (ap₂ (zip_with hint_test) (vec_at-map poly L i l.0 l.1) (vec_at-map poly H i h.0 h.1)))
