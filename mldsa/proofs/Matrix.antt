@@ -10,8 +10,9 @@ from RattleGenerated.Prelude use
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
 from Rattle.mldsa.crate.proofs.Lemmas use
-    at-written, polys_progress-set, polys_progress-done, polys_progress-all, polys_bounded-set, row_progress-set,
-    row_progress-at, row_progress-finish, units_bounded-add, units_bounded-sub, units_bounded-mono, same-at
+    at-written, at-unwritten, at-drop, polys_progress-set, polys_progress-done, polys_progress-all, polys_bounded-set,
+    row_progress-start, row_progress-set, row_progress-at, row_progress-done, row_progress-finish,
+    units_add_pre-of-bounded, units_bounded-add, units_bounded-sub, units_bounded-mono, same-at
 from Rattle.mldsa.specs use units_bounded, polys_bounded, poly, matrix_of, rowacc, w_row, MONT_R_INV, MONT_R
 from Rattle.mldsa.crate.proofs.MatrixTwin use
     zip-scale-add, zip-scale-sub, mat_at-matrix_of, zero-poly, scale-zeros, NTTInv-mont, length-poly, mul-comm-list,
@@ -35,9 +36,14 @@ from native.Nat use mod-eq_of_lt
 from Rattle.mldsa.crate.needs use
     matrix-compute_w_approx-loop-j-init-goal,
     matrix-compute_w_approx-returns-clause-twin-goal,
+    matrix-compute_as1_plus_s2-loop-j-init-goal,
+    matrix-compute_as1_plus_s2-add-requires-goal,
     matrix-compute_as1_plus_s2-loop-j-preserved-goal,
+    matrix-compute_as1_plus_s2-loop-i-preserved-goal,
+    matrix-compute_as1_plus_s2-loop-i-2-init-goal,
     matrix-compute_as1_plus_s2-loop-i-2-preserved-goal,
     matrix-compute_as1_plus_s2-returns-goal,
+    matrix-compute_as1_plus_s2-returns-clause-twin-goal,
     matrix-compute_matrix_x_mask-loop-j-preserved-goal,
     matrix-compute_matrix_x_mask-loop-i-preserved-goal,
     matrix-vector_times_ring_element-loop-i-preserved-goal,
@@ -49,6 +55,32 @@ from Rattle.mldsa.crate.needs use
     matrix-compute_w_approx-loop-j-preserved-goal,
     matrix-compute_w_approx-barrett_reduce-requires-goal,
     matrix-compute_w_approx-loop-i-preserved-goal
+
+pub matrix-compute_as1_plus_s2-loop-j-init {𝓁} : matrix-compute_as1_plus_s2-loop-j-init-goal {𝓁}
+matrix-compute_as1_plus_s2-loop-j-init known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  ( inv.0, inv.1, inv.2, row_progress-start 0 _ known.loop-i.output i inv.3
+  , λ k ge. inv.4 k (omega ge)
+  , inv.5
+  , λ p at.
+      zero-poly p ((inv.3 i p at).1 (omega))
+        (known.ranges-loop-i.output-items-simd_units-length i p at)
+        (known.ranges-loop-i.output-items-simd_units-items-values-length i p at)
+      ∙ sym (scale-zeros MONT_R_INV 256)
+  )
+
+pub matrix-compute_as1_plus_s2-add-requires {𝓁} : matrix-compute_as1_plus_s2-add-requires-goal {𝓁}
+matrix-compute_as1_plus_s2-add-requires known =
+  let i = known.loop-i.i in
+  let j = known.loop-j.j in
+  let idx = i * known.args.columns_in_a + j in
+  let e2 : known.element-a_as_ntt-2.value ≡ known.borrow-ntt_multiply_montgomery.new =
+    at-written _ idx _ _ (at_bound known.loop-j.a_as_ntt idx known.element-a_as_ntt.is) known.element-a_as_ntt-2.is in
+  units_add_pre-of-bounded (j * 8380416) 8380416 _ _
+    (omega (known.loop-j-test.is, known.requires.unnamed-1.1))
+    (row_progress-at _ _ _ _ i _ known.loop-j.invariant.3 known.element-output.is)
+    (rw e2 known.ntt_multiply_montgomery.ensures.value)
 
 pub matrix-compute_as1_plus_s2-loop-j-preserved {𝓁} : matrix-compute_as1_plus_s2-loop-j-preserved-goal {𝓁}
 matrix-compute_as1_plus_s2-loop-j-preserved known =
@@ -68,7 +100,65 @@ matrix-compute_as1_plus_s2-loop-j-preserved known =
     , grind (lengths, inv.1)
     , polys_bounded-set FM known.loop-j.a_as_ntt idx _ inv.2 known.ntt_multiply_montgomery.ensures.value
     , row_progress-set _ _ (j * FM) ((j + 1) * FM) known.loop-j.output i _ inv.3 (units_bounded-mono _ _ _ (omega) sum)
+    , λ k ge.
+        at_set_other known.loop-j.a_as_ntt idx k known.borrow-ntt_multiply_montgomery.new (λ eq. omega (ge, eq))
+          ∙ inv.4 k (omega ge)
+    , λ k p at lt. inv.5 k p (at-unwritten known.loop-j.output i k known.borrow-add.new (λ eq. omega (lt, eq)) at) lt
+    , λ p at.
+        let rows = known.args.rows_in_a in
+        let cols = known.args.columns_in_a in
+        let A = known.args.a_as_ntt.old in
+        let M = matrix_of rows cols A in
+        let S = map poly known.args.s1_ntt.now in
+        let a = known.element-a_as_ntt.value in
+        let s = known.element-s1_ntt.value in
+        let eM : mat_at M i j ≡ poly a =
+          mat_at-matrix_of rows cols A i j known.loop-i-test.is known.loop-j-test.is
+            ∙ vec_at-map poly A idx a (sym (inv.4 idx (omega)) ∙ known.element-a_as_ntt.is) in
+        let eS : vec_at S j ≡ poly s = vec_at-map poly known.args.s1_ntt.now j s known.element-s1_ntt.is in
+        let eP = at-written known.loop-j.output i known.borrow-add.new p (at_bound _ i known.element-output.is) at in
+        let nj : suc j ≡ j + 1 = omega in
+        ap poly eP ∙ known.add.ensures.twin
+          ∙ ap₂ AddNTT (inv.6 known.element-output.value known.element-output.is)
+              (ap poly e2 ∙ known.ntt_multiply_montgomery.ensures.twin)
+          ∙ zip-scale-add MONT_R_INV (rowacc M S i j) (MultiplyNTT (poly a) (poly s))
+          ∙ ap (λ X. map (λ x. mul_q x MONT_R_INV) (AddNTT (rowacc M S i j) X)) (ap₂ MultiplyNTT (sym eM) (sym eS))
+          ∙ ap (λ n. map (λ x. mul_q x MONT_R_INV) (rowacc M S i n)) nj
     )
+
+pub matrix-compute_as1_plus_s2-loop-i-preserved {𝓁} : matrix-compute_as1_plus_s2-loop-i-preserved-goal {𝓁}
+matrix-compute_as1_plus_s2-loop-i-preserved known =
+  let inv = known.loop-j.invariant in
+  let i = known.loop-i.i in
+  let cols = known.args.columns_in_a in
+  let j = known.loop-j.j in
+  let end : j ≡ cols = omega (known.loop-j-test.is, known.loop-j.is-between) in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1.0, known.wide_words.address_space)) in
+  rw (known.wide_words.address_space, next)
+    ( inv.0, inv.1, inv.2
+    , row_progress-done _ _ (j * 8380416) known.loop-j.output i inv.3 (omega (end, known.requires.unnamed-1.1))
+    , λ k ge. inv.4 k (omega (end, ge))
+    , λ k p at lt.
+        let cases : (k < i) ⊎ (k ≡ i) = omega lt in
+        elim cases [
+          inl before ↦ inv.5 k p at before
+        | inr here ↦
+            let M = matrix_of known.args.rows_in_a cols known.args.a_as_ntt.old in
+            let S = map poly known.args.s1_ntt.now in
+            rw here (inv.6 p (rw (← here) at) ∙ ap (λ n. map (λ x. mul_q x MONT_R_INV) (rowacc M S i n)) end)
+        ]
+    )
+
+pub matrix-compute_as1_plus_s2-loop-i-2-init {𝓁} : matrix-compute_as1_plus_s2-loop-i-2-init-goal {𝓁}
+matrix-compute_as1_plus_s2-loop-i-2-init known =
+  let inv = known.loop-i.invariant in
+  let out = known.loop-i.output in
+  let done : length out ≤ known.loop-i.i = omega (inv.0, known.loop-i-test.is) in
+  let all = polys_progress-done _ _ out known.loop-i.i inv.3 done in
+  ( inv.0
+  , λ k p at. (λ lt. absurd (omega lt), λ _. all k p at)
+  , λ k p at. (λ lt. absurd (omega lt), λ _. inv.5 k p at (omega (done, at_bound out k at)))
+  )
 
 pub matrix-compute_as1_plus_s2-loop-i-2-preserved {𝓁} : matrix-compute_as1_plus_s2-loop-i-2-preserved-goal {𝓁}
 matrix-compute_as1_plus_s2-loop-i-2-preserved known =
@@ -85,6 +175,29 @@ matrix-compute_as1_plus_s2-loop-i-2-preserved known =
   rw (known.wide_words.address_space, next, set-set, set-set)
     ( grind (lengths, inv.0)
     , polys_progress-set _ _ out i _ inv.1 sum
+    , let cols = known.args.columns_in_a in
+      let M = matrix_of known.args.rows_in_a cols known.args.a_as_ntt.old in
+      let W = rowacc M (map poly known.args.s1_ntt.now) i cols in
+      let V = known.args.s1_s2.now in
+      let s = known.element-s1_s2.value in
+      let e2 : known.element-output-2.value ≡ known.borrow-barrett_reduce.new =
+        at-written out i _ _ small known.element-output-2.is in
+      let scaled : poly known.element-output.value ≡ map (λ x. mul_q x MONT_R_INV) W =
+        (inv.2 i known.element-output.value known.element-output.is).1 (omega) in
+      let len : length W ≡ 256 =
+        sym (length-map W (λ x. mul_q x MONT_R_INV)) ∙ sym (ap length scaled)
+          ∙ length-poly known.element-output.value known.ranges-output.value-simd_units-length known.ranges-output.value-simd_units-items-values-length in
+      let inv_row : poly known.element-output-3.value ≡ NTTInv W =
+        ap poly e3 ∙ known.invert_ntt_montgomery.ensures.twin
+          ∙ ap (λ X. map (λ c. mul_q c MONT_R) (NTTInv X)) (ap poly e2 ∙ known.barrett_reduce.ensures.twin ∙ scaled)
+          ∙ NTTInv-mont W len in
+      let addend = vec_at-map poly (drop cols V) i s (at-drop V cols i ∙ known.element-s1_s2.is) in
+      let row : poly known.borrow-add-2.new ≡ AddNTT (NTTInv W) (vec_at (map poly (drop cols V)) i) =
+        known.add-2.ensures.twin ∙ ap₂ AddNTT inv_row (sym addend) in
+      λ k p at. elim (at_set out i k known.borrow-add-2.new at) [
+        inl same ↦ (λ _. rw (same.0, same.1) row, λ later. absurd (omega (later, same.0)))
+      | inr other ↦ let old = inv.2 k p other.1 in (λ below. old.0 (omega (below, other.0)), λ later. old.1 (omega later))
+      ]
     )
 
 pub matrix-compute_as1_plus_s2-returns {𝓁} : matrix-compute_as1_plus_s2-returns-goal {𝓁}
@@ -92,6 +205,26 @@ matrix-compute_as1_plus_s2-returns known =
   let inv = known.loop-i-2.invariant in
   rw known.end-output (polys_progress-done _ _ known.loop-i-2.output known.loop-i-2.i inv.1
     (omega (known.loop-i-2-test.is, known.len.ensures.value, known.loop-i-2.output-keeps_length)))
+
+pub matrix-compute_as1_plus_s2-returns-clause-twin {𝓁} : matrix-compute_as1_plus_s2-returns-clause-twin-goal {𝓁}
+matrix-compute_as1_plus_s2-returns-clause-twin known =
+  let inv = known.loop-i-2.invariant in
+  let out = known.loop-i-2.output in
+  let rows = known.args.rows_in_a in
+  let cols = known.args.columns_in_a in
+  let M = matrix_of rows cols known.args.a_as_ntt.old in
+  let S = map poly known.args.s1_ntt.now in
+  let P = MatrixVectorNTT rows cols M S in
+  let s2 = map poly (drop cols known.args.s1_s2.now) in
+  let done : length out ≤ known.loop-i-2.i = omega (known.loop-i-2-test.is, known.len.ensures.value, known.loop-i-2.output-keeps_length) in
+  let F = λ (k : ℕ). AddNTT (vec_at (vec_NTTInv P) k) (vec_at s2 k) in
+  ap (map poly) known.end-output ∙ map-indices poly F out 0 rows (omega inv.0) (λ k p at.
+    let inside = at_bound out k at in
+    let lt : k < rows = omega (inside, inv.0) in
+    let row : vec_at (vec_NTTInv P) k ≡ NTTInv (rowacc M S k cols) =
+      get_or-map_of_lt P [] [] k NTTInv (omega (length-MatrixVectorNTT rows cols M S, lt))
+        ∙ ap NTTInv (MatrixVectorNTT-row rows cols M S k lt) in
+    (inv.2 k p at).0 (omega (inside, done)) ∙ ap (λ x. AddNTT x (vec_at s2 k)) (sym row))
 
 pub matrix-compute_matrix_x_mask-loop-j-preserved {𝓁} : matrix-compute_matrix_x_mask-loop-j-preserved-goal {𝓁}
 matrix-compute_matrix_x_mask-loop-j-preserved known =

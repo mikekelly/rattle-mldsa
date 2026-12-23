@@ -9,8 +9,8 @@ from RattleGenerated.Prelude use
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌
-from native.List use get_elem?, lengths, take_of_length-le
-from native.Nat use mod-eq_of_lt
+from native.List use get_elem?, lengths, take_of_length-le, length-replicate
+from native.Nat use mod-eq_of_lt, mul-le-mul_right
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.mldsa.specs use zq, units_bytes
 from Rattle.mldsa.crate.proofs.Lemmas use lend-prefix
@@ -24,10 +24,10 @@ from native.List use drop-take, drop-drop, take-take
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.specs use poly
 from Rattle.core.specs.Sequences.Slice use between
-from std.List use map
-from Rattle.fips204.specs.Fips204 use sub_q
-from Rattle.mldsa.specs use eta_chunk
-from Rattle.mldsa.types use constants-Eta as Eta
+from std.List use map, map-map
+from Rattle.fips204.specs.Fips204 use sub_q, skEncode, H, BitPack, η
+from Rattle.mldsa.specs use eta_chunk, eta_value
+from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingElement as PolynomialRingElement
 from Rattle.mldsa.crate.needs use
     encoding-t1-serialize-loop-i-preserved-goal,
     encoding-t1-serialize-returns-clause-twin-goal,
@@ -51,6 +51,11 @@ from Rattle.mldsa.crate.needs use
     encoding-verification_key-generate_serialized-loop-i-preserved-goal,
     encoding-verification_key-generate_serialized-returns-clause-twin-goal,
     encoding-verification_key-deserialize-returns-clause-twin-goal,
+    encoding-signing_key-generate_serialized-loop-i-init-goal,
+    encoding-signing_key-generate_serialized-loop-i-preserved-goal,
+    encoding-signing_key-generate_serialized-loop-i-2-init-goal,
+    encoding-signing_key-generate_serialized-loop-i-2-preserved-goal,
+    encoding-signing_key-generate_serialized-returns-clause-twin-goal,
     encoding-signature-deserialize-returns-clause-twin-goal,
     encoding-error-deserialize_to_vector-returns-clause-twin2-goal,
     encoding-error-deserialize_to_vector-returns-clause-twin4-goal
@@ -517,3 +522,137 @@ encoding-error-deserialize_to_vector-returns-clause-twin4 known e =
       c.1 e ∙ ap (λ z. BitUnpack z 4 4) sl in
   let m = map-indices poly (λ k. BitUnpack (slice ser (size * k) size) 4 4) (take n R) 0 n (grind (ln)) each in
   rw known.end-ring_elements m
+
+-- Algorithm 24. The implementation packs s₁ and s₂ in one pass, so split
+-- the concatenation of the encodings at the first ℓ polynomials.
+
+pack-split : {A : Type 0} (f : A → List ℕ) (n : ℕ) (xs : List A)
+  → concat (map f (take n xs)) ++ concat (map f (drop n xs)) ≡ concat (map f xs)
+pack-split f zero xs = refl
+pack-split f (suc n) [] = refl
+pack-split f (suc n) (x ∷ xs) =
+  append_assoc (f x) (concat (map f (take n xs))) (concat (map f (drop n xs)))
+    ∙ ap (λ ys. f x ++ ys) (pack-split f n xs)
+
+pack-vector : (xs : List PolynomialRingElement) (n a b : ℕ) → n ≡ length xs
+  → concat (of_fn n (λ i. BitPack (vec_at (map poly xs) i) a b))
+    ≡ concat (map (λ x. BitPack (poly x) a b) xs)
+pack-vector xs n a b size =
+  ap concat (of_fn-map (λ v. BitPack v a b) (map poly xs) [] 0 n (grind (size, lengths))
+    ∙ map-map (λ v. BitPack v a b) poly xs)
+
+sk-encode-is : (p : FipsParameterSet) (ρ K tr : List ℕ) (s t : List PolynomialRingElement)
+  → ℓ p + k p ≡ length s → k p ≡ length t
+  → skEncode p ρ K tr (map poly (take (ℓ p) s)) (map poly (drop (ℓ p) s)) (map poly t)
+    ≡ ρ ++ K ++ tr ++ concat (map (λ v. BitPack (poly v) (η p) (η p)) s)
+       ++ concat (map (λ v. BitPack (poly v) 4095 4096) t)
+unfolding skEncode
+sk-encode-is p ρ K tr s t ns nt =
+  let s₁ = pack-vector (take (ℓ p) s) (ℓ p) (η p) (η p) (grind (ns, lengths)) in
+  let s₂ = pack-vector (drop (ℓ p) s) (k p) (η p) (η p) (grind (ns, lengths)) in
+  let t₀ = pack-vector t (k p) 4095 4096 nt in
+  let both = pack-split (λ v. BitPack (poly v) (η p) (η p)) (ℓ p) s in
+  rw (s₁, s₂, t₀) (grind only (both, append_assoc))
+
+error-pack : (e : Eta) (v part : List ℕ)
+  → (e ≡ Eta.Two → part ≡ BitPack v 2 2) → (e ≡ Eta.Four → part ≡ BitPack v 4 4)
+  → part ≡ BitPack v (eta_value e) (eta_value e)
+error-pack Eta.Two v part two four = two refl
+error-pack Eta.Four v part two four = four refl
+
+pack-step : (S part newS X : List ℕ) (off C i : ℕ) (xs : List PolynomialRingElement)
+  (f : PolynomialRingElement → List ℕ) (x : PolynomialRingElement)
+  → off + C ≤ length S → length part ≡ C
+  → newS ≡ (take off (take (off + C) S) ++ part) ++ drop (off + C) S
+  → take off S ≡ X ++ concat (map f (take i xs))
+  → get_elem? xs i ≡ Some x → part ≡ f x
+  → take (off + C) newS ≡ X ++ concat (map f (take (i + 1) xs))
+pack-step S part newS X off C i xs f x fits lp ns old at enc =
+  lend-step-a S part newS _ _ off C lp fits ns old enc
+    ∙ append_assoc X (concat (map f (take i xs))) (f x)
+    ∙ ap (λ y. X ++ y) (sym (concat-map-next f xs i x at))
+
+pub encoding-signing_key-generate_serialized-loop-i-init {𝓁} : encoding-signing_key-generate_serialized-loop-i-init-goal {𝓁}
+encoding-signing_key-generate_serialized-loop-i-init known =
+  let S = known.args.signing_key_serialized.old in
+  let size = known.requires.unnamed-2 in
+  let h = known.args.verification_key.now in
+  let cp₁ = known.copy_from_slice.ensures.value in
+  let cp₂ = known.copy_from_slice-2.ensures.value in
+  let cp₃ = known.copy_from_slice-3.ensures.value in
+  let first = lend-step-a S known.index.result.new known.borrow-index.new [] known.args.seed_matrix.now 0 32
+    (ap length cp₁ ∙ known.requires.unnamed-1.0) (omega (size)) known.index.ensures.value.1 refl cp₁ in
+  let second = lend-step-a known.borrow-index.new known.index-2.result.new known.borrow-index-2.new _ known.args.seed_signing.now 32 32
+    (ap length cp₂ ∙ known.requires.unnamed-1.1) (omega (size, known.borrow-index.length))
+    (grind only (known.index-2.ensures.value.1, known.offset.is)) first cp₂ in
+  let hash = cp₃ ∙ known.shake256.ensures.value ∙ ap (H h) (length-replicate 64 0) in
+  let third = lend-step-a known.borrow-index-2.new known.index-3.result.new known.borrow-index-3.new _ (H h 64) 64 64
+    (ap length cp₃ ∙ known.ranges-returned-verification_key_hash.verification_key_hash-length)
+    (omega (size, known.borrow-index.length, known.borrow-index-2.length))
+    (grind only (known.index-3.ensures.value.1, known.offset.is, known.offset-2.is)) second hash in
+  let start : known.offset-3.result ≡ 128 = omega (known.offset.is, known.offset-2.is, known.offset-3.is) in
+  (omega (start), rw start (third ∙ sym (append-nil _)))
+
+pub encoding-signing_key-generate_serialized-loop-i-preserved {𝓁} : encoding-signing_key-generate_serialized-loop-i-preserved-goal {𝓁}
+encoding-signing_key-generate_serialized-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let S = known.loop-i.signing_key_serialized in
+  let off = known.loop-i.offset in
+  let C = known.args.error_ring_element_size in
+  let xs = known.args.s1_2.now in
+  let v = known.element-s1_2.value in
+  let e = eta_value known.args.eta in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.loop-i-test.is, known.len.range, known.wide_words.address_space)) in
+  let size = known.loop-i.signing_key_serialized-keeps_length ∙ known.borrow-index-3.length
+    ∙ known.borrow-index-2.length ∙ known.borrow-index.length ∙ known.requires.unnamed-2 in
+  let room : (i + 1) * C ≤ length xs * C = mul-le-mul_right C (omega (known.loop-i-test.is, known.len.ensures.value)) in
+  let fits : off + C ≤ length S = omega (inv.0, size, room) in
+  let lend = known.index-4.ensures.value in
+  let lp : length known.borrow.new ≡ C = grind only (known.borrow.length, lend.0, lengths, fits) in
+  let enc = error-pack known.args.eta (poly v) known.borrow.new known.serialize.ensures.twin2 known.serialize.ensures.twin4 in
+  rw (known.wide_words.address_space, next, known.offset-4.is)
+    ( omega (inv.0)
+    , pack-step S known.borrow.new known.borrow-index-4.new _ off C i xs (λ x. BitPack (poly x) e e) v
+        fits lp (grind only (lend.1, known.end-value)) inv.1 known.element-s1_2.is enc
+    )
+
+pub encoding-signing_key-generate_serialized-loop-i-2-init {𝓁} : encoding-signing_key-generate_serialized-loop-i-2-init-goal {𝓁}
+encoding-signing_key-generate_serialized-loop-i-2-init known =
+  let inv = known.loop-i.invariant in
+  let xs = known.args.s1_2.now in
+  let done : known.loop-i.i ≡ length xs = omega (known.loop-i.is-between, known.loop-i-test.is, known.len.ensures.value) in
+  let all : take known.loop-i.i xs ≡ xs = take_of_length-le xs (omega (done)) in
+  (grind only (inv.0, done), grind only (inv.1, all, append-nil))
+
+pub encoding-signing_key-generate_serialized-loop-i-2-preserved {𝓁} : encoding-signing_key-generate_serialized-loop-i-2-preserved-goal {𝓁}
+encoding-signing_key-generate_serialized-loop-i-2-preserved known =
+  let inv = known.loop-i-2.invariant in
+  let i = known.loop-i-2.i in
+  let S = known.loop-i-2.signing_key_serialized in
+  let off = known.loop-i-2.offset in
+  let ts = known.args.t0.now in
+  let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.loop-i-2-test.is, known.len-2.range, known.wide_words.address_space)) in
+  let size = known.loop-i-2.signing_key_serialized-keeps_length ∙ known.loop-i.signing_key_serialized-keeps_length
+    ∙ known.borrow-index-3.length ∙ known.borrow-index-2.length ∙ known.borrow-index.length ∙ known.requires.unnamed-2 in
+  let fits : off + 416 ≤ length S = omega (inv.0, size, known.loop-i-2-test.is, known.len-2.ensures.value) in
+  let lend = known.index-5.ensures.value in
+  let lp : length known.borrow.new ≡ 416 = grind only (known.borrow.length, lend.0, lengths, fits) in
+  rw (known.wide_words.address_space, next, known.offset-4.is)
+    ( omega (inv.0)
+    , pack-step S known.borrow.new known.borrow-index-5.new _ off 416 i ts (λ x. BitPack (poly x) 4095 4096) known.element-t0.value
+        fits lp (grind only (lend.1, known.end-value)) inv.1 known.element-t0.is known.serialize-2.ensures.twin
+    )
+
+pub encoding-signing_key-generate_serialized-returns-clause-twin {𝓁} : encoding-signing_key-generate_serialized-returns-clause-twin-goal {𝓁}
+encoding-signing_key-generate_serialized-returns-clause-twin known p ep ns nt =
+  let inv = known.loop-i-2.invariant in
+  let S = known.loop-i-2.signing_key_serialized in
+  let xs = known.args.s1_2.now in
+  let ts = known.args.t0.now in
+  let done : length ts ≤ known.loop-i-2.i = omega (known.loop-i-2-test.is, known.len-2.ensures.value) in
+  let all : take known.loop-i-2.i ts ≡ ts = take_of_length-le ts done in
+  let size = sym (ap length known.end-signing_key_serialized) ∙ known.ranges.signing_key_serialized-last_length ∙ known.requires.unnamed-2 in
+  let whole : take known.loop-i-2.offset S ≡ S = take_of_length-le S (omega (inv.0, done, size)) in
+  let enc = sk-encode-is p known.args.seed_matrix.now known.args.seed_signing.now (H known.args.verification_key.now 64) xs ts ns nt in
+  rw (enc, ep) (known.end-signing_key_serialized ∙ sym whole ∙ inv.1 ∙ grind only (all))

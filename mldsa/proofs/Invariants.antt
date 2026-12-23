@@ -311,7 +311,7 @@ from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingEleme
 from Rattle.mldsa.specs use uh_poly
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
-from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
+from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits, NTTInv, vec_at
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
 from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
@@ -1414,14 +1414,30 @@ arithmetic-shift_left_then_reduce = record {
         now.args.re.old.simd_units now.re.old.simd_units now.i;
 }
 
+-- Number SIMD units in row order. Both outputs refer to the input on entry, including
+-- when the low output overwrites the unit being rounded.
+abbrev pub vector_unit : List PolynomialRingElement → ℕ → ℕ → Coefficients → Type 0
+vector_unit xs i j u = (p : PolynomialRingElement) × (get_elem? xs i ≡ Some p) × (get_elem? p.simd_units j ≡ Some u)
+
+abbrev pub rounded_unit : Coefficients → Coefficients → Coefficients → Type 0
+rounded_unit u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
+  → get_elem? w.values l ≡ Some b → power2rounded t a b
+
+abbrev pub round_progress : List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
+round_progress old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
+  → vector_unit old k l u → vector_unit low k l v → vector_unit high k l w
+  → (32 * k + l < n → rounded_unit u v w) × (n ≤ 32 * k + l → u ≡ v)
+
 abbrev pub arithmetic-power2round_vector {𝓁} : arithmetic-power2round_vector-given {𝓁, _}
 arithmetic-power2round_vector = record {
   loop-i = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i 0
-    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0;
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0
+    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
   loop-j = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i now.j
-    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j;
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j
+    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
 }
 
 abbrev pub arithmetic-decompose_vector {𝓁} : arithmetic-decompose_vector-given {𝓁, _}
@@ -1465,14 +1481,34 @@ arithmetic-use_hint = record {
 -- ---- matrix.rt: a matrix product's rows are summed in order (row_progress), and then reduced
 -- and transformed in order (polys_progress).
 
+-- Algorithm 6, step 5. Multiplication overwrites Â in row order, so only its unread suffix
+-- agrees with the input. The output rows hold sums scaled by R⁻¹ until the inverse NTT.
 abbrev pub matrix-compute_as1_plus_s2 {𝓁} : matrix-compute_as1_plus_s2-given {𝓁, _}
 matrix-compute_as1_plus_s2 = record {
-  loop-i = λ now. (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
-    × polys_bounded 8380416 now.a_as_ntt.old × polys_progress 0 (7 * 8380416) now.output.old now.i;
-  loop-j = λ now. (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
-    × polys_bounded 8380416 now.a_as_ntt.old × row_progress 0 (7 * 8380416) now.output.old now.i (now.j * 8380416);
-  loop-i-2 = λ now. (length now.output.old ≡ now.args.rows_in_a)
-    × polys_progress (7 * 8380416) 4211182 now.output.old now.i;
+  loop-i = λ now.
+    let cols = now.args.columns_in_a in
+    let row = rowacc (matrix_of now.args.rows_in_a cols now.args.a_as_ntt.old) (map poly now.args.s1_ntt.now) in
+    (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
+    × polys_bounded 8380416 now.a_as_ntt.old × polys_progress 0 (7 * 8380416) now.output.old now.i
+    × ((k : ℕ) → now.i * cols ≤ k → get_elem? now.a_as_ntt.old k ≡ get_elem? now.args.a_as_ntt.old k)
+    × ((k : ℕ) (p : _) → get_elem? now.output.old k ≡ Some p → k < now.i → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row k cols));
+  loop-j = λ now.
+    let cols = now.args.columns_in_a in
+    let row = rowacc (matrix_of now.args.rows_in_a cols now.args.a_as_ntt.old) (map poly now.args.s1_ntt.now) in
+    (length now.output.old ≡ now.args.rows_in_a) × (length now.a_as_ntt.old ≡ length now.args.a_as_ntt.old)
+    × polys_bounded 8380416 now.a_as_ntt.old × row_progress 0 (7 * 8380416) now.output.old now.i (now.j * 8380416)
+    × ((k : ℕ) → now.i * cols + now.j ≤ k → get_elem? now.a_as_ntt.old k ≡ get_elem? now.args.a_as_ntt.old k)
+    × ((k : ℕ) (p : _) → get_elem? now.output.old k ≡ Some p → k < now.i → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row k cols))
+    × ((p : _) → get_elem? now.output.old now.i ≡ Some p → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row now.i now.j));
+  loop-i-2 = λ now.
+    let cols = now.args.columns_in_a in
+    let row = rowacc (matrix_of now.args.rows_in_a cols now.args.a_as_ntt.old) (map poly now.args.s1_ntt.now) in
+    let s2 = map poly (drop cols now.args.s1_s2.now) in
+    (length now.output.old ≡ now.args.rows_in_a)
+    × polys_progress (7 * 8380416) 4211182 now.output.old now.i
+    × ((k : ℕ) (p : _) → get_elem? now.output.old k ≡ Some p
+        → (k < now.i → poly p ≡ AddNTT (NTTInv (row k cols)) (vec_at s2 k))
+        × (now.i ≤ k → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row k cols)));
 }
 
 abbrev pub matrix-compute_matrix_x_mask {𝓁} : matrix-compute_matrix_x_mask-given {𝓁, _}
@@ -1581,8 +1617,19 @@ encoding-verification_key-deserialize = record {
 
 abbrev pub encoding-signing_key-generate_serialized {𝓁} : encoding-signing_key-generate_serialized-given {𝓁, _}
 encoding-signing_key-generate_serialized = record {
-  loop-i = λ now. now.offset ≡ 128 + now.i * now.args.error_ring_element_size;
-  loop-i-2 = λ now. now.offset ≡ 128 + length now.s1_2.now * now.args.error_ring_element_size + now.i * 416;
+  loop-i = λ now.
+    let e = eta_value now.args.eta in
+    (now.offset ≡ 128 + now.i * now.args.error_ring_element_size)
+    × (take now.offset now.signing_key_serialized.old
+        ≡ now.args.seed_matrix.now ++ now.args.seed_signing.now ++ H now.args.verification_key.now 64
+          ++ concat (map (λ v. BitPack (poly v) e e) (take now.i now.s1_2.now)));
+  loop-i-2 = λ now.
+    let e = eta_value now.args.eta in
+    (now.offset ≡ 128 + length now.s1_2.now * now.args.error_ring_element_size + now.i * 416)
+    × (take now.offset now.signing_key_serialized.old
+        ≡ now.args.seed_matrix.now ++ now.args.seed_signing.now ++ H now.args.verification_key.now 64
+          ++ concat (map (λ v. BitPack (poly v) e e) now.s1_2.now)
+          ++ concat (map (λ v. BitPack (poly v) 4095 4096) (take now.i now.t0.now)));
 }
 
 -- The ones written so far are those of the rows before i, and of row i before j.
