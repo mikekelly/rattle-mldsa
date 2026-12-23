@@ -1414,14 +1414,30 @@ arithmetic-shift_left_then_reduce = record {
         now.args.re.old.simd_units now.re.old.simd_units now.i;
 }
 
+-- Number SIMD units in row order. Both outputs refer to the input on entry, including
+-- when the low output overwrites the unit being rounded.
+abbrev pub vector_unit : List PolynomialRingElement → ℕ → ℕ → Coefficients → Type 0
+vector_unit xs i j u = (p : PolynomialRingElement) × (get_elem? xs i ≡ Some p) × (get_elem? p.simd_units j ≡ Some u)
+
+abbrev pub rounded_unit : Coefficients → Coefficients → Coefficients → Type 0
+rounded_unit u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
+  → get_elem? w.values l ≡ Some b → power2rounded t a b
+
+abbrev pub round_progress : List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
+round_progress old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
+  → vector_unit old k l u → vector_unit low k l v → vector_unit high k l w
+  → (32 * k + l < n → rounded_unit u v w) × (n ≤ 32 * k + l → u ≡ v)
+
 abbrev pub arithmetic-power2round_vector {𝓁} : arithmetic-power2round_vector-given {𝓁, _}
 arithmetic-power2round_vector = record {
   loop-i = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i 0
-    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0;
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0
+    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
   loop-j = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i now.j
-    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j;
+    × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j
+    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
 }
 
 abbrev pub arithmetic-decompose_vector {𝓁} : arithmetic-decompose_vector-given {𝓁, _}

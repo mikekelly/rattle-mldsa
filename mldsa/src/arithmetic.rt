@@ -58,6 +58,10 @@ pub(crate) fn shift_left_then_reduce(re: &mut PolynomialRingElement)
 pub(crate) fn power2round_vector(t: &mut [PolynomialRingElement], t1: &mut [PolynomialRingElement])
     requires { (length t1.old ≡ length t.old) × specs.polys_bounded 8380416 t.old }
     ensures { specs.polys_ranged (neg_ℤ (pos 4095)) (pos 4096) t.new × specs.polys_ranged (pos 0) (pos 1023) t1.new }
+    ensures twin {
+        (map specs.poly t1.new ≡ (fips.vec_Power2Round (map specs.poly t.old)).0)
+        × (map specs.poly t.new ≡ (fips.vec_Power2Round (map specs.poly t.old)).1)
+    }
 {
     for i in 0..t.len() {
         for j in 0..t[i].simd_units.len() {
