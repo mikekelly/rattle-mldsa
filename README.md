@@ -11,25 +11,29 @@ The code is ported from the portable implementation of Cryspen's
 itself (the twin), which the proofs and known answers cite. SHA-3 and SHAKE come from
 [rattle-sha3](https://github.com/mikekelly/rattle-sha3).
 
-**Status:** research code. It has not been audited, constant time is not proved, and signing
-is tested only. A successful driver verdict establishes key generation and verification
-against the bounded twin. Read
-[the claims](docs/CLAIMS.md) before relying on it.
+**Research code.** Key generation and verification are proved against the bounded
+twin. Signing has proved safety, termination, policy and output contracts.
+Agreement with the twin's choice of signing candidate remains open. This code
+is unaudited and has no constant-time proof. See [the claims](docs/CLAIMS.md).
 
 ## At a glance
 
 - **Proved:** safety. All of `mldsa` is `#[total]` (no panic, every index in bounds, no
-  overflow, every loop ends) except signing. The signing functions are
-  `#[partial]` and `#[never_panics]`. Key generation and verification are total for both parameter sets.
+  overflow, every loop ends), including both signing paths for both parameter sets.
+- **Proved** for both sets, both signing paths enforce the context limit and key policy
+  against the twin's skDecode. For `sign_from_seed` the key is the result of the twin's
+  KeyGen_internal. Both APIs write zeros on error and an encoding with bounded response
+  and hint weight on success. Whether the signer picks the twin's candidate remains open.
 - **Proved** (the `prove!`s: checked, not claimed): the coefficient bounds that libcrux's
   annotations state, and those that libcrux leaves unproved, hold.
 - **Proved:** the arithmetic, rounding, hint, norm-check and encoding kernels compute the
   twin's functions (Montgomery and Barrett reduction, Power2Round, Decompose, UseHint, the bit
   packings, pkEncode, sigEncode and sigDecode, and more). The NTT, inverse NTT, ExpandA,
-  ExpandS, SampleInBall and SHAKE wrappers also have functional contracts.
+  ExpandS, ExpandMask, SampleInBall and SHAKE wrappers also have functional contracts.
 - **Proved** for every 32-byte seed, the two public `generate_key_pair` functions
   produce the verification and signing keys of the FIPS 204 twin's Algorithm 6.
-  Its RejNTTPoly and RejBoundedPoly loops stop at 2^64 passes.
+  The sampler limits per polynomial are 2^64 candidates for RejNTTPoly
+  and 2^64 bytes for RejBoundedPoly. At exhaustion any unfilled tail stays zero.
 - **Proved** against the FIPS 204 twin, `ml_dsa_65::verify` and `ml_dsa_87::verify`
   give Algorithm 3's answer for every key and signature of the prescribed sizes and every
   message and context. This includes the distinct error for contexts longer than 255 bytes.

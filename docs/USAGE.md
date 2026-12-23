@@ -32,9 +32,11 @@ HashML-DSA, ML-DSA-44 and the internal interface (signing a given M′ or μ) ar
 
 ## The key policy
 
-`sign` returns `InvalidSigningKey` if s1 or s2 in the expanded signing key holds a coefficient
-outside [-η, η]. That narrows the keys it accepts beyond FIPS 204, which doesn't require the
-check, and beyond libcrux, which signs with them ([PORTING.md](PORTING.md#the-key-policy-s1-and-s2-in--η-η)).
+The context check takes precedence. For a context of at most 255 bytes,
+`sign` returns `InvalidSigningKey` exactly when s1 or s2 in the expanded signing key
+holds a coefficient outside [-η, η]. That narrows the keys it accepts beyond
+FIPS 204, which doesn't require the check, and beyond libcrux, which signs with them ([PORTING.md](PORTING.md#the-key-policy-s1-and-s2-in--η-η)).
+Both signing APIs leave the entire signature buffer zero on error.
 t0 needs no check: every encoding of it decodes in range. Verification checks the hint encoding
 and the bound on z.
 

@@ -24,7 +24,7 @@ from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
 from Rattle.core.specs.Lemmas.Auto use with_powers
 from Rattle.core.specs.Sequences.Slice use between
 from RattleIntegers.Integer use neg_ℤ
-from std.Path use ap, subst, sym, ◌∙◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
 from native.List use get_elem?, set, lengths, replicate, set-set
 from native.Nat use mod-eq_of_lt, mul-div_right, add-mul, mul_comm
 from native.List use take_of_length-le
@@ -32,7 +32,11 @@ from std.Option use some_inj
 from Rattle.mldsa.crate.proofs.Lemmas use polys_progress-all, polys_progress-set, units_bounded-mono, same-at
 from Rattle.mldsa.crate.proofs.Compose use changed_below-step
 from Rattle.mldsa.specs use poly
-from Rattle.fips204.specs.Fips204 use NTT
+from Rattle.fips204.specs.Fips204 use NTT, γ₁, β, vec_NTT, ℓ, ExpandMask
+from std.List use map
+from Rattle.mldsa.crate.proofs.VerifyTwin use norm-code, β-small, cb-ntt, lend-part
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Syntax use i32
 from Rattle.mldsa.crate.proofs.Arrays use
     pb-zeros, pb-take, pb-lend, pb-mono, pr-zeros, pr-take, pr-lend, rr-zeros, rr-take, take-lend, eta-le4,
     chunk-pos, pb-lent, pr-lent, pb-of-ranged, pr-mono, rr-lend
@@ -59,6 +63,7 @@ from Rattle.mldsa.crate.needs use
     ml_dsa_generic-sign_internal-prove-4-goal,
     ml_dsa_generic-sign_internal-prove-5-goal,
     ml_dsa_generic-sign_internal-loop-i-preserved-goal,
+    ml_dsa_generic-sign_internal-loop-i-init-goal,
     ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires-goal,
     ml_dsa_generic-sign_internal-prove-6-goal,
     ml_dsa_generic-sign_internal-prove-7-goal,
@@ -227,6 +232,12 @@ ntt-ntt_vector-loop-i-preserved known =
   rw (known.wide_words.address_space, next)
     ( grind (lengths, inv.0)
     , polys_progress-set _ _ known.loop-i.vector i _ inv.1 known.ntt.ensures.value
+    , changed_below-step (λ k a b. poly b ≡ NTT (poly a)) known.args.vector.old known.loop-i.vector i
+        known.borrow-ntt.new inv.2 (omega (known.loop-i-test.is, known.len.ensures.value))
+        (λ a at_a.
+          let ea : a ≡ known.element-vector.value =
+            same-at _ i a _ (inv.2.2 i (omega) ∙ at_a) known.element-vector.is in
+          rw ea known.ntt.ensures.twin)
     )
 
 -- ---- sign_internal
@@ -318,12 +329,47 @@ ml_dsa_generic-sign_internal-prove-5 known =
       (pb-lend _ _ _ _ (pb-zeros _ 7 _ known.zero-5.ensures.value) ranged_part) in
   r
 
+pub ml_dsa_generic-sign_internal-loop-i-init {𝓁} : ml_dsa_generic-sign_internal-loop-i-init-goal {𝓁}
+ml_dsa_generic-sign_internal-loop-i-init known =
+  let vp = known.requires.unnamed-1 in
+  let cols = known.args.p.columns_in_a in
+  let small = pb-mono 524288 (ntt_bound 0) known.borrow-index-5.new (omega) known.prove-5 in
+  let size : length known.borrow-5.new ≡ cols = grind only (known.borrow-5.length, known.index-5.ensures.value.0, lengths, vp.1) in
+  let maskEq = lend-part (replicate 7 known.zero-5.result) known.borrow-index-5.new known.index-5.result.new
+      known.borrow-5.new cols size known.index-5.ensures.value.1 known.end-value-5 in
+  let step : known.loop-attempt.attempt ≡ known.attempt.result - 1 = omega known.attempt.is in
+  ( λ k p at. (λ below. absurd (omega below), λ _. small k p at)
+  , (refl, λ k a b lt. absurd (omega lt), λ _ _. refl)
+  , λ fp pf.
+      let κ = known.loop-attempt.invariant.5 known.loop-attempt-test.is ∙ ap₂ (λ n m. n * m) step (sym pf.1) in
+      ( ap (map poly) maskEq ∙ known.sample_mask_vector.ensures.twin fp pf.1 pf.5
+          ∙ ap (ExpandMask fp known.borrow-squeeze.new) κ
+      , λ le. absurd (omega (le, vp.0)) )
+  )
+
 pub ml_dsa_generic-sign_internal-loop-i-preserved {𝓁} : ml_dsa_generic-sign_internal-loop-i-preserved-goal {𝓁}
 ml_dsa_generic-sign_internal-loop-i-preserved known =
   let i = known.loop-i.i in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.requires.unnamed-1, known.wide_words.address_space)) in
+  let inv = known.loop-i.invariant in
+  let mask = known.borrow-index-5.new in
+  let cols = known.args.p.columns_in_a in
+  let fits : cols ≤ length mask = omega (known.ranges-returned-mask.mask-length, known.requires.unnamed-1.1) in
+  let changed = changed_below-step (λ k a b. poly b ≡ NTT (poly a)) mask known.loop-i.mask_ntt i
+      known.borrow-ntt.new inv.1 (omega (fits, known.loop-i-test.is))
+      (λ a at_a.
+        let ea : a ≡ known.element-mask_ntt.value =
+          same-at _ i a _ (inv.1.2 i (omega) ∙ at_a) known.element-mask_ntt.is in
+        rw ea known.ntt.ensures.twin) in
   rw (known.wide_words.address_space, next)
-    (polys_progress-set _ _ known.loop-i.mask_ntt i _ known.loop-i.invariant known.ntt.ensures.value)
+    ( polys_progress-set _ _ known.loop-i.mask_ntt i _ inv.0 known.ntt.ensures.value
+    , changed
+    , λ fp pf.
+        let expansion = (inv.2 fp pf).0 in
+        ( expansion
+        , λ done. cb-ntt mask (set known.loop-i.mask_ntt i known.borrow-ntt.new) (i + 1) cols changed done fits
+            ∙ ap vec_NTT expansion )
+    )
 
 pub ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires {𝓁} : ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires-goal {𝓁}
 ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires known =
@@ -335,7 +381,7 @@ ml_dsa_generic-sign_internal-compute_matrix_x_mask-requires known =
     unnamed-2 = ( grind (known.index-7.ensures.value, lengths, known.ranges-loop-i.mask_ntt-length, vp)
       , grind (lend8.0, lengths, vp));
     unnamed-3 = ( rw known.index-6.ensures.value known.prove-4
-      , rw known.index-7.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant (omega)))
+      , rw known.index-7.ensures.value (pb-take _ _ _ (polys_progress-all _ _ _ _ known.loop-i.invariant.0 (omega)))
       , rw lend8.0 (pb-take _ _ _ (pb-zeros _ 8 _ known.zero-8.ensures.value)));
   }
 
@@ -433,22 +479,25 @@ ml_dsa_generic-sign_internal-loop-attempt-preserved known =
   let ds = known.sample_mask_vector.ensures.value.0 in
   let base_ds : known.borrow-sample_mask_vector.new ≤ 7 * known.attempt.result = omega (ds, inv.0, known.attempt.is, vp) in
   let base_attempt : known.attempt.result ≤ 814 = omega (known.attempt.is, known.loop-attempt-test.is) in
+  let next : known.borrow-sample_mask_vector.new ≡ known.attempt.result * cols =
+    ds ∙ ap (λ x. x + cols) (inv.5 known.loop-attempt-test.is)
+      ∙ sym (ap (λ i. i * cols) known.attempt.is ∙ add-mul known.loop-attempt.attempt 1 cols ∙ omega) in
   elim known.if-vector_infinity_norm_exceeds.branch [
-    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
   | inr way ↦
       elim way.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
         inl way2 ↦ rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
-            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
       | inr way2 ↦
           elim way2.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
             inl way3 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
                 way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
-                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
           | inr way3 ↦
               elim way3.if-ones_in_hint-max_ones_in_hint.branch [
                 inl way4 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
                     way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
-                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3)
+                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
               | inr way4 ↦
                   let sr_eq = way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is in
                   let h_eq = way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is in
@@ -474,6 +523,16 @@ ml_dsa_generic-sign_internal-loop-attempt-preserved known =
                     , λ sr e. let same = (some_inj).0 (sym sr_eq ∙ e) in rw (← same) sr_ok
                     , λ h e. let same = (some_inj).0 (sym h_eq ∙ e) in
                         rw (← same, hc_take, whole) (mh.0, few)
+                    , λ sr e fp pf.
+                        let b = γ₁ fp - β fp in
+                        let eb : (wrap i32 (pos 1 *ℤ pos (2 ^ known.args.p.gamma1_exponent))) -ℤ known.args.p.beta ≡ pos b =
+                          grind only (vp.5, pf.7, pf.5, β-small fp) in
+                        let nc = norm-code known.index-23.result.now b (omega (pf.5, β-small fp)) (omega pf.5)
+                          in_range known.index-23.range-items-simd_units-items-values-length in
+                        let same = (some_inj).0 (sym sr_eq ∙ e) in
+                        rw (← same, ← known.index-23.ensures.value) (nc.0 (rw eb at norm))
+                    , λ lt. absurd (omega lt)
+                    , inv.6
                     )
               ]
           ]

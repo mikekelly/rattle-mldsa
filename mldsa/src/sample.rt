@@ -24,6 +24,7 @@ use crate::{
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 ghost { from native.List use get_elem? };
+ghost { from std.List use map };
 
 /// Rattle: libcrux's loop, with the twin's bound (FIPS 204 twin, departure 1): `units` counts the
 /// blocks of 24 bytes read for this polynomial, and after 2^61 of them (2^64 candidates, the
@@ -355,14 +356,8 @@ pub(crate) fn sample_four_error_ring_elements(
     let mut state = Shake256X4::init_absorb_x4(&seed0, &seed1, &seed2, &seed3);
     let randomnesses = state.squeeze_first_block_x4();
 
-    // Every call to |rejection_sample_less_than_field_modulus|
-    // will result in a call to |SIMDUnit::rejection_sample_less_than_field_modulus|;
-    // this latter function performs no bounds checking and can write up to 8
-    // elements to its output. It is therefore possible that 255 elements have
-    // already been sampled and we call the function again.
-    //
-    // To ensure we don't overflow the buffer in this case, we allocate 255 + 8
-    // = 263 elements.
+    // One four-byte unit can yield eight coefficients for either η.
+    // The final unit can start at position 255, so keep space for 263.
     let mut out = [[0i32; 263]; 4];
 
     let mut sampled0 = 0;
@@ -411,6 +406,7 @@ pub(crate) fn sample_four_error_ring_elements(
 fn sample_mask_ring_element(seed: &[u8; 66], output: &mut PolynomialRingElement, gamma1_exponent: usize)
     requires { gamma1_exponent ≡ 19 }
     ensures { specs.units_ranged (neg_ℤ (pos 524287)) (pos 524288) output.new.simd_units }
+    ensures twin { specs.poly output.new ≡ fips.BitUnpack (fips.H seed.now 640) 524287 524288 }
 {
     // Rattle: libcrux's parameter `result` is `output`.
     let mut out = [0u8; 640];
@@ -430,6 +426,10 @@ pub(crate) fn sample_mask_vector(
     requires { domain_separator.old + dimension ≤ 65535 }
     ensures { (domain_separator.new ≡ domain_separator.old + dimension) × (length mask.new ≡ length mask.old) }
     ensures { specs.polys_ranged (neg_ℤ (pos 524287)) (pos 524288) mask.new }
+    ensures twin {
+        (fp : fips.ParameterSet) → fips.ℓ fp ≡ dimension → fips.γ₁ fp ≡ 524288
+            → map specs.poly mask.new ≡ fips.ExpandMask fp seed.now domain_separator.old
+    }
 {
     // DIMENSION is COLUMNS_IN_A
     // Rattle: libcrux's `debug_assert!(dimension == 4 || dimension == 5 || dimension == 7)` is a

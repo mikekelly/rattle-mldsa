@@ -31,6 +31,8 @@ from Rattle.mldsa.types use
     simd-portable-vector_type-Coefficients as Coefficients, constants-Eta as Eta,
     polynomial-PolynomialRingElement as PolynomialRingElement, ml_dsa_generic-ParameterSet as ParameterSet
 from Rattle.mldsa.types use types-VerificationError as VerificationError
+from Rattle.mldsa.types use types-SigningError as SigningError
+from Rattle.fips204.specs.Fips204 use η, BitUnpack, slice, vec_norm, skDecode, IntegerToBytes, sigEncode, count_ones
 
 -- ---- One coefficient
 
@@ -545,3 +547,54 @@ eta_prefix b S n L =
   (p : FipsParameterSet) → η p ≡ b → length S ≡ 64 →
     (i : ℕ) (pe : PolynomialRingElement) → i < n → get_elem? L i ≡ Some pe
       → poly pe ≡ RejBoundedPoly p (S ++ IntegerToBytes i 2)
+
+-- Algorithm 25, one of the two error vectors in an expanded signing key.
+abbrev pub error_vector : ℕ → ℕ → ℕ → List ℕ → List (List ℕ)
+error_vector e size count bytes =
+  fips202_of_fn count (λ i. BitUnpack (slice bytes (size * i) size) e e)
+
+abbrev pub secrets_in_range : ℕ → List (List ℕ) → List (List ℕ) → Bool
+secrets_in_range e a b = ltb (vec_norm a) (e + 1) && ltb (vec_norm b) (e + 1)
+
+abbrev pub signing_key_ok : FipsParameterSet → List ℕ → Bool
+signing_key_ok fp sk = secrets_in_range (η fp) (skDecode fp sk).3 (skDecode fp sk).4
+
+-- The signer has a distinct error for a malformed key. The remaining
+-- outcomes require that both decoded vectors are in range.
+abbrev pub signing_policy : FipsParameterSet → List ℕ → Result ⊤ SigningError → Type 0
+signing_policy fp sk (Err SigningError.ContextTooLongError) = ⊥
+signing_policy fp sk (Err SigningError.InvalidSigningKey) = signing_key_ok fp sk ≡ false
+signing_policy fp sk (Err SigningError.RejectionSamplingError) = signing_key_ok fp sk ≡ true
+signing_policy fp sk (Ok _) = signing_key_ok fp sk ≡ true
+
+abbrev pub sign_result : FipsParameterSet → List ℕ → List ℕ → Result ⊤ SigningError → Type 0
+sign_result fp sk ctx r =
+  cond (ltb 255 (length ctx)) (r ≡ Err SigningError.ContextTooLongError) (signing_policy fp sk r)
+
+-- Algorithm 34 uses the two-byte little-endian counter, starting at κ.
+abbrev pub mask_entry : List ℕ → ℕ → ℕ → List ℕ
+mask_entry seed κ i = BitUnpack (H (seed ++ IntegerToBytes (κ + i) 2) 640) 524287 524288
+
+-- On error the public buffer is zero. On success it holds an encoding
+-- with the prescribed outer dimensions and binary hints. This does not
+-- identify the candidate or establish the length of each inner row.
+abbrev pub sign_output : FipsParameterSet → Result ⊤ SigningError → List ℕ → Type 0
+sign_output fp (Err _) bytes = bytes ≡ replicate (sig_length fp) 0
+sign_output fp (Ok _) bytes =
+  (c : List ℕ) × (z : List (List ℕ)) × (h : List (List ℤ))
+  × (length c ≡ λ_ fp / 4) × (length z ≡ ℓ fp) × (length h ≡ fk fp)
+  × (ltb (vec_norm z) (γ₁ fp - β fp) ≡ true)
+  × rows_ranged (pos 0) (pos 1) h × (count_ones (map (map zq) h) ≤ ω fp)
+  × (bytes ≡ sigEncode fp c z (map (map zq) h))
+
+-- The optimized MakeHint test, including the asymmetric negative tie.
+abbrev pub hint_zero : ℤ → ℤ → ℤ → Type 0
+hint_zero low high v = (v ≡ pos 0) ↔ ((low ≤ℤ pos 261888) × ((neg_ℤ (pos 261888) <ℤ low)
+    ⊎ ((low ≡ neg_ℤ (pos 261888)) × (high ≡ pos 0))))
+
+-- Every output coefficient is the hint of the corresponding signed low and high parts.
+abbrev pub hint_bits : List ℤ → List ℤ → List ℤ → Type 0
+hint_bits low high out =
+    (length high ≡ length low) × (length out ≡ length low)
+    × ((i : ℕ) (a b v : ℤ) → get_elem? low i ≡ Some a → get_elem? high i ≡ Some b
+        → get_elem? out i ≡ Some v → hint_zero a b v)

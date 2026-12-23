@@ -7,7 +7,7 @@
 //! These follow libcrux's `generate_key_pair_mut`, `sign_mut` and `verify` (portable), which
 //! write into the caller's arrays; `sign_from_seed` is new: it expands the 32-byte seed to the
 //! key pair (as `generate_key_pair` does) and signs with that signing key. Verification is total.
-//! Key generation is total. Signing is `#[partial]` and `#[never_panics]`. Signing returns
+//! Key generation and both signing entry points are total. Signing returns
 //! `ContextTooLongError` for a context longer than 255 bytes, `InvalidSigningKey` for a signing
 //! key whose s1 or s2 has a coefficient outside [-η, η] (a stricter policy than FIPS 204's; see
 //! docs/PORTING.md), and `RejectionSamplingError` if 814 attempts all fail (FIPS 204, Appendix
@@ -32,6 +32,7 @@ pub const SIGNATURE_SIZE: usize = 3309;
 fn parameters() -> ParameterSet
     ensures { specs.valid_params result × (result.signing_key_size ≡ 4032) × (result.verification_key_size ≡ 1952) × (result.signature_size ≡ 3309) }
     ensures twin { specs.params_of result fips.ML_DSA_65 }
+    ensures eta { fips.η fips.ML_DSA_65 ≡ specs.eta_value result.eta }
 {
     ParameterSet {
         rows_in_a: 6,
@@ -75,29 +76,31 @@ pub fn generate_key_pair(
 /// `MLDSASignature::zero()`: the encoder writes only the hint indices that it uses, and the rest
 /// of the hint section must be zero. (libcrux's `sign_mut` does not clear it, so with a buffer
 /// that is not all zeros it can give a signature that does not verify.)
-#[partial]
-#[never_panics]
 pub fn sign(
     signing_key: &[u8; SIGNING_KEY_SIZE],
     message: &[u8],
     context: &[u8],
     randomness: [u8; SIGNING_RANDOMNESS_SIZE],
     signature: &mut [u8; SIGNATURE_SIZE],
-) -> Result<(), SigningError> {
+) -> Result<(), SigningError>
+    ensures policy { specs.sign_result fips.ML_DSA_65 signing_key.now context.now result }
+    ensures output { specs.sign_output fips.ML_DSA_65 result signature.new }
+{
     *signature = [0u8; SIGNATURE_SIZE];
     ml_dsa_generic::sign_mut(parameters(), signing_key, message, context, randomness, signature)
 }
 
 /// Generate an ML-DSA-65 signature with the key pair that `seed` expands to.
-#[partial]
-#[never_panics]
 pub fn sign_from_seed(
     seed: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
     message: &[u8],
     context: &[u8],
     randomness: [u8; SIGNING_RANDOMNESS_SIZE],
     signature: &mut [u8; SIGNATURE_SIZE],
-) -> Result<(), SigningError> {
+) -> Result<(), SigningError>
+    ensures policy { specs.sign_result fips.ML_DSA_65 (fips.KeyGen_internal fips.ML_DSA_65 seed).1 context.now result }
+    ensures output { specs.sign_output fips.ML_DSA_65 result signature.new }
+{
     let mut signing_key = [0u8; SIGNING_KEY_SIZE];
     let mut verification_key = [0u8; VERIFICATION_KEY_SIZE];
     ml_dsa_generic::generate_key_pair(parameters(), seed, &mut signing_key, &mut verification_key);

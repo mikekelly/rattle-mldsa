@@ -23,6 +23,10 @@ pub(crate) fn vector_infinity_norm_exceeds(vector: &[PolynomialRingElement], bou
     requires { (pos 0 <ℤ bound) × specs.polys_bounded 8380416 vector.now }
     ensures { result ≡ false → specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now }
     ensures exact { specs.polys_ranged (pos 1 -ℤ bound) (bound -ℤ pos 1) vector.now → result ≡ false }
+    ensures twin {
+        (b : ℕ) → bound ≡ pos b → b ≤ 4190208 → specs.polys_bounded (8380417 - b) vector.now
+            → result ≡ leb b (fips.vec_norm (map specs.poly vector.now))
+    }
 {
     let mut result = false;
     for i in 0..vector.len() {
@@ -82,6 +86,11 @@ pub(crate) fn decompose_vector(
     requires { (gamma2 ≡ pos 261888) × (length t.now ≡ dimension) × (length low.old ≡ dimension) × (length high.old ≡ dimension) }
     requires { specs.polys_bounded 8380416 t.now }
     ensures { specs.polys_bounded 261888 low.new × specs.polys_ranged (pos 0) (pos 15) high.new }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888
+            → (map specs.poly high.new ≡ fips.vec_HighBits p (map specs.poly t.now))
+            × (map specs.poly low.new ≡ fips.vec_LowBits p (map specs.poly t.now))
+    }
 {
     for i in 0..dimension {
         for j in 0..low[0].simd_units.len() {
@@ -104,6 +113,21 @@ pub(crate) fn make_hint(
 ) -> usize
     requires { (gamma2 ≡ pos 261888) × (length high.now ≡ length low.now) × (length hint.old ≡ length low.now) × (length low.now ≤ 8) }
     ensures { specs.rows_ranged (pos 0) (pos 1) hint.new × (pos result ≡ specs.sums hint.new) }
+    ensures exact {
+        (i : ℕ) (l h : types.polynomial-PolynomialRingElement) (out : List ℤ)
+            → get_elem? low.now i ≡ Some l → get_elem? high.now i ≡ Some h → get_elem? hint.new i ≡ Some out
+            → specs.hint_bits (specs.flatten l.simd_units) (specs.flatten h.simd_units) out
+    }
+    ensures twin {
+        (i : ℕ) (l u : types.polynomial-PolynomialRingElement) (out : List ℤ)
+            → get_elem? low.now i ≡ Some l → get_elem? high.now i ≡ Some u → get_elem? hint.new i ≡ Some out
+            → (j : ℕ) (a b v : ℤ)
+            → get_elem? (specs.flatten l.simd_units) j ≡ Some a → get_elem? (specs.flatten u.simd_units) j ≡ Some b
+            → get_elem? out j ≡ Some v → (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888
+            → (z r h : ℕ) → h < 16 → b ≡ pos h → specs.within 523775 a
+            → r ≡ specs.zq (pos (523776 * h) +ℤ a) → fips.HighBits p (fips.add_q r z) ≡ h
+            → v ≡ pos (fips.MakeHint p z r)
+    }
 {
     let mut true_hints = 0;
     let mut hint_simd = PolynomialRingElement::zero();

@@ -8,7 +8,10 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
     ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_back, at_bound, has_some, at_set, at_set_same, at_set_other
+from Rattle.mldsa.types use simd-portable-vector_type-Coefficients as Coefficients
+from Rattle.mldsa.specs use hint_bits
+from Rattle.mldsa.crate.proofs.SignTwin use make-bit
 from Rattle.mldsa.crate.proofs.Lemmas use
     changed_below-new, changed_below-old, same-at, lex-start, lex-step, lex-next-row, lex-done, unit-step, unit-done, unit-start,
     units_sum-take-set, sums-take-set, ranged-flatten, ranged-between, sum-flatten
@@ -25,8 +28,8 @@ from Rattle.mldsa.crate.proofs.HintTwin use uh-unit
 from Rattle.mldsa.crate.proofs.SampleTwin use poly-of-array
 from Rattle.mldsa.crate.proofs.Compose use changed_below-step
 from Rattle.mldsa.crate.proofs.Lemmas use at-written, at-unwritten
-from Rattle.mldsa.specs use units_ranged, uh_poly
-from Rattle.fips204.specs.Fips204 use UseHint, Power2Round
+from Rattle.mldsa.specs use units_ranged, polys_ranged, uh_poly
+from Rattle.fips204.specs.Fips204 use UseHint, Power2Round, Decompose
 from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients
 from Rattle.mldsa.crate.invariants use vector_unit, rounded_unit, round_progress
 from Rattle.mldsa.crate.proofs.Twin use zq-nat
@@ -47,10 +50,15 @@ from Rattle.mldsa.crate.needs use
     arithmetic-decompose_vector-loop-j-preserved-goal,
     arithmetic-decompose_vector-loop-i-preserved-goal,
     arithmetic-decompose_vector-returns-goal,
+    arithmetic-decompose_vector-loop-i-init-goal,
+    arithmetic-decompose_vector-returns-clause-twin-goal,
     arithmetic-make_hint-overflow_add-true_hints-goal,
     arithmetic-make_hint-loop-j-preserved-goal,
     arithmetic-make_hint-loop-i-preserved-goal,
     arithmetic-make_hint-returns-goal,
+    simd-portable-arithmetic-compute_hint-returns-clause-exact-goal,
+    arithmetic-make_hint-returns-clause-exact-goal,
+    arithmetic-make_hint-returns-clause-twin-goal,
     arithmetic-use_hint-loop-j-init-goal,
     arithmetic-use_hint-loop-j-preserved-goal,
     arithmetic-use_hint-returns-goal,
@@ -82,7 +90,7 @@ arithmetic-shift_left_then_reduce-returns-clause-t1 known =
     let c = changed_below-new _ _ _ _ inv.1 long j u at_u in
     c.2.1 (r j c.0 c.1))
 
--- ---- power2round_vector
+-- ---- Power2Round and Decompose on vectors
 
 -- A write affects exactly one of the 32 SIMD units in one row.
 unit-update : (xs : List PolynomialRingElement) (i j : ℕ) (p q : PolynomialRingElement) (m : Coefficients)
@@ -100,20 +108,22 @@ unit-update xs i j p q m at_p eq lj k l v ll at =
   | inr row ↦ inr (λ e. row.0 (omega (e, lj, ll)), (at.0, row.1, at.2))
   ]
 
-round-step : (xs ys zs : List PolynomialRingElement) (i j : ℕ) (p p' q q' : PolynomialRingElement) (a b c : Coefficients)
-  → round_progress xs ys zs (32 * i + j) → j < 32
+round-step : (split : ℕ → ℕ × ℕ) (N : Coefficients → Coefficients → Type 0)
+  (xs ys zs : List PolynomialRingElement) (i j : ℕ) (p p' q q' : PolynomialRingElement) (a b c : Coefficients)
+  → round_progress split N xs ys zs (32 * i + j) → j < 32
   → get_elem? ys i ≡ Some p → get_elem? p.simd_units j ≡ Some a → p'.simd_units ≡ set p.simd_units j b
   → get_elem? zs i ≡ Some q → (d : Coefficients) → get_elem? q.simd_units j ≡ Some d → q'.simd_units ≡ set q.simd_units j c
-  → rounded_unit a b c → round_progress xs (set ys i p') (set zs i q') (32 * i + (j + 1))
-round-step xs ys zs i j p p' q q' a b c inv lj at_p at_a ep at_q d at_d eq tw k l u v w ll au av aw =
+  → ((u : Coefficients) → vector_unit xs i j u → N u a → rounded_unit split u b c)
+  → round_progress split N xs (set ys i p') (set zs i q') (32 * i + (j + 1))
+round-step split N xs ys zs i j p p' q q' a b c inv lj at_p at_a ep at_q d at_d eq tw k l u v w ll au av aw =
   let low = unit-update ys i j p p' b at_p ep lj k l v ll av in
   let high = unit-update zs i j q q' c at_q eq lj k l w ll aw in
   elim low [
     inl here ↦ elim high [
       inl same ↦
         let orig : vector_unit xs i j u = rw (← here.0, ← here.1) au in
-        let old : u ≡ a = (inv i j u a d lj orig (p, at_p, at_a) (q, at_q, at_d)).1 omega in
-        (λ _. rw (old, here.2, same.2) tw, λ ge. absurd (omega (ge, here.0, here.1)))
+        let old : N u a = (inv i j u a d lj orig (p, at_p, at_a) (q, at_q, at_d)).1 omega in
+        (λ _. rw (here.2, same.2) (tw u orig old), λ ge. absurd (omega (ge, here.0, here.1)))
     | inr other ↦ absurd (other.0 (omega (here.0, here.1)))
     ]
   | inr other ↦ elim high [
@@ -140,17 +150,61 @@ map-pair f g h (x ∷ xs) (y ∷ ys) (z ∷ zs) ly lz each =
   let rest = map-pair f g h xs ys zs (grind ly) (grind lz) (λ k. each (suc k)) in
   (ap₂ (λ a t. a ∷ t) front.0 rest.0, ap₂ (λ a t. a ∷ t) front.1 rest.1)
 
-round-unit : (u v w : Coefficients) → length u.values ≡ 8 → length v.values ≡ 8 → length w.values ≡ 8
-  → ranged (pos 0) (pos 1023) w.values → rounded_unit u v w
-  → (map zq w.values ≡ map (λ x. (Power2Round x).0) (map zq u.values))
-    × (map zq v.values ≡ map (λ x. (Power2Round x).1) (map zq u.values))
-round-unit u v w lu lv lw range tw =
-  map-pair zq (λ x. (Power2Round x).0) (λ x. (Power2Round x).1) u.values v.values w.values (lv ∙ sym lu) (lw ∙ sym lu)
+round-unit : (split : ℕ → ℕ × ℕ) (bound : ℕ) → bound < 8380417
+  → (u v w : Coefficients) → length u.values ≡ 8 → length v.values ≡ 8 → length w.values ≡ 8
+  → ranged (pos 0) (pos bound) w.values → rounded_unit split u v w
+  → (map zq w.values ≡ map (λ x. (split x).0) (map zq u.values))
+    × (map zq v.values ≡ map (λ x. (split x).1) (map zq u.values))
+round-unit split bound small u v w lu lv lw range tw =
+  map-pair zq (λ x. (split x).0) (λ x. (split x).1) u.values v.values w.values (lv ∙ sym lu) (lw ∙ sym lu)
     (λ k x y z ax ay az.
       let parts = tw k x y z ax ay az in
       let r = range k z az in
-      let high : z ≡ pos (zq z) = zq-nat z r.0 (grind r.1) in
+      let high : z ≡ pos (zq z) = zq-nat z r.0 (grind (small, r.1)) in
       (ap positive_part (sym high ∙ parts.0), parts.1))
+
+abbrev vector-shape : List PolynomialRingElement → Type 0
+vector-shape xs = ((k : ℕ) (p : PolynomialRingElement) → get_elem? xs k ≡ Some p → length p.simd_units ≡ 32)
+  × ((k : ℕ) (p : PolynomialRingElement) → get_elem? xs k ≡ Some p
+      → (j : ℕ) (u : Coefficients) → get_elem? p.simd_units j ≡ Some u → length u.values ≡ 8)
+
+-- Turn a completed loop into the two maps from §7.4, using the array widths to lift
+-- a lane at a time to a unit, then to a polynomial and finally to an entire vector.
+round-vector : (split : ℕ → ℕ × ℕ) (N : Coefficients → Coefficients → Type 0) (bound : ℕ)
+  → bound < 8380417 → (xs ys zs : List PolynomialRingElement) (i : ℕ)
+  → length xs ≤ i → length ys ≡ length xs → length zs ≡ length xs
+  → vector-shape xs → vector-shape ys → vector-shape zs
+  → polys_ranged (pos 0) (pos bound) zs → round_progress split N xs ys zs (32 * i + 0)
+  → (map poly zs ≡ map (map (λ x. (split x).0)) (map poly xs))
+    × (map poly ys ≡ map (map (λ x. (split x).1)) (map poly xs))
+round-vector split N bound small xs ys zs i long ly lz sx sy sz range prog =
+  let hi = λ (x : ℕ). (split x).0 in
+  let lo = λ (x : ℕ). (split x).1 in
+  map-pair poly (map hi) (map lo) xs ys zs ly lz
+    (λ k p q r ap aq ar.
+      let lp = sx.0 k p ap in
+      let lq = sy.0 k q aq in
+      let lr = sz.0 k r ar in
+      let lt : k < i = omega (at_bound xs k ap, long) in
+      let parts : (j : ℕ) (u v w : Coefficients) → get_elem? p.simd_units j ≡ Some u → get_elem? q.simd_units j ≡ Some v
+            → get_elem? r.simd_units j ≡ Some w
+            → (map zq w.values ≡ map hi (map zq u.values)) × (map zq v.values ≡ map lo (map zq u.values)) =
+        λ j u v w au av aw.
+          let lj : j < 32 = omega (at_bound p.simd_units j au, lp) in
+          round-unit split bound small u v w (sx.1 k p ap j u au) (sy.1 k q aq j v av) (sz.1 k r ar j w aw)
+            (range k r ar j w aw)
+            ((prog k j u v w lj (p, ap, au) (q, aq, av) (r, ar, aw)).0 (omega (lt, lj))) in
+      ( lift1-units hi p.simd_units r.simd_units (lr ∙ sym lp)
+          (λ j u w au aw.
+            let v = has_some q.simd_units j (omega (at_bound p.simd_units j au, lp, lq)) in
+            (parts j u v.0 w au v.1 aw).0)
+      , lift1-units lo p.simd_units q.simd_units (lq ∙ sym lp)
+          (λ j u v au av.
+            let w = has_some r.simd_units j (omega (at_bound p.simd_units j au, lp, lr)) in
+            (parts j u v w.0 au av w.1).1)
+      ))
+
+-- ---- power2round_vector
 
 pub arithmetic-power2round_vector-loop-i-init {𝓁} : arithmetic-power2round_vector-loop-i-init-goal {𝓁}
 arithmetic-power2round_vector-loop-i-init known =
@@ -175,11 +229,11 @@ arithmetic-power2round_vector-loop-j-preserved known =
     , grind (lengths, inv.1)
     , lex-step _ _ known.loop-j.t known.loop-i.i j known.element-t-2.value _ known.borrow-power2round.new inv.2 known.element-t-2.is refl known.power2round.ensures.value.0
     , lex-step _ _ known.loop-j.t1 known.loop-i.i j known.element-t1.value _ known.borrow-power2round-2.new inv.3 known.element-t1.is refl known.power2round.ensures.value.1
-    , round-step known.args.t.old known.loop-j.t known.loop-j.t1 known.loop-i.i j known.element-t-2.value _ known.element-t1.value _
+    , round-step Power2Round (λ u v. u ≡ v) known.args.t.old known.loop-j.t known.loop-j.t1 known.loop-i.i j known.element-t-2.value _ known.element-t1.value _
         known.element-t-simd_units.value known.borrow-power2round.new known.borrow-power2round-2.new inv.4
         (omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-t-simd_units.value-length))
         known.element-t-2.is known.element-t-simd_units.is refl known.element-t1.is known.element-t1-simd_units.value
-        known.element-t1-simd_units.is refl known.power2round.ensures.twin
+        known.element-t1-simd_units.is refl (λ u _ old. rw old known.power2round.ensures.twin)
     )
 
 pub arithmetic-power2round_vector-loop-i-preserved {𝓁} : arithmetic-power2round_vector-loop-i-preserved-goal {𝓁}
@@ -214,36 +268,23 @@ arithmetic-power2round_vector-returns-clause-twin known =
   let i = known.loop-i.i in
   let xs = known.args.t.old in
   let long : length xs ≤ i = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let hi = λ (x : ℕ). (Power2Round x).0 in
-  let lo = λ (x : ℕ). (Power2Round x).1 in
   rw (known.end-t, known.end-t1)
-    (map-pair poly (map hi) (map lo) xs known.loop-i.t known.loop-i.t1 inv.0 inv.1
-      (λ k p q r ap aq ar.
-        let lp = known.ranges.t-items-simd_units-length k p ap in
-        let lq = known.ranges-loop-i.t-items-simd_units-length k q aq in
-        let lr = known.ranges-loop-i.t1-items-simd_units-length k r ar in
-        let lt : k < i = omega (at_bound xs k ap, long) in
-        let parts : (j : ℕ) (u v w : Coefficients) → get_elem? p.simd_units j ≡ Some u → get_elem? q.simd_units j ≡ Some v
-              → get_elem? r.simd_units j ≡ Some w
-              → (map zq w.values ≡ map hi (map zq u.values)) × (map zq v.values ≡ map lo (map zq u.values)) =
-          λ j u v w au av aw.
-            let lj : j < 32 = omega (at_bound p.simd_units j au, lp) in
-            round-unit u v w (known.ranges.t-items-simd_units-items-values-length k p ap j u au)
-              (known.ranges-loop-i.t-items-simd_units-items-values-length k q aq j v av)
-              (known.ranges-loop-i.t1-items-simd_units-items-values-length k r ar j w aw)
-              ((inv.3 k r ar j w aw).0 (inl lt))
-              ((inv.4 k j u v w lj (p, ap, au) (q, aq, av) (r, ar, aw)).0 (omega (lt, lj))) in
-        ( lift1-units hi p.simd_units r.simd_units (lr ∙ sym lp)
-            (λ j u w au aw.
-              let v = has_some q.simd_units j (omega (at_bound p.simd_units j au, lp, lq)) in
-              (parts j u v.0 w au v.1 aw).0)
-        , lift1-units lo p.simd_units q.simd_units (lq ∙ sym lp)
-            (λ j u v au av.
-              let w = has_some r.simd_units j (omega (at_bound p.simd_units j au, lp, lr)) in
-              (parts j u v w.0 au av w.1).1)
-        )))
+    (round-vector Power2Round (λ u v. u ≡ v) 1023 omega xs known.loop-i.t known.loop-i.t1 i long inv.0 inv.1
+      (known.ranges.t-items-simd_units-length, known.ranges.t-items-simd_units-items-values-length)
+      (known.ranges-loop-i.t-items-simd_units-length, known.ranges-loop-i.t-items-simd_units-items-values-length)
+      (known.ranges-loop-i.t1-items-simd_units-length, known.ranges-loop-i.t1-items-simd_units-items-values-length)
+      (lex-done _ _ known.loop-i.t1 i inv.3 (omega (inv.1, long))) inv.4)
 
 -- ---- decompose_vector
+
+pub arithmetic-decompose_vector-loop-i-init {𝓁} : arithmetic-decompose_vector-loop-i-init-goal {𝓁}
+arithmetic-decompose_vector-loop-i-init known =
+  ( known.requires.unnamed-1.2
+  , known.requires.unnamed-1.3
+  , lex-start _ _ known.args.low.old (λ k p at_p l u at_u. tt)
+  , lex-start _ _ known.args.high.old (λ k p at_p l u at_u. tt)
+  , λ fp g k l u v w ll au av aw. (λ lt. absurd (omega lt), λ _. tt)
+  )
 
 pub arithmetic-decompose_vector-loop-j-preserved {𝓁} : arithmetic-decompose_vector-loop-j-preserved-goal {𝓁}
 arithmetic-decompose_vector-loop-j-preserved known =
@@ -255,6 +296,17 @@ arithmetic-decompose_vector-loop-j-preserved known =
     , grind (lengths, inv.1)
     , lex-step _ _ known.loop-j.low known.loop-i.i j known.element-low-2.value _ known.borrow-decompose.new inv.2 known.element-low-2.is refl known.decompose.ensures.value.0
     , lex-step _ _ known.loop-j.high known.loop-i.i j known.element-high.value _ known.borrow-decompose-2.new inv.3 known.element-high.is refl known.decompose.ensures.value.1
+    , λ fp g. round-step (Decompose fp) (λ u v. ⊤) known.args.t.now known.loop-j.low known.loop-j.high known.loop-i.i j
+        known.element-low-2.value _ known.element-high.value _ known.element-low-simd_units.value
+        known.borrow-decompose.new known.borrow-decompose-2.new (inv.4 fp g)
+        (omega (known.loop-j-test.is, known.len.ensures.value, known.ranges-low-simd_units.value-length))
+        known.element-low-2.is known.element-low-simd_units.is refl known.element-high.is known.element-high-simd_units.value
+        known.element-high-simd_units.is refl
+        (λ u au _.
+          let same = same-at known.args.t.now known.loop-i.i au.0 known.element-t.value au.1 known.element-t.is in
+          let input = same-at known.element-t.value.simd_units j u known.element-t-simd_units.value
+            (rw (← same) au.2) known.element-t-simd_units.is in
+          rw input (known.decompose.ensures.twin fp g))
     )
 
 pub arithmetic-decompose_vector-loop-i-preserved {𝓁} : arithmetic-decompose_vector-loop-i-preserved-goal {𝓁}
@@ -268,6 +320,9 @@ arithmetic-decompose_vector-loop-i-preserved known =
     , inv.1
     , lex-next-row _ _ known.loop-j.low i known.loop-j.j inv.2 (λ p at_p. omega (known.ranges-loop-j.low-items-simd_units-length i p at_p, full))
     , lex-next-row _ _ known.loop-j.high i known.loop-j.j inv.3 (λ p at_p. omega (known.ranges-loop-j.high-items-simd_units-length i p at_p, full))
+    , let done : 32 * (i + 1) + 0 ≡ 32 * i + known.loop-j.j =
+        omega (full, known.loop-j.is-between, known.len.ensures.value, known.ranges-low-simd_units.value-length) in
+      rw done inv.4
     )
 
 pub arithmetic-decompose_vector-returns {𝓁} : arithmetic-decompose_vector-returns-goal {𝓁}
@@ -280,7 +335,67 @@ arithmetic-decompose_vector-returns known =
     , λ k p at_p l u at_u. lex-done _ _ known.loop-i.high known.loop-i.i inv.3 long1 k p at_p l u at_u
     )
 
+pub arithmetic-decompose_vector-returns-clause-twin {𝓁} : arithmetic-decompose_vector-returns-clause-twin-goal {𝓁}
+arithmetic-decompose_vector-returns-clause-twin known fp g =
+  let inv = known.loop-i.invariant in
+  let i = known.loop-i.i in
+  let xs = known.args.t.now in
+  let len = known.requires.unnamed-1.1 in
+  let long : length xs ≤ i = omega (known.loop-i-test.is, len) in
+  rw (known.end-low, known.end-high)
+    (round-vector (Decompose fp) (λ u v. ⊤) 15 omega xs known.loop-i.low known.loop-i.high i long
+      (inv.0 ∙ sym len) (inv.1 ∙ sym len)
+      (known.ranges.t-items-simd_units-length, known.ranges.t-items-simd_units-items-values-length)
+      (known.ranges-loop-i.low-items-simd_units-length, known.ranges-loop-i.low-items-simd_units-items-values-length)
+      (known.ranges-loop-i.high-items-simd_units-length, known.ranges-loop-i.high-items-simd_units-items-values-length)
+      (lex-done _ _ known.loop-i.high i inv.3 (omega (inv.1, len, long))) (inv.4 fp g))
+
 -- ---- make_hint
+
+-- The SIMD loop has already established the signed test, including the
+-- negative tie. Keep this fact even when the FIPS side conditions are absent.
+pub simd-portable-arithmetic-compute_hint-returns-clause-exact {𝓁} : simd-portable-arithmetic-compute_hint-returns-clause-exact-goal {𝓁}
+simd-portable-arithmetic-compute_hint-returns-clause-exact known =
+  let inv = known.loop-i.invariant in
+  rw known.end-hint
+    ( known.ranges.high-values-length ∙ sym known.ranges.low-values-length
+    , inv.0 ∙ sym known.ranges.low-values-length
+    , λ i a b v la hb found.
+        inv.4 i v (omega (at_bound known.loop-i.hint-values i found, inv.0, known.loop-i-test.is, known.len.ensures.value)) found a b la hb
+    )
+
+hint-append : (xs ys zs xs' ys' zs' : List ℤ)
+  → hint_bits xs ys zs → hint_bits xs' ys' zs' → hint_bits (xs ++ xs') (ys ++ ys') (zs ++ zs')
+hint-append xs ys zs xs' ys' zs' front back =
+  ( grind only (lengths, front.0, back.0)
+  , grind only (lengths, front.1, back.1)
+  , λ i a b v at_a at_b at_v.
+      let side : (i < length xs) ⊎ (length xs ≤ i) = omega in
+      elim side [
+        inl lt ↦ front.2 i a b v
+          (sym (at_front xs xs' i lt) ∙ at_a)
+          (sym (at_front ys ys' i (omega (lt, front.0))) ∙ at_b)
+          (sym (at_front zs zs' i (omega (lt, front.1))) ∙ at_v)
+      | inr ge ↦ back.2 (i - length xs) a b v
+          (sym (at_back xs xs' i (i - length xs) (omega ge)) ∙ at_a)
+          (sym (at_back ys ys' i (i - length xs) (omega (ge, front.0))) ∙ at_b)
+          (sym (at_back zs zs' i (i - length xs) (omega (ge, front.1))) ∙ at_v)
+      ]
+  )
+
+hint-flatten : (us vs ws : List Coefficients) → length vs ≡ length us → length ws ≡ length us
+  → ((l : ℕ) (u v w : Coefficients) → get_elem? us l ≡ Some u → get_elem? vs l ≡ Some v → get_elem? ws l ≡ Some w
+      → hint_bits u.values v.values w.values)
+  → hint_bits (flatten us) (flatten vs) (flatten ws)
+hint-flatten [] [] [] lv lw each = (refl, refl, λ i a b v la hb found. absurd (grind_qf only (found)))
+hint-flatten [] (v ∷ vs) ws lv lw each = absurd (omega lv)
+hint-flatten (u ∷ us) [] ws lv lw each = absurd (omega lv)
+hint-flatten [] [] (w ∷ ws) lv lw each = absurd (omega lw)
+hint-flatten (u ∷ us) (v ∷ vs) [] lv lw each = absurd (omega lw)
+hint-flatten (u ∷ us) (v ∷ vs) (w ∷ ws) lv lw each =
+  hint-append u.values v.values w.values (flatten us) (flatten vs) (flatten ws)
+    (each 0 u v w refl refl refl)
+    (hint-flatten us vs ws (omega lv) (omega lw) (λ l x y z ax ay az. each (suc l) x y z ax ay az))
 
 pub arithmetic-make_hint-overflow_add-true_hints {𝓁} : arithmetic-make_hint-overflow_add-true_hints-goal {𝓁}
 arithmetic-make_hint-overflow_add-true_hints known =
@@ -303,6 +418,19 @@ arithmetic-make_hint-loop-j-preserved known =
         (grind (inv.3, count.count))
     , grind (lengths, inv.4)
     , unit-step _ _ known.loop-j.hint_simd-simd_units j known.borrow-compute_hint.new inv.5 count.value.0
+    , λ l a b u v w below aa ab au av aw.
+        elim (at_set known.loop-j.hint_simd-simd_units j l known.borrow-compute_hint.new aw) [
+          inl same ↦
+            let i = known.loop-i.i in
+            let ea = same-at known.args.low.now i a known.element-low.value aa known.element-low.is in
+            let eb = same-at known.args.high.now i b known.element-high.value ab known.element-high.is in
+            let eu = same-at known.element-low.value.simd_units j u known.element-low-simd_units.value
+              (rw (same.0, ea) at au) known.element-low-simd_units.is in
+            let ev = same-at known.element-high.value.simd_units j v known.element-high-simd_units.value
+              (rw (same.0, eb) at av) known.element-high-simd_units.is in
+            rw (eu, ev, same.1) count.exact
+        | inr other ↦ inv.6 l a b u v w (omega (below, other.0)) aa ab au av other.1
+        ]
     )
 
 pub arithmetic-make_hint-loop-i-preserved {𝓁} : arithmetic-make_hint-loop-i-preserved-goal {𝓁}
@@ -313,6 +441,13 @@ arithmetic-make_hint-loop-i-preserved known =
   let full : length units ≤ known.loop-j.j = omega (known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length, inv.4) in
   let row_is : known.to_i32_array-hint.result ≡ flatten units = known.to_i32_array-hint.ensures.value in
   let row_ok : ranged (pos 0) (pos 1) (flatten units) = ranged-flatten (pos 0) (pos 1) units (λ l u at_u. unit-done _ _ units known.loop-j.j inv.5 full l u at_u) in
+  let row_exact : (a b : PolynomialRingElement) → get_elem? known.args.low.now i ≡ Some a → get_elem? known.args.high.now i ≡ Some b
+      → hint_bits (flatten a.simd_units) (flatten b.simd_units) (flatten units) =
+    λ a b aa ab.
+      let la = known.ranges.low-items-simd_units-length i a aa in
+      let lb = known.ranges.high-items-simd_units-length i b ab in
+      hint-flatten a.simd_units b.simd_units units (lb ∙ sym la) (inv.4 ∙ sym la)
+        (λ l u v w au av aw. inv.6 l a b u v w (omega (at_bound units l aw, full)) aa ab au av aw) in
   let small : i < length known.loop-i.hint = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
   let all_units : take known.loop-j.j units ≡ units = take_of_length-le units full in
   let next : (i + 1) % 2 ^ 64 ≡ i + 1 = mod-eq_of_lt (omega (known.ranges-loop-i.i, known.loop-i-test.is, known.wide_words.address_space)) in
@@ -320,7 +455,7 @@ arithmetic-make_hint-loop-i-preserved known =
     ( grind (lengths, inv.0)
     , omega (inv.1, known.loop-j-test.is, known.len-2.ensures.value, known.ranges-loop-i.hint_simd-simd_units-length)
     , λ k r below at_r. elim (at_set known.loop-i.hint i k known.to_i32_array-hint.result at_r) [
-        inl same ↦ rw (same.1, row_is) row_ok
+        inl same ↦ rw (same.0, same.1, row_is) (row_ok, row_exact)
       | inr other ↦ inv.2 k r (omega (below, other.0)) other.1
       ]
     , rw (sums-take-set known.loop-i.hint i known.to_i32_array-hint.result small, row_is, sum-flatten units)
@@ -333,9 +468,21 @@ arithmetic-make_hint-returns known =
   let inv = known.loop-i.invariant in
   let long : length known.loop-i.hint ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value, known.requires.2, inv.0, known.loop-i.hint-keeps_length) in
   rw known.end-hint
-    ( λ k r at_r. inv.2 k r (omega (at_bound known.loop-i.hint k at_r, long)) at_r
+    ( λ k r at_r. (inv.2 k r (omega (at_bound known.loop-i.hint k at_r, long)) at_r).0
     , inv.3 ∙ ap sums (take_of_length-le known.loop-i.hint long)
     )
+
+pub arithmetic-make_hint-returns-clause-exact {𝓁} : arithmetic-make_hint-returns-clause-exact-goal {𝓁}
+arithmetic-make_hint-returns-clause-exact known i l h out al ah found =
+  let inv = known.loop-i.invariant in
+  let below : i < known.loop-i.i = omega (at_bound known.args.low.now i al, known.loop-i-test.is, known.len.ensures.value) in
+  (inv.2 i out below (rw known.end-hint at found)).1 l h al ah
+
+pub arithmetic-make_hint-returns-clause-twin {𝓁} : arithmetic-make_hint-returns-clause-twin-goal {𝓁}
+arithmetic-make_hint-returns-clause-twin known i l u out al au found j a b v aa ab av =
+  let row = arithmetic-make_hint-returns-clause-exact known i l u out al au found in
+  let bit = (arithmetic-make_hint-returns known).0 i out found j v av in
+  make-bit a b v bit (row.2 j a b v aa ab av)
 
 -- ---- use_hint
 

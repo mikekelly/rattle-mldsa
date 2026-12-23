@@ -276,6 +276,7 @@ pub(crate) fn shift_left_then_reduce(simd_unit: &mut Coefficients)
 fn compute_one_hint(low: i32, high: i32, gamma2: i32) -> i32
     requires { gamma2 ≡ pos 261888 }
     ensures { specs.in_range (pos 0) (pos 1) result }
+    ensures exact { specs.hint_zero low high result }
 {
     if (low > gamma2) || (low < -gamma2) || (low == -gamma2 && high != 0) {
         1
@@ -294,6 +295,14 @@ pub(crate) fn compute_hint(
     requires { gamma2 ≡ pos 261888 }
     ensures { specs.ranged (pos 0) (pos 1) hint.new.values × (result ≤ 8) }
     ensures count { pos result ≡ specs.sum hint.new.values }
+    ensures exact { specs.hint_bits low.now.values high.now.values hint.new.values }
+    ensures twin {
+        (i : ℕ) (a b v : ℤ) → get_elem? low.now.values i ≡ Some a → get_elem? high.now.values i ≡ Some b
+            → get_elem? hint.new.values i ≡ Some v → (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888
+            → (z r h : ℕ) → h < 16 → b ≡ pos h → specs.within 523775 a
+            → r ≡ specs.zq (pos (523776 * h) +ℤ a) → fips.HighBits p (fips.add_q r z) ≡ h
+            → v ≡ pos (fips.MakeHint p z r)
+    }
 {
     let mut one_hints_count = 0;
 

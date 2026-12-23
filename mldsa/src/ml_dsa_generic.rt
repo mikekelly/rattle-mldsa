@@ -12,7 +12,7 @@
 //! (`sign_pre_hashed` and `verify_pre_hashed`) is not ported.
 //!
 //! Verification is total, with the twin's bounds for RejNTTPoly and SampleInBall.
-//! Key generation is total. Signing is `#[partial]` and `#[never_panics]`. Signing's own loop is bounded,
+//! Both key generation and signing are total. The signing loop is bounded,
 //! as libcrux bounds it: it tries at most REJECTION_SAMPLE_BOUND_SIGN = 814 times (FIPS 204,
 //! Appendix C), and then returns `RejectionSamplingError`.
 
@@ -32,6 +32,8 @@ use crate::{
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
 ghost { from native.List use take };
+ghost { from std.List use map };
+ghost { from native.List use replicate };
 ghost { use Rattle.fips204.specs.Fips204 as fips };
 
 /// The constants of a parameter set (libcrux's per-set `const`s).
@@ -141,8 +143,6 @@ pub(crate) fn generate_key_pair(
     );
 }
 
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn sign_internal(
     p: ParameterSet,
@@ -155,6 +155,14 @@ pub(crate) fn sign_internal(
     requires { specs.valid_params p }
     requires { (length signing_key.now ≡ p.signing_key_size) × (length signature.old ≡ p.signature_size) }
     ensures { length signature.new ≡ length signature.old }
+    ensures policy {
+        (fp : fips.ParameterSet) → specs.params_of p fp → fips.η fp ≡ specs.eta_value p.eta
+            → specs.signing_policy fp signing_key.now result
+    }
+    ensures output {
+        (fp : fips.ParameterSet) → specs.params_of p fp → signature.old ≡ replicate p.signature_size 0
+            → specs.sign_output fp result signature.new
+    }
 {
     let row_x_column = p.rows_in_a * p.columns_in_a;
 
@@ -482,6 +490,14 @@ fn deserialize_secret_vectors_then_ntt(
     }
     requires { specs.polys_bounded 11 s1.old × specs.polys_bounded 11 s2.old }
     ensures { specs.polys_bounded (specs.ntt_bound 8) s1.new × specs.polys_bounded (specs.ntt_bound 8) s2.new }
+    ensures twin {
+        length s1_serialized.now / ring_element_size ≡ length s1.old
+            → length s2_serialized.now / ring_element_size ≡ length s2.old
+            → let a = specs.error_vector (specs.eta_value eta) ring_element_size (length s1.old) s1_serialized.now in
+              let b = specs.error_vector (specs.eta_value eta) ring_element_size (length s2.old) s2_serialized.now in
+              (result ≡ specs.secrets_in_range (specs.eta_value eta) a b)
+              × (map specs.poly s1.new ≡ fips.vec_NTT a) × (map specs.poly s2.new ≡ fips.vec_NTT b)
+    }
 {
     encoding::error::deserialize_to_vector(eta, ring_element_size, s1_serialized, s1);
     encoding::error::deserialize_to_vector(eta, ring_element_size, s2_serialized, s2);
@@ -622,8 +638,6 @@ pub(crate) fn verify_internal(
     return Err(VerificationError::CommitmentHashesDontMatchError);
 }
 
-#[partial]
-#[never_panics]
 #[inline(always)]
 pub(crate) fn sign_mut(
     p: ParameterSet,
@@ -636,6 +650,14 @@ pub(crate) fn sign_mut(
     requires { specs.valid_params p }
     requires { (length signing_key.now ≡ p.signing_key_size) × (length signature.old ≡ p.signature_size) }
     ensures { length signature.new ≡ length signature.old }
+    ensures policy {
+        (fp : fips.ParameterSet) → specs.params_of p fp → fips.η fp ≡ specs.eta_value p.eta
+            → specs.sign_result fp signing_key.now context.now result
+    }
+    ensures output {
+        (fp : fips.ParameterSet) → specs.params_of p fp → signature.old ≡ replicate p.signature_size 0
+            → specs.sign_output fp result signature.new
+    }
 {
     let domain_separation_context = match DomainSeparationContext::new(context) {
         Ok(dsc) => dsc,

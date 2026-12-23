@@ -85,3 +85,16 @@ runner="$PWD/bazel-bin/mldsa/mldsa.dev"
   --only ml_dsa_87-generate_key_pair --only arithmetic-power2round_vector \
   --only matrix-compute_as1_plus_s2 --only encoding-signing_key-generate_serialized)
 ```
+
+## Checking the signing contracts
+
+After preparing the trial runner above, run the signing mutations with
+
+```sh
+python3 -I tools/plant_verify.py --sign
+```
+
+This checks the unmodified copy first and then one change at a time.
+Use `--check` to check only that the patches still match, or `--plant sign-tie`
+to select a particular change. See [PROOFS.md](PROOFS.md#signing-mutations)
+for the expected failures. A trial gives no verdict.

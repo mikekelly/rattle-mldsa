@@ -22,6 +22,7 @@ pub(crate) fn ntt(re: &mut PolynomialRingElement)
 pub(crate) fn ntt_vector(vector: &mut [PolynomialRingElement])
     requires { specs.polys_bounded (specs.ntt_bound 0) vector.old }
     ensures { specs.polys_bounded (specs.ntt_bound 8) vector.new }
+    ensures twin { map specs.poly vector.new ≡ fips.vec_NTT (map specs.poly vector.old) }
 {
     for i in 0..vector.len() {
         ntt(&mut vector[i]);

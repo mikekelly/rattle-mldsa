@@ -1,0 +1,324 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignTwin ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?, length-replicate, replicate, take_of_length-le, lengths, drop-take, drop-drop, take-take
+from RattleIntegers.Integer use neg_ℤ
+from Rattle.mldsa.types use
+    polynomial-PolynomialRingElement as PolynomialRingElement, simd-portable-vector_type-Coefficients as Coefficients,
+    constants-Eta as Eta, types-SigningError as SigningError
+from Rattle.mldsa.specs use poly, polys_bounded, polys_ranged, eta_value, eta_chunk, params_of
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, ML_DSA_65, ML_DSA_87, η, k, ℓ, γ₁, slice, BitUnpack, vec_norm, skDecode, NTT, vec_NTT, H
+from Rattle.fips202.specs.Fips202 use of_fn
+from Rattle.mldsa.crate.proofs.VerifyTwin use cb-ntt, norm-code, of_fn-ext'
+
+from Rattle.mldsa.specs use error_vector, secrets_in_range, signing_key_ok, valid_params
+from Rattle.mldsa.types use ml_dsa_generic-ParameterSet as Params
+from Rattle.mldsa.crate.proofs.Arrays use eta-le4, pr-mono
+from Rattle.mldsa.crate.proofs.RejTwin use bool-cases
+from Rattle.fips204.specs.Fips204 use bitlen
+from native.Nat use mul-le-mul_left, mul-div_right
+from Rattle.mldsa.crate.proofs.Generic use sk-size, ers-pos
+from Rattle.mldsa.specs use mask_entry, rows_ranged, ranged, sums, sum, zq
+from std.List use foldl
+from Rattle.fips204.specs.Fips204 use count_ones, HighBits, MakeHint, add_q, γ₂
+from RattleIntegers.Integer use negsuc
+from RattleIntegers.Proofs.Integer use integers
+from Rattle.mldsa.crate.proofs.Twin use decompose-low, decompose-top, decompose-γ
+from Rattle.mldsa.specs use hint_zero, in_range, within
+from Rattle.fips204.specs.Fips204 use ExpandMask, Sign_loop, Sign_attempt, sigEncode, PolyMatrix, PolyVector
+from Rattle.fips204.specs.Fips204 use ExpandA, H_bits, BytesToBits, Sign_internal, fuel
+from std.Option use some, none
+from native.Nat use suc-add, suc-mul
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.mldsa.crate.proofs.Compose use map-indices
+
+-- The two per-η decoder clauses, on a complete vector.
+pub decoded-errors : (e : Eta) (size : ℕ) (bytes : List ℕ) (v : List PolynomialRingElement)
+  → length bytes / size ≡ length v
+  → (e ≡ Eta.Two → map poly (take (length bytes / size) v) ≡ error_vector 2 size (length bytes / size) bytes)
+  → (e ≡ Eta.Four → map poly (take (length bytes / size) v) ≡ error_vector 4 size (length bytes / size) bytes)
+  → map poly v ≡ error_vector (eta_value e) size (length v) bytes
+decoded-errors Eta.Two size bytes v l t f = rw (l, take_of_length-le v {i = length v} omega) at (t refl)
+decoded-errors Eta.Four size bytes v l t f = rw (l, take_of_length-le v {i = length v} omega) at (f refl)
+
+abbrev pub lanes : List PolynomialRingElement → Type 0
+lanes v = (i : ℕ) (p : PolynomialRingElement) → get_elem? v i ≡ Some p → (j : ℕ) (u : Coefficients)
+  → get_elem? p.simd_units j ≡ Some u → length u.values ≡ 8
+
+-- The policy's closed interval [-η,η] is exactly the FIPS norm test < η+1.
+pub error-norm : (e : Eta) (v : List PolynomialRingElement) → polys_bounded 11 v → lanes v
+  → (polys_bounded (eta_value e) v → ltb (vec_norm (map poly v)) (eta_value e + 1) ≡ true)
+  × (ltb (vec_norm (map poly v)) (eta_value e + 1) ≡ true → polys_bounded (eta_value e) v)
+error-norm e v bd lens =
+  let n = eta_value e in
+  let code = norm-code v (n + 1) omega (omega (eta-le4 e))
+      (pr-mono (neg_ℤ (pos 11)) (pos 11) (neg_ℤ (pos 524287)) (pos 524288) v bd omega omega) lens in
+  let lo : pos 1 -ℤ pos (n + 1) ≡ neg_ℤ (pos n) = grind in
+  let hi : pos (n + 1) -ℤ pos 1 ≡ pos n = grind in
+  rw (lo, hi) at code
+
+pub checked-errors : (e : Eta) (a b : List PolynomialRingElement) (ok : Bool)
+  → polys_bounded 11 a → polys_bounded 11 b → lanes a → lanes b
+  → (ok ≡ true → polys_bounded (eta_value e) a × polys_bounded (eta_value e) b)
+  → (polys_bounded (eta_value e) a × polys_bounded (eta_value e) b → ok ≡ true)
+  → ok ≡ secrets_in_range (eta_value e) (map poly a) (map poly b)
+checked-errors e a b ok ba bb la lb forward back =
+  let A = error-norm e a ba la in
+  let B = error-norm e b bb lb in
+  elim (bool-cases ok) [
+    | inr t ↦ let pass = forward t in rw (A.0 pass.0, B.0 pass.1) t
+    | inl f ↦
+        elim (bool-cases (ltb (vec_norm (map poly a)) (eta_value e + 1))) [
+          | inl x ↦ rw x f
+          | inr x ↦ elim (bool-cases (ltb (vec_norm (map poly b)) (eta_value e + 1))) [
+              | inl y ↦ rw (x, y) f
+              | inr y ↦ absurd (grind_qf only (f, back (A.1 x, B.1 y)))
+            ]
+        ]
+  ]
+
+-- Restricting to the byte section of s₁ or s₂ does not change its BitUnpack inputs.
+pub error-section : (sk : List ℕ) (start size count e : ℕ)
+  → error_vector e size count (slice sk start (size * count))
+    ≡ of_fn count (λ i. BitUnpack (slice sk (start + size * i) size) e e)
+error-section sk start size count e =
+  of_fn-ext' [] count (λ i. BitUnpack (slice (slice sk start (size * count)) (size * i) size) e e)
+    (λ i. BitUnpack (slice sk (start + size * i) size) e e)
+    (λ i lt. ap (λ x. BitUnpack x e e)
+      (let fit : size * i + size ≤ size * count = omega (mul-le-mul_left size lt) in
+       grind only (fit, drop-take, drop-drop, take-take)))
+
+pub size-eta : (e : Eta) → 32 * bitlen (2 * eta_value e) ≡ 32 * eta_chunk e
+size-eta Eta.Two = refl
+size-eta Eta.Four = refl
+
+pub sk-errors : (p : Params) (fp : ParameterSet) (sk : List ℕ)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta
+  → let n = p.error_ring_element_size in
+    let l = p.columns_in_a in
+    let m = p.rows_in_a in
+    (error_vector (eta_value p.eta) n l (slice sk 128 (n * l)) ≡ (skDecode fp sk).3)
+    × (error_vector (eta_value p.eta) n m (slice sk (128 + n * l) (n * m)) ≡ (skDecode fp sk).4)
+unfolding skDecode
+sk-errors p fp sk vp pf pe =
+  let n = p.error_ring_element_size in
+  let l = p.columns_in_a in
+  let m = p.rows_in_a in
+  let en = size-eta p.eta ∙ sym vp.4 in
+  rw (pe, en, pf.0, pf.1) (error-section sk 128 n l _, error-section sk (128 + n * l) n m _)
+
+
+-- Five split_at calls give the two exact Algorithm 25 error sections.
+pub sk-sections : (p : Params) (fp : ParameterSet) (sk U V W X Y Z : List ℕ)
+    (l m : ℕ)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
+  → U ≡ drop 32 sk → V ≡ drop 32 U → W ≡ drop 64 V
+  → X ≡ take (p.error_ring_element_size * p.columns_in_a) W
+  → Y ≡ drop (p.error_ring_element_size * p.columns_in_a) W
+  → Z ≡ take (p.error_ring_element_size * p.rows_in_a) Y
+  → l ≡ p.columns_in_a → m ≡ p.rows_in_a
+  → (length X / p.error_ring_element_size ≡ l)
+    × (length Z / p.error_ring_element_size ≡ m)
+    × (error_vector (eta_value p.eta) p.error_ring_element_size l X ≡ (skDecode fp sk).3)
+    × (error_vector (eta_value p.eta) p.error_ring_element_size m Z ≡ (skDecode fp sk).4)
+    × (Y ≡ drop (128 + p.error_ring_element_size * p.columns_in_a) sk)
+sk-sections p fp sk U V W X Y Z l m vp pf pe lsk u v w x y z el em =
+  let n = p.error_ring_element_size in
+  let c = p.columns_in_a in
+  let r = p.rows_in_a in
+  let W' : W ≡ drop 128 sk = grind only (w, v, u, drop-drop) in
+  let X' : X ≡ slice sk 128 (n * c) = x ∙ ap (take (n * c)) W' in
+  let Z' : Z ≡ slice sk (128 + n * c) (n * r) = z ∙ ap (take (n * r))
+    (y ∙ ap (drop (n * c)) W' ∙ drop-drop (n * c) 128 sk) in
+  let lx : length X ≡ n * c = grind only (X', lsk, sk-size p vp, lengths) in
+  let lz : length Z ≡ n * r = grind only (Z', lsk, sk-size p vp, lengths) in
+  let decoded = sk-errors p fp sk vp pf pe in
+  let a = ap₂ (error_vector (eta_value p.eta) n) el X' ∙ decoded.0 in
+  let b = ap₂ (error_vector (eta_value p.eta) n) em Z' ∙ decoded.1 in
+  ( rw lx (mul-div_right c (ers-pos p vp) ∙ sym el)
+  , rw lz (mul-div_right r (ers-pos p vp) ∙ sym em)
+  , a, b, y ∙ ap (drop (n * c)) W' ∙ drop-drop (n * c) 128 sk )
+
+pub sk-policy : (p : Params) (fp : ParameterSet) (sk U V W X Y Z : List ℕ)
+    (l m : ℕ) (ok : Bool)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
+  → U ≡ drop 32 sk → V ≡ drop 32 U → W ≡ drop 64 V
+  → X ≡ take (p.error_ring_element_size * p.columns_in_a) W
+  → Y ≡ drop (p.error_ring_element_size * p.columns_in_a) W
+  → Z ≡ take (p.error_ring_element_size * p.rows_in_a) Y
+  → l ≡ p.columns_in_a → m ≡ p.rows_in_a
+  → (length X / p.error_ring_element_size ≡ l → length Z / p.error_ring_element_size ≡ m →
+     ok ≡ secrets_in_range (eta_value p.eta)
+        (error_vector (eta_value p.eta) p.error_ring_element_size l X)
+        (error_vector (eta_value p.eta) p.error_ring_element_size m Z))
+  → ok ≡ signing_key_ok fp sk
+sk-policy p fp sk U V W X Y Z l m ok vp pf pe lsk u v w x y z el em checked =
+  let parts = sk-sections p fp sk U V W X Y Z l m vp pf pe lsk u v w x y z el em in
+  checked parts.0 parts.1 ∙ ap₂ (secrets_in_range (eta_value p.eta)) parts.2 parts.3
+    ∙ ap (λ e. secrets_in_range e (skDecode fp sk).3 (skDecode fp sk).4) (sym pe)
+
+-- The domain separator advances once for every mask polynomial.
+pub mask-whole : (fp : ParameterSet) (seed : List ℕ) (κ i : ℕ) (mask : List PolynomialRingElement)
+  → ℓ fp ≡ length mask → γ₁ fp ≡ 524288 → length mask ≤ i
+  → ((k : ℕ) (p : PolynomialRingElement) → k < i → get_elem? mask k ≡ Some p → poly p ≡ mask_entry seed κ k)
+  → map poly mask ≡ ExpandMask fp seed κ
+unfolding ExpandMask
+mask-whole fp seed κ i mask l g done each =
+  rw g (map-indices poly (mask_entry seed κ) mask 0 (ℓ fp) (omega l)
+    (λ k p at. each k p (omega (at_bound mask k at, done)) at))
+
+-- The twin counts ones, while the implementation sums integer entries.
+-- On a binary hint the two counts agree.
+abbrev row-count : ℕ → List ℕ → ℕ
+row-count n xs = foldl (λ a x. a + cond (eqb x 1) 1 0) n xs
+
+count-row : (xs : List ℤ) (n : ℕ) → ranged (pos 0) (pos 1) xs
+  → pos (row-count n (map zq xs)) ≡ pos n +ℤ sum xs
+count-row [] n _ = grind
+count-row (x ∷ xs) n r =
+  let one : (x ≡ pos 0) ⊎ (x ≡ pos 1) = grind (r 0 x refl) in
+  let ih = count-row xs (n + cond (eqb (zq x) 1) 1 0) (λ i v at. r (suc i) v at) in
+  elim one [
+    | inl z ↦ rw z (grind only (rw z at ih))
+    | inr u ↦ rw u (grind only (rw u at ih))
+  ]
+
+count-rows : (rows : List (List ℤ)) (n : ℕ) → rows_ranged (pos 0) (pos 1) rows
+  → pos (foldl row-count n (map (map zq) rows)) ≡ pos n +ℤ sums rows
+count-rows [] n _ = grind
+count-rows (x ∷ xs) n r =
+  let h = count-row x n (r 0 x refl) in
+  let ih = count-rows xs (row-count n (map zq x)) (λ i v at. r (suc i) v at) in
+  grind only (h, ih)
+
+pub few-ones : (rows : List (List ℤ)) (w : ℕ) → rows_ranged (pos 0) (pos 1) rows
+  → sums rows ≤ℤ pos w → count_ones (map (map zq) rows) ≤ w
+few-ones rows w r h = grind (count-rows rows 0 r, h)
+
+-- Algorithm 36 rounds to the closest multiple of 2γ₂ with ties rounded
+-- down. At the top multiple the high part wraps to zero.
+pub high-rounded : (n : ℕ) → n < 8380417
+  → HighBits ML_DSA_65 n ≡ ((n + 261887) / 523776) % 16
+high-rounded n small =
+  let m = (n + 261887) / 523776 in
+  let cases : (m < 16) ⊎ (16 ≤ m) = omega in
+  elim cases [
+    | inl below ↦
+        let d = decompose-low n (pos m) small (grind) (grind only (below)) (grind) (grind) in
+        grind only (d.0, below)
+    | inr top ↦
+        let d = decompose-top n small (omega top) in
+        grind only (d.0, small, top)
+  ]
+
+-- Assume a bounded low part and a high part h in [0,15].
+-- These are exactly the inputs for which the quotient stays at h.
+pub high-unchanged : (h : ℕ) (low : ℤ)
+  → h < 16 → within 523775 low
+  → let r = zq (pos (523776 * h) +ℤ low) in
+    let stays = (low ≤ℤ pos 261888) × ((neg_ℤ (pos 261888) <ℤ low)
+      ⊎ ((low ≡ neg_ℤ (pos 261888)) × (h ≡ 0))) in
+    (HighBits ML_DSA_65 r ≡ h → stays) × (stays → HighBits ML_DSA_65 r ≡ h)
+high-unchanged h (pos x) small bd =
+  let r = zq (pos (523776 * h) +ℤ pos x) in
+  let rounding = high-rounded r (grind only (integers)) in
+  rw rounding (λ e. grind only (small, bd, e, integers), λ s. grind only (small, bd, s, integers))
+high-unchanged h (negsuc x) small bd =
+  let r = zq (pos (523776 * h) +ℤ negsuc x) in
+  let rounding = high-rounded r (grind only (integers)) in
+  let cases : (h ≡ 0) ⊎ (0 < h) = omega in
+  rw rounding (elim cases [
+    | inl z ↦ (λ e. grind only (z, bd, e, integers), λ s. grind only (z, bd, s, integers))
+    | inr p ↦ (λ e. grind only (small, p, bd, e, integers), λ s. grind only (small, p, bd, s, integers))
+  ])
+
+pub make-bit : (a b v : ℤ) → in_range (pos 0) (pos 1) v → hint_zero a b v
+  → (p : ParameterSet) → γ₂ p ≡ 261888 → (z r h : ℕ) → h < 16 → b ≡ pos h → within 523775 a
+  → r ≡ zq (pos (523776 * h) +ℤ a) → HighBits p (add_q r z) ≡ h
+  → v ≡ pos (MakeHint p z r)
+make-bit a b v bd bit p g z r h small eb lo er eh =
+  let H : HighBits p r ≡ HighBits ML_DSA_65 (zq (pos (523776 * h) +ℤ a)) =
+    ap (λ x. x.0) (decompose-γ p g r) ∙ ap (HighBits ML_DSA_65) er in
+  let crit = high-unchanged h a small lo in
+  let fwd : v ≡ pos 0 → HighBits p r ≡ h =
+    λ e. H ∙ crit.1 (grind only (eb, bit.0 e)) in
+  let back : HighBits p r ≡ h → v ≡ pos 0 =
+    λ e. bit.1 (grind only (eb, crit.0 (sym H ∙ e))) in
+  grind only (bd, fwd, back, eh)
+
+-- Exact splitting law for the bounded twin. On exhaustion of the first
+-- n attempts the next counter is κ + nℓ. A successful prefix is final.
+abbrev pub continue-sign : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+continue-sign none later = later
+continue-sign (some σ) later = some σ
+
+abbrev step-sign : ParameterSet → Option (List ℕ × PolyVector × PolyVector) → Option (List ℕ) → Option (List ℕ)
+step-sign p candidate later = elim candidate [
+    none ↦ later
+  | some r ↦ some (sigEncode p r.0 r.1 r.2) ]
+
+step-continue : (p : ParameterSet) (candidate : Option (List ℕ × PolyVector × PolyVector)) (tail later : Option (List ℕ))
+  → step-sign p candidate (continue-sign tail later) ≡ continue-sign (step-sign p candidate tail) later
+step-continue p none tail later = refl
+step-continue p (some r) tail later = refl
+
+pub split-sign-loop : (n more : ℕ) (p : ParameterSet) (A : PolyMatrix) (s t u : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ)
+  → Sign_loop (n + more) p A s t u μ seed κ ≡ continue-sign (Sign_loop n p A s t u μ seed κ)
+    (Sign_loop more p A s t u μ seed (κ + n * ℓ p))
+unfolding Sign_loop
+split-sign-loop zero more p A s t u μ seed κ =
+  let base : 0 + more ≡ more = omega in
+  let offset : κ ≡ κ + 0 * ℓ p = omega in
+  ap₂ (λ f j. Sign_loop f p A s t u μ seed j) base offset
+split-sign-loop (suc n) more p A s t u μ seed κ =
+  let candidate = Sign_attempt p A s t u μ seed κ in
+  let tail = Sign_loop n p A s t u μ seed (κ + ℓ p) in
+  let later = Sign_loop more p A s t u μ seed (κ + suc n * ℓ p) in
+  let offset : κ + ℓ p + n * ℓ p ≡ κ + suc n * ℓ p = omega (suc-mul n (ℓ p)) in
+  let ih = split-sign-loop n more p A s t u μ seed (κ + ℓ p) in
+  rw (suc-add n more)
+    (ap (step-sign p candidate) (ih ∙ ap (λ j. continue-sign tail (Sign_loop more p A s t u μ seed j)) offset)
+      ∙ step-continue p candidate tail later)
+
+-- The rest after the two error sections is the t₀ section of Algorithm 25.
+pub sk-tail : (p : Params) (fp : ParameterSet) (sk Y T : List ℕ) (m : ℕ)
+  → valid_params p → params_of p fp → η fp ≡ eta_value p.eta → length sk ≡ p.signing_key_size
+  → Y ≡ drop (128 + p.error_ring_element_size * p.columns_in_a) sk
+  → T ≡ drop (p.error_ring_element_size * p.rows_in_a) Y → m ≡ p.rows_in_a
+  → (length T / 416 ≡ m)
+    × (of_fn m (λ i. BitUnpack (slice T (416 * i) 416) 4095 4096) ≡ (skDecode fp sk).5)
+unfolding skDecode
+sk-tail p fp sk Y T m vp pf pe lsk ey et em =
+  let n = p.error_ring_element_size in
+  let c = p.columns_in_a in
+  let r = p.rows_in_a in
+  let off = 128 + n * c + n * r in
+  let eq : T ≡ drop off sk = et ∙ ap (drop (n * r)) ey ∙ drop-drop (n * r) (128 + n * c) sk in
+  let len : length T ≡ r * 416 = grind only (eq, lsk, sk-size p vp, lengths) in
+  let en = size-eta p.eta ∙ sym vp.4 in
+  let F = λ (i : ℕ). BitUnpack (slice T (416 * i) 416) 4095 4096 in
+  let G = λ (i : ℕ). BitUnpack (slice sk (off + 416 * i) 416) 4095 4096 in
+  ( omega (len, em)
+  , rw (pe, en, pf.0, pf.1, em) (of_fn-ext' [] r F G (λ i _.
+      ap (λ bytes. BitUnpack bytes 4095 4096)
+        (ap (take 416) (ap (drop (416 * i)) eq ∙ drop-drop (416 * i) off sk)))) )
+
+-- Identify all six loop inputs without evaluating the rejection loop.
+pub setup-loop : (fp : ParameterSet) (sk : List ℕ) (M' : List Bool) (rnd : List ℕ)
+    (A : PolyMatrix) (s₁ s₂ t₀ : PolyVector) (μ seed : List ℕ)
+  → s₁ ≡ vec_NTT (skDecode fp sk).3 → s₂ ≡ vec_NTT (skDecode fp sk).4
+  → t₀ ≡ vec_NTT (skDecode fp sk).5 → A ≡ ExpandA fp (skDecode fp sk).0
+  → μ ≡ H_bits (BytesToBits (skDecode fp sk).2 ++ M') 64
+  → seed ≡ H ((skDecode fp sk).1 ++ rnd ++ μ) 64
+  → Sign_internal fp sk M' rnd ≡ Sign_loop fuel fp A s₁ s₂ t₀ μ seed 0
+unfolding Sign_internal
+setup-loop fp sk M' rnd A s₁ s₂ t₀ μ seed ea eb et eA em es = rw (es, em, eA, ea, eb, et) refl

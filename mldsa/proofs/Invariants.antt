@@ -311,11 +311,12 @@ from Rattle.mldsa.types use constants-Eta as Eta, polynomial-PolynomialRingEleme
 from Rattle.mldsa.specs use uh_poly
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, rowacc, matrix_of, MONT_R_INV
-from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits, NTTInv, vec_at
+from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits, NTTInv, vec_at, MultiplyNTT
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
-from Rattle.fips204.specs.Fips204 use η
-from Rattle.mldsa.specs use eta_prefix, eta_measure, eta_stream, eta_inv, sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
-from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
+from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm, η, skDecode, ExpandA, vec_NTT, H_bits, format_message, Sign_internal, Sign_loop, ExpandMask, ℓ
+from Rattle.mldsa.specs use params_of, hint_zero, hint_bits
+from Rattle.mldsa.specs use eta_prefix, eta_measure, eta_stream, eta_inv, sib_inv, mask_entry, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
+from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT, Decompose, Power2Round
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
@@ -388,7 +389,9 @@ abbrev pub simd-portable-arithmetic-compute_hint {𝓁} : simd-portable-arithmet
 simd-portable-arithmetic-compute_hint = record {
   loop-i = λ now. (length now.hint.old.values ≡ 8) × (now.one_hints_count ≤ now.i)
     × ((k : ℕ) (v : ℤ) → k < now.i → get_elem? now.hint.old.values k ≡ Some v → in_range (pos 0) (pos 1) v)
-    × (pos now.one_hints_count ≡ sum (take now.i now.hint.old.values));
+    × (pos now.one_hints_count ≡ sum (take now.i now.hint.old.values))
+    × ((k : ℕ) (v : ℤ) → k < now.i → get_elem? now.hint.old.values k ≡ Some v → (a b : ℤ)
+        → get_elem? now.low.now.values k ≡ Some a → get_elem? now.high.now.values k ≡ Some b → hint_zero a b v);
 }
 
 abbrev pub simd-portable-arithmetic-decompose {𝓁} : simd-portable-arithmetic-decompose-given {𝓁, _}
@@ -1425,53 +1428,68 @@ arithmetic-shift_left_then_reduce = record {
         now.args.re.old.simd_units now.re.old.simd_units now.i;
 }
 
--- Number SIMD units in row order. Both outputs refer to the input on entry, including
--- when the low output overwrites the unit being rounded.
+-- Number SIMD units in row order. Before n, both outputs hold the specified split of
+-- the original input. From n on, N records that input if low overwrites it (Power2Round).
 abbrev pub vector_unit : List PolynomialRingElement → ℕ → ℕ → Coefficients → Type 0
 vector_unit xs i j u = (p : PolynomialRingElement) × (get_elem? xs i ≡ Some p) × (get_elem? p.simd_units j ≡ Some u)
 
-abbrev pub rounded_unit : Coefficients → Coefficients → Coefficients → Type 0
-rounded_unit u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
-  → get_elem? w.values l ≡ Some b → power2rounded t a b
+abbrev pub rounded_unit : (ℕ → ℕ × ℕ) → Coefficients → Coefficients → Coefficients → Type 0
+rounded_unit split u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
+  → get_elem? w.values l ≡ Some b → (b ≡ pos (split (zq t)).0) × (zq a ≡ (split (zq t)).1)
 
-abbrev pub round_progress : List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
-round_progress old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
+abbrev pub round_progress : (ℕ → ℕ × ℕ) → (Coefficients → Coefficients → Type 0)
+  → List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
+round_progress split N old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
   → vector_unit old k l u → vector_unit low k l v → vector_unit high k l w
-  → (32 * k + l < n → rounded_unit u v w) × (n ≤ 32 * k + l → u ≡ v)
+  → (32 * k + l < n → rounded_unit split u v w) × (n ≤ 32 * k + l → N u v)
 
 abbrev pub arithmetic-power2round_vector {𝓁} : arithmetic-power2round_vector-given {𝓁, _}
 arithmetic-power2round_vector = record {
   loop-i = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i 0
     × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0
-    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
+    × round_progress Power2Round (λ u v. u ≡ v) now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
   loop-j = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i now.j
     × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j
-    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
+    × round_progress Power2Round (λ u v. u ≡ v) now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
 }
 
 abbrev pub arithmetic-decompose_vector {𝓁} : arithmetic-decompose_vector-given {𝓁, _}
 arithmetic-decompose_vector = record {
   loop-i = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
     × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i 0
-    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i 0;
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i 0
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888
+        → round_progress (Decompose p) (λ u v. ⊤) now.args.t.now now.low.old now.high.old (32 * now.i + 0));
   loop-j = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
     × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i now.j
-    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i now.j;
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i now.j
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888
+        → round_progress (Decompose p) (λ u v. ⊤) now.args.t.now now.low.old now.high.old (32 * now.i + now.j));
 }
 
 abbrev pub arithmetic-make_hint {𝓁} : arithmetic-make_hint-given {𝓁, _}
 arithmetic-make_hint = record {
   loop-i = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i)
-    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r
+        → ranged (pos 0) (pos 1) r × ((a b : PolynomialRingElement)
+            → get_elem? now.low.now k ≡ Some a → get_elem? now.high.now k ≡ Some b
+            → hint_bits (flatten a.simd_units) (flatten b.simd_units) r))
     × (pos now.true_hints ≡ sums (take now.i now.hint.old))
     × (length now.hint_simd.simd_units ≡ 32);
   loop-j = λ now. (length now.hint.old ≡ length now.args.hint.old) × (now.true_hints ≤ 256 * now.i + 8 * now.j)
-    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r → ranged (pos 0) (pos 1) r)
+    × ((k : ℕ) (r : _) → k < now.i → get_elem? now.hint.old k ≡ Some r
+        → ranged (pos 0) (pos 1) r × ((a b : PolynomialRingElement)
+            → get_elem? now.low.now k ≡ Some a → get_elem? now.high.now k ≡ Some b
+            → hint_bits (flatten a.simd_units) (flatten b.simd_units) r))
     × (pos now.true_hints ≡ sums (take now.i now.hint.old) +ℤ units_sum (take now.j now.hint_simd.simd_units))
     × (length now.hint_simd.simd_units ≡ 32)
-    × unit_progress (λ u. ranged (pos 0) (pos 1) u.values) (λ u. ⊤) now.hint_simd.simd_units now.j;
+    × unit_progress (λ u. ranged (pos 0) (pos 1) u.values) (λ u. ⊤) now.hint_simd.simd_units now.j
+    × ((l : ℕ) (a b : PolynomialRingElement) (u v w : Coefficients) → l < now.j
+        → get_elem? now.low.now now.i ≡ Some a → get_elem? now.high.now now.i ≡ Some b
+        → get_elem? a.simd_units l ≡ Some u → get_elem? b.simd_units l ≡ Some v → get_elem? now.hint_simd.simd_units l ≡ Some w
+        → hint_bits u.values v.values w.values);
 }
 
 abbrev pub arithmetic-use_hint {𝓁} : arithmetic-use_hint-given {𝓁, _}
@@ -1522,15 +1540,28 @@ matrix-compute_as1_plus_s2 = record {
         × (now.i ≤ k → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row k cols)));
 }
 
+-- Algorithm 7, step 12. Each row is transformed as soon as its last column has been added.
 abbrev pub matrix-compute_matrix_x_mask {𝓁} : matrix-compute_matrix_x_mask-given {𝓁, _}
 matrix-compute_matrix_x_mask = record {
-  loop-i = λ now. (length now.output.old ≡ now.args.rows_in_a) × polys_progress 0 4211178 now.output.old now.i;
-  loop-j = λ now. (length now.output.old ≡ now.args.rows_in_a) × row_progress 0 4211178 now.output.old now.i (now.j * 8380416);
+  loop-i = λ now.
+    let cols = now.args.columns_in_a in
+    let row = rowacc (matrix_of now.args.rows_in_a cols now.args.matrix.now) (map poly now.args.mask.now) in
+    (length now.output.old ≡ now.args.rows_in_a) × polys_progress 0 4211178 now.output.old now.i
+    × ((k : ℕ) (p : _) → get_elem? now.output.old k ≡ Some p → k < now.i → poly p ≡ NTTInv (row k cols));
+  loop-j = λ now.
+    let cols = now.args.columns_in_a in
+    let row = rowacc (matrix_of now.args.rows_in_a cols now.args.matrix.now) (map poly now.args.mask.now) in
+    (length now.output.old ≡ now.args.rows_in_a) × row_progress 0 4211178 now.output.old now.i (now.j * 8380416)
+    × ((k : ℕ) (p : _) → get_elem? now.output.old k ≡ Some p → k < now.i → poly p ≡ NTTInv (row k cols))
+    × ((p : _) → get_elem? now.output.old now.i ≡ Some p → poly p ≡ map (λ x. mul_q x MONT_R_INV) (row now.i now.j));
 }
 
+-- Algorithm 7, steps 18, 19 and 25. The challenge multiplies each vector entry in the NTT domain.
 abbrev pub matrix-vector_times_ring_element {𝓁} : matrix-vector_times_ring_element-given {𝓁, _}
 matrix-vector_times_ring_element = record {
-  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 8) 4211178 now.vector.old now.i;
+  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 8) 4211178 now.vector.old now.i
+    × changed_below (λ k a b. poly b ≡ NTTInv (MultiplyNTT (poly now.args.ring_element.now) (poly a)))
+        now.args.vector.old now.vector.old now.i;
 }
 
 abbrev pub matrix-add_vectors {𝓁} : (ghosts : _) → matrix-add_vectors-given {𝓁, _} ghosts
@@ -1607,7 +1638,9 @@ encoding-t0-deserialize = record {
 
 abbrev pub encoding-t0-deserialize_to_vector_then_ntt {𝓁} : encoding-t0-deserialize_to_vector_then_ntt-given {𝓁, _}
 encoding-t0-deserialize_to_vector_then_ntt = record {
-  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old;
+  loop-i = λ now. polys_bounded (ntt_bound 8) now.ring_elements.old
+    × ((j : ℕ) (b : _) → j < now.i → get_elem? now.ring_elements.old j ≡ Some b
+        → poly b ≡ NTT (BitUnpack (between now.serialized.now (j * 416) (j * 416 + 416)) 4095 4096));
 }
 
 abbrev pub encoding-t1-deserialize {𝓁} : encoding-t1-deserialize-given {𝓁, _}
@@ -1782,7 +1815,8 @@ sample-sample_four_error_ring_elements = record {
 abbrev pub sample-sample_mask_vector {𝓁} : sample-sample_mask_vector-given {𝓁, _}
 sample-sample_mask_vector = record {
   loop-i = λ now. (now.domain_separator.old ≡ now.args.domain_separator.old + now.i) × (length now.mask.old ≡ now.args.dimension)
-    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → units_ranged (neg_ℤ (pos 524287)) (pos 524288) p.simd_units);
+    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → units_ranged (neg_ℤ (pos 524287)) (pos 524288) p.simd_units)
+    × ((k : ℕ) (p : _) → k < now.i → get_elem? now.mask.old k ≡ Some p → poly p ≡ mask_entry now.args.seed.now now.args.domain_separator.old k);
 }
 
 abbrev pub sample-inside_out_shuffle {𝓁} : sample-inside_out_shuffle-given {𝓁, _}
@@ -1840,13 +1874,45 @@ ml_dsa_generic-generate_key_pair = record {
 -- products of c with s1, s2 and t0.
 abbrev pub ml_dsa_generic-sign_internal {𝓁} : ml_dsa_generic-sign_internal-given {𝓁, _}
 ml_dsa_generic-sign_internal = record {
+  loop-attempt-measure = λ now. 814 - now.attempt;
   loop-attempt = λ now. (now.domain_separator_for_mask ≤ 7 * now.attempt) × (now.attempt ≤ 814)
     × ((sr : List _) → now.signer_response ≡ Some sr
         → polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (take now.args.p.columns_in_a sr))
     × ((h : List (List ℤ)) → now.hint ≡ Some h
         → rows_ranged (pos 0) (pos 1) (take now.args.p.rows_in_a h)
-          × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint));
-  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i;
+          × (sums (take now.args.p.rows_in_a (take now.args.p.rows_in_a h)) ≤ℤ pos now.args.p.max_ones_in_hint))
+    × ((sr : List _) → now.signer_response ≡ Some sr → (fp : FipsParameterSet) → params_of now.args.p fp
+        → ltb (vec_norm (map poly (take now.args.p.columns_in_a sr))) (γ₁ fp - β fp) ≡ true)
+    × (now.attempt < 814 → now.domain_separator_for_mask ≡ now.attempt * now.args.p.columns_in_a)
+    -- Algorithm 7, steps 1–9. The initial state of the twin's loop
+    -- stays available through every rejection, with the original M′.
+    × ((fp : FipsParameterSet) → params_of now.args.p fp → η fp ≡ eta_value now.args.p.eta
+        → let sk = now.args.signing_key.now in
+          let M' : List Bool = elim now.args.domain_separation_context [
+              Some d ↦ format_message d.context.now (BytesToBits now.args.message.now)
+            | None ↦ BytesToBits now.args.message.now ] in
+          let keys = skDecode fp sk in
+          let cols = now.args.p.columns_in_a in
+          let rows = now.args.p.rows_in_a in
+          let A = matrix_of rows cols (take now.row_x_column now.matrix) in
+          let s₁ = map poly (take cols now.s1_as_ntt) in
+          let s₂ = map poly (take rows now.s2_as_ntt) in
+          let t₀ = map poly (take rows now.t0_as_ntt) in
+          (s₁ ≡ vec_NTT keys.3) × (s₂ ≡ vec_NTT keys.4) × (t₀ ≡ vec_NTT keys.5)
+          × (A ≡ ExpandA fp keys.0)
+          × (now.message_representative ≡ H_bits (BytesToBits keys.2 ++ M') 64)
+          × (now.mask_seed ≡ H (keys.1 ++ now.args.randomness ++ now.message_representative) 64)
+          × (Sign_internal fp sk M' now.args.randomness ≡
+              Sign_loop fuel fp A s₁ s₂ t₀ now.message_representative now.mask_seed 0));
+  -- Step 11 and the transform at the start of step 12. The outer loop
+  -- has incremented attempt, while ExpandMask used the previous counter.
+  loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i
+    × changed_below (λ k a b. poly b ≡ NTT (poly a)) now.mask_ntt-initial now.mask_ntt now.i
+    × ((fp : FipsParameterSet) → params_of now.args.p fp
+        → let y = ExpandMask fp now.mask_seed ((now.attempt - 1) * ℓ fp) in
+          let cols = now.args.p.columns_in_a in
+          (map poly (take cols now.mask_ntt-initial) ≡ y)
+          × (cols ≤ now.i → map poly (take cols now.mask_ntt) ≡ vec_NTT y));
   add_vectors-ghosts = λ _. record { a = 524288; b = 4211178; };
   subtract_vectors-ghosts = λ _. record { a = 261888; b = 4211178; };
   add_vectors-else-vector_infinity_norm_exceeds-ghosts = λ _. record { a = 4473066; b = 4211178; };
@@ -1861,5 +1927,6 @@ ml_dsa_generic-verify_internal = record {
 -- The polynomials before i are transformed.
 abbrev pub ntt-ntt_vector {𝓁} : ntt-ntt_vector-given {𝓁, _}
 ntt-ntt_vector = record {
-  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 0) (ntt_bound 8) now.vector.old now.i;
+  loop-i = λ now. (length now.vector.old ≡ length now.args.vector.old) × polys_progress (ntt_bound 0) (ntt_bound 8) now.vector.old now.i
+    × changed_below (λ k a b. poly b ≡ NTT (poly a)) now.args.vector.old now.vector.old now.i;
 }

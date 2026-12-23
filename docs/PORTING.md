@@ -96,17 +96,17 @@ of a well-formed t0.
 
 The check runs between decoding and the NTT, on the vectors that signing then uses:
 `secret_vectors_in_range(eta, s1, s2)` is proved to return true exactly when every coefficient
-of s1 and of s2 is in [-η, η] (`specs.polys_ranged`; one `ensures` for each direction). That
-`sign_internal` returns `InvalidSigningKey` when it returns false, and only then, is in no
-contract: neither `deserialize_secret_vectors_then_ntt`'s, which states only the bounds of its
-outputs, nor `sign_internal`'s, `sign_mut`'s or the public `sign`'s, which have no functional
-postcondition. It is read in the code (one `if` on the result) and tested: `tests/vectors.py`
+of s1 and of s2 is in [-η, η] (`specs.polys_ranged`; one `ensures` for each direction). The
+`policy` clauses prove that `sign_internal` returns `InvalidSigningKey` exactly
+when the twin's skDecode produces an out-of-range s1 or s2. The public `sign`
+checks the context length before this policy. The vector suite also
 builds keys from an ACVP key with the first coefficient of s1, or of s2, set to η and to −η
 (signed) and to −η − 1 and the lowest value the encoding allows (refused, with the driver
 reporting `InvalidSigningKey`). The check is libcrux's own norm check (`vector_infinity_norm_exceeds`, with bound
 η + 1): it reads every coefficient of a key in range, and can stop early only at a polynomial
 out of range, so its timing says only whether, and roughly where, a key is malformed.
-`sign_from_seed` makes its key from the seed, so that key always passes.
+The `sign_from_seed` policy clause leaves open whether every generated key
+passes this check.
 
 ## Not ported
 
@@ -139,9 +139,9 @@ the comments, including libcrux's notes on what may leak.
 
 ## Contracts and proofs
 
-The crate is `#![total]`: no panic, every index in bounds, no overflow, and every loop ends,
-except as noted next. libcrux's hax annotations and `debug_assert!`s were the source of the
-contracts, which are bounds rather than functional equations:
+The crate is `#![total]`: no panic, every index in bounds, no overflow, and every loop ends.
+Alongside the functional equations, the port checks the bounds from libcrux's
+hax annotations and `debug_assert!`s.
 
 - Each coefficient bound that hax states for the portable arithmetic, NTT, inverse NTT,
   sampling and encodings is a `requires` or `ensures` here: `NTT_BASE_BOUND + k * FIELD_MAX`
@@ -163,12 +163,13 @@ contracts, which are bounds rather than functional equations:
   NTT and the encodings) are not ported as such. Instead, the arithmetic, rounding, hint,
   norm-check and encoding kernels have functional contracts against this repository's FIPS 204
   twin, listed in [PROOFS.md](PROOFS.md). So do the NTT, its inverse and both public
-  verification functions. MakeHint is tested only.
+  verification functions. The SIMD MakeHint proof needs the input relation and bounds
+  in [PROOFS.md](PROOFS.md). Their use in the signer remains open.
 - `ml_dsa_generic.rt` states the bounds that its later steps rely on with `prove!` (for
   example `prove! { specs.polys_bounded 4211178 (take p.columns_in_a challenge_times_s1) }`),
   which are proof annotations and compile to nothing.
 
-### What is `#[partial]`, and why
+### Termination
 
 All three samplers terminate. RejNTTPoly and RejBoundedPoly decrease
 the sum of `specs.rej_measure` or `specs.eta_measure` over four independent
@@ -178,16 +179,14 @@ SampleInBall decreases `specs.sib_measure` on the remaining positions and
 rejections. Key generation and verification are total at the generic and
 public entry points.
 
-Only `ml_dsa_generic::sign_internal`, `sign_mut` and the public `sign` and
-`sign_from_seed` of both sets remain `#[partial]` and `#[never_panics]`.
 
-Signing's own rejection loop is bounded: libcrux stops it after 814 attempts and returns
-`RejectionSamplingError` (FIPS 204, Appendix C, puts the probability of that at most 2^-256,
-under its analysis's assumptions). The loop invariant proves the attempt counter at most 814 and
-the mask's domain separator at most 7 per attempt, but has no termination measure: a loop in a
-`#[partial]` function needs none (`sign_internal` is one). So the loop ends with a signature or
-`RejectionSamplingError`; that signing terminates is not proved. Everything else in the crate is
-total.
+The generic `sign_internal`, `sign_mut` and all public `sign` and `sign_from_seed` functions are total.
+They use only the bounded samplers. The loop invariant bounds the attempt counter
+by 814 and the mask's domain separator by seven times the counter. Each iteration
+decreases the measure `814 - attempt`, including a successful iteration that sets
+the counter to 814. As in libcrux, the implementation returns
+`RejectionSamplingError` on exhaustion. The FIPS 204 twin has a larger bound of 2⁶⁴.
+The termination proof makes no claim about the probability of exhaustion.
 
 ## Constant time
 
