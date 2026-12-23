@@ -314,7 +314,7 @@ from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, ro
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.mldsa.specs use sib_inv, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
-from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT
+from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT, Decompose, Power2Round
 from native.List use get_or
 from Rattle.mldsa.specs use zq, mont_mul_q, mont_mul_q', power2rounded, decomposed, units_bytes, poly, hint_after_row, hint_unpack_row
 from native.List use drop, replicate
@@ -1414,40 +1414,45 @@ arithmetic-shift_left_then_reduce = record {
         now.args.re.old.simd_units now.re.old.simd_units now.i;
 }
 
--- Number SIMD units in row order. Both outputs refer to the input on entry, including
--- when the low output overwrites the unit being rounded.
+-- Number SIMD units in row order. Before n, both outputs hold the specified split of
+-- the original input. From n on, N records that input if low overwrites it (Power2Round).
 abbrev pub vector_unit : List PolynomialRingElement → ℕ → ℕ → Coefficients → Type 0
 vector_unit xs i j u = (p : PolynomialRingElement) × (get_elem? xs i ≡ Some p) × (get_elem? p.simd_units j ≡ Some u)
 
-abbrev pub rounded_unit : Coefficients → Coefficients → Coefficients → Type 0
-rounded_unit u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
-  → get_elem? w.values l ≡ Some b → power2rounded t a b
+abbrev pub rounded_unit : (ℕ → ℕ × ℕ) → Coefficients → Coefficients → Coefficients → Type 0
+rounded_unit split u v w = (l : ℕ) (t a b : ℤ) → get_elem? u.values l ≡ Some t → get_elem? v.values l ≡ Some a
+  → get_elem? w.values l ≡ Some b → (b ≡ pos (split (zq t)).0) × (zq a ≡ (split (zq t)).1)
 
-abbrev pub round_progress : List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
-round_progress old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
+abbrev pub round_progress : (ℕ → ℕ × ℕ) → (Coefficients → Coefficients → Type 0)
+  → List PolynomialRingElement → List PolynomialRingElement → List PolynomialRingElement → ℕ → Type 0
+round_progress split N old low high n = (k l : ℕ) (u v w : Coefficients) → l < 32
   → vector_unit old k l u → vector_unit low k l v → vector_unit high k l w
-  → (32 * k + l < n → rounded_unit u v w) × (n ≤ 32 * k + l → u ≡ v)
+  → (32 * k + l < n → rounded_unit split u v w) × (n ≤ 32 * k + l → N u v)
 
 abbrev pub arithmetic-power2round_vector {𝓁} : arithmetic-power2round_vector-given {𝓁, _}
 arithmetic-power2round_vector = record {
   loop-i = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i 0
     × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i 0
-    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
+    × round_progress Power2Round (λ u v. u ≡ v) now.args.t.old now.t.old now.t1.old (32 * now.i + 0);
   loop-j = λ now. (length now.t.old ≡ length now.args.t.old) × (length now.t1.old ≡ length now.args.t.old)
     × lex_progress (λ u. ranged (neg_ℤ (pos 4095)) (pos 4096) u.values) (λ u. bounded 8380416 u.values) now.t.old now.i now.j
     × lex_progress (λ u. ranged (pos 0) (pos 1023) u.values) (λ u. ⊤) now.t1.old now.i now.j
-    × round_progress now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
+    × round_progress Power2Round (λ u v. u ≡ v) now.args.t.old now.t.old now.t1.old (32 * now.i + now.j);
 }
 
 abbrev pub arithmetic-decompose_vector {𝓁} : arithmetic-decompose_vector-given {𝓁, _}
 arithmetic-decompose_vector = record {
   loop-i = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
     × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i 0
-    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i 0;
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i 0
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888
+        → round_progress (Decompose p) (λ u v. ⊤) now.args.t.now now.low.old now.high.old (32 * now.i + 0));
   loop-j = λ now. (length now.low.old ≡ now.args.dimension) × (length now.high.old ≡ now.args.dimension)
     × lex_progress (λ u. bounded 261888 u.values) (λ u. ⊤) now.low.old now.i now.j
-    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i now.j;
+    × lex_progress (λ u. ranged (pos 0) (pos 15) u.values) (λ u. ⊤) now.high.old now.i now.j
+    × ((p : FipsParameterSet) → γ₂ p ≡ 261888
+        → round_progress (Decompose p) (λ u v. ⊤) now.args.t.now now.low.old now.high.old (32 * now.i + now.j));
 }
 
 abbrev pub arithmetic-make_hint {𝓁} : arithmetic-make_hint-given {𝓁, _}

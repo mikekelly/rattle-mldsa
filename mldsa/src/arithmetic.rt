@@ -82,6 +82,11 @@ pub(crate) fn decompose_vector(
     requires { (gamma2 ≡ pos 261888) × (length t.now ≡ dimension) × (length low.old ≡ dimension) × (length high.old ≡ dimension) }
     requires { specs.polys_bounded 8380416 t.now }
     ensures { specs.polys_bounded 261888 low.new × specs.polys_ranged (pos 0) (pos 15) high.new }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.γ₂ p ≡ 261888
+            → (map specs.poly high.new ≡ fips.vec_HighBits p (map specs.poly t.now))
+            × (map specs.poly low.new ≡ fips.vec_LowBits p (map specs.poly t.now))
+    }
 {
     for i in 0..dimension {
         for j in 0..low[0].simd_units.len() {
