@@ -10,6 +10,8 @@ use crate::{
 };
 
 ghost { from RattleIntegers.Integer use neg_ℤ };
+ghost { use Rattle.fips204.specs.Fips204 as fips };
+ghost { from std.List use map };
 
 #[inline(always)]
 pub(crate) fn generate_serialized(
@@ -26,6 +28,12 @@ pub(crate) fn generate_serialized(
     requires { length signing_key_serialized.old ≡ 128 + length s1_2.now * error_ring_element_size + length t0.now * 416 }
     requires { specs.polys_bounded (specs.eta_value eta) s1_2.now × specs.polys_ranged (neg_ℤ (pos 4095)) (pos 4096) t0.now }
     ensures { length signing_key_serialized.new ≡ length signing_key_serialized.old }
+    ensures twin {
+        (p : fips.ParameterSet) → fips.η p ≡ specs.eta_value eta
+            → fips.ℓ p + fips.k p ≡ length s1_2.now → fips.k p ≡ length t0.now
+            → signing_key_serialized.new ≡ fips.skEncode p seed_matrix.now seed_signing.now (fips.H verification_key.now 64)
+                (map specs.poly (take (fips.ℓ p) s1_2.now)) (map specs.poly (drop (fips.ℓ p) s1_2.now)) (map specs.poly t0.now)
+    }
 {
     let mut offset = 0;
 

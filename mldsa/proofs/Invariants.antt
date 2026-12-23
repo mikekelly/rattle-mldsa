@@ -1581,8 +1581,19 @@ encoding-verification_key-deserialize = record {
 
 abbrev pub encoding-signing_key-generate_serialized {𝓁} : encoding-signing_key-generate_serialized-given {𝓁, _}
 encoding-signing_key-generate_serialized = record {
-  loop-i = λ now. now.offset ≡ 128 + now.i * now.args.error_ring_element_size;
-  loop-i-2 = λ now. now.offset ≡ 128 + length now.s1_2.now * now.args.error_ring_element_size + now.i * 416;
+  loop-i = λ now.
+    let e = eta_value now.args.eta in
+    (now.offset ≡ 128 + now.i * now.args.error_ring_element_size)
+    × (take now.offset now.signing_key_serialized.old
+        ≡ now.args.seed_matrix.now ++ now.args.seed_signing.now ++ H now.args.verification_key.now 64
+          ++ concat (map (λ v. BitPack (poly v) e e) (take now.i now.s1_2.now)));
+  loop-i-2 = λ now.
+    let e = eta_value now.args.eta in
+    (now.offset ≡ 128 + length now.s1_2.now * now.args.error_ring_element_size + now.i * 416)
+    × (take now.offset now.signing_key_serialized.old
+        ≡ now.args.seed_matrix.now ++ now.args.seed_signing.now ++ H now.args.verification_key.now 64
+          ++ concat (map (λ v. BitPack (poly v) e e) now.s1_2.now)
+          ++ concat (map (λ v. BitPack (poly v) 4095 4096) (take now.i now.t0.now)));
 }
 
 -- The ones written so far are those of the rows before i, and of row i before j.
