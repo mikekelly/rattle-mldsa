@@ -1,0 +1,197 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignLoop ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Option, Some, cond, false, inl, inr, leb, length, ltb, pos, refl, take, true, ℕ, ℤ,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, sym, ◌∙◌
+from std.List use map
+from native.List use get_elem?
+from Rattle.mldsa.types use polynomial-PolynomialRingElement as PolynomialRingElement
+from Rattle.mldsa.specs use poly, polys_bounded, polys_ranged
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet, k, ℓ, γ₁, vec_norm, skDecode, NTT, vec_NTT, H,
+    PolyMatrix, PolyVector, Polynomial, Sign_attempt, Sign_loop, Sign_internal, sigEncode, fuel,
+    ExpandMask, MatrixVectorNTT, ScalarVectorNTT, SampleInBall, vec_NTTInv, vec_HighBits, vec_LowBits,
+    w1Encode, vec_add, vec_sub, vec_neg, vec_MakeHint, count_ones, γ₂, β, ω, λ_, ExpandA, H_bits, BytesToBits
+from Rattle.mldsa.specs use
+    opt_attempt, opt_loop, signing_loop, sign_state, product_bound, signing_bound, sign_prefix, sign_slice, sign_tail,
+    hint_vector, hint_bits, flatten, rows_ranged, sums, zq
+from Rattle.mldsa.crate.proofs.SignTwin use split-sign-loop, continue-sign, count-rows
+from Rattle.mldsa.crate.proofs.SignCandidate use sign-candidate, opt-candidate
+from Rattle.mldsa.crate.proofs.SignHint use hint-vector
+from Rattle.mldsa.crate.proofs.SignLow use low-test, make-hints
+from std.Option use some, none
+from native.Nat use add-mul
+from RattleIntegers.Proofs.Integer use integers
+
+abbrev pub attempt : Bool → ParameterSet → PolyMatrix → PolyVector → PolyVector → PolyVector
+  → List ℕ → List ℕ → ℕ → Option (List ℕ × PolyVector × PolyVector)
+attempt ref = cond ref Sign_attempt opt_attempt
+
+abbrev step : ParameterSet → Option (List ℕ × PolyVector × PolyVector) → Option (List ℕ) → Option (List ℕ)
+step p cand later = elim cand [
+    none ↦ later
+  | some r ↦ some (sigEncode p r.0 r.1 r.2) ]
+
+one-step : (ref : Bool) (n : ℕ) (p : ParameterSet) (A : PolyMatrix) (s t u : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ)
+  → signing_loop ref (suc n) p A s t u μ seed κ ≡ step p (attempt ref p A s t u μ seed κ)
+      (signing_loop ref n p A s t u μ seed (κ + ℓ p))
+unfolding Sign_loop opt_loop
+one-step false n p A s t u μ seed κ = refl
+one-step true n p A s t u μ seed κ = refl
+
+-- Rejecting consumes exactly one attempt. On acceptance the code sets
+-- the loop index to 814 and saves the three arrays for later serialization.
+pub advance : (ref : Bool) (p : ParameterSet) (A : PolyMatrix) (s t u : PolyVector)
+    (μ seed : List ℕ) (i j : ℕ) (c : Option (List ℕ)) (z : Option (List PolynomialRingElement))
+    (h : Option (List (List ℤ)))
+  → sign_state ref p A s t u μ seed i c z h → i < 814 → j ≡ i + 1
+  → let cand = attempt ref p A s t u μ seed (i * ℓ p) in
+    (cand ≡ none → sign_state ref p A s t u μ seed j c z h)
+    × ((C : List ℕ) (Z : List PolynomialRingElement) (H : List (List ℤ))
+      → cand ≡ some (take (λ_ p / 4) C, map poly (take (ℓ p) Z), map (map zq) (take (k p) H))
+      → sign_state ref p A s t u μ seed 814 (Some C) (Some Z) (Some H))
+advance ref p A s t u μ seed i j c z h inv lt inc =
+  let n = 814 - j in
+  let κ = i * ℓ p in
+  let run = λ (m : ℕ). signing_loop ref m p A s t u μ seed in
+  let later = run n (κ + ℓ p) in
+  let rest : 814 - i ≡ suc n = omega in
+  let offset : κ + ℓ p ≡ j * ℓ p =
+    sym (ap (λ m. m * ℓ p) inc ∙ add-mul i 1 (ℓ p) ∙ omega) in
+  elim inv [
+    inl live ↦
+      let e = live.3 ∙ ap (λ m. run m κ) rest ∙ one-step ref n p A s t u μ seed κ in
+      ( λ no. inl (live.0, live.1, live.2, e ∙ ap (λ r. step p r later) no ∙ ap (run n) offset)
+      , λ C Z H yes. inr (C, Z, H, refl, refl, refl, refl, e ∙ ap (λ r. step p r later) yes) )
+  | inr done ↦ absurd (omega done.3)
+  ]
+
+abbrev pub selected-hint : Bool → ParameterSet → PolyVector → PolyVector → PolyVector → PolyVector → PolyVector
+selected-hint ref p w w₁ cs ct =
+  cond ref (vec_MakeHint p (vec_neg ct) (vec_add (k p) (vec_sub (k p) w cs) ct))
+    (hint_vector (k p) (vec_add (k p) (vec_sub (k p) (vec_LowBits p w) cs) ct) w₁)
+
+-- Both sets of decisions are expressed in terms of the norm the
+-- implementation measures, on LowBits(w) − cs₂. Only the reference
+-- equation needs the sparse product bound to move the subtraction.
+pub decisions : (ref : Bool) (fp : ParameterSet) (A : PolyMatrix) (s₁ s₂ t₀ : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ) (y w w₁ : PolyVector) (c_tilde : List ℕ)
+    (c_hat : Polynomial) (cs₁ cs₂ z : PolyVector)
+  → y ≡ ExpandMask fp seed κ
+  → w ≡ vec_NTTInv (MatrixVectorNTT (k fp) (ℓ fp) A (vec_NTT y))
+  → w₁ ≡ vec_HighBits fp w
+  → c_tilde ≡ H (μ ++ w1Encode fp w₁) (λ_ fp / 4)
+  → c_hat ≡ NTT (SampleInBall fp c_tilde)
+  → cs₁ ≡ vec_NTTInv (ScalarVectorNTT (ℓ fp) c_hat s₁)
+  → cs₂ ≡ vec_NTTInv (ScalarVectorNTT (k fp) c_hat s₂)
+  → z ≡ vec_add (ℓ fp) y cs₁
+  → γ₂ fp ≡ 261888 → (ref ≡ true → product_bound fp s₂)
+  → let cand = attempt ref fp A s₁ s₂ t₀ μ seed κ in
+    let r₀ = vec_sub (k fp) (vec_LowBits fp w) cs₂ in
+    let ct₀ = vec_NTTInv (ScalarVectorNTT (k fp) c_hat t₀) in
+    let h = selected-hint ref fp w w₁ cs₂ ct₀ in
+    (leb (γ₁ fp - β fp) (vec_norm z) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp - β fp) (vec_norm r₀) ≡ true → cand ≡ none)
+    × (leb (γ₂ fp) (vec_norm ct₀) ≡ true → cand ≡ none)
+    × (ltb (ω fp) (count_ones h) ≡ true → cand ≡ none)
+    × (leb (γ₁ fp - β fp) (vec_norm z) ≡ false
+       → leb (γ₂ fp - β fp) (vec_norm r₀) ≡ false
+       → leb (γ₂ fp) (vec_norm ct₀) ≡ false
+       → ltb (ω fp) (count_ones h) ≡ false → cand ≡ some (c_tilde, z, h))
+decisions false p A s t u μ seed κ y w w₁ c d a b z ey ew eh ec ed ea eb ez g bd =
+  opt-candidate p A s t u μ seed κ y w w₁ c d a b z ey ew eh ec ed ea eb ez
+decisions true p A s t u μ seed κ y w w₁ c d a b z ey ew eh ec ed ea eb ez g bd =
+  let small : vec_norm b ≤ β p = rw (eb, ed) (bd refl c) in
+  rw (low-test p w b g small)
+    (sign-candidate p A s t u μ seed κ y w w₁ c d a b z ey ew eh ec ed ea eb ez)
+
+pub saved-hint : (ref : Bool) (p : ParameterSet) (w cs ct : PolyVector) (L H : List PolynomialRingElement) (out : List (List ℤ))
+  → γ₂ p ≡ 261888
+  → leb (γ₂ p - β p) (vec_norm (vec_sub (k p) (vec_LowBits p w) cs)) ≡ false
+  → map poly L ≡ vec_add (k p) (vec_sub (k p) (vec_LowBits p w) cs) ct
+  → map poly H ≡ vec_HighBits p w → length L ≡ k p → length H ≡ k p → length out ≡ k p
+  → polys_bounded 523775 L → polys_ranged (pos 0) (pos 15) H → rows_ranged (pos 0) (pos 1) out
+  → ((i : ℕ) (l h : PolynomialRingElement) (v : List ℤ)
+      → get_elem? L i ≡ Some l → get_elem? H i ≡ Some h → get_elem? out i ≡ Some v
+      → hint_bits (flatten l.simd_units) (flatten h.simd_units) v)
+  → map (map zq) out ≡ selected-hint ref p w (map poly H) cs ct
+saved-hint true p w cs ct L H out g pass eL eH ll lh lo bl bh bo bits =
+  make-hints p w cs ct L H out g pass eL eH lh lo bl bh bo bits
+saved-hint false p w cs ct L H out g pass eL eH ll lh lo bl bh bo bits =
+  hint-vector (k p) L H out ll lh lo bl bh bo bits ∙ ap (λ x. hint_vector (k p) x (map poly H)) eL
+
+pub counted : (rows : List (List ℤ)) (n : ℕ) → rows_ranged (pos 0) (pos 1) rows → pos n ≡ sums rows
+  → count_ones (map (map zq) rows) ≡ n
+counted rows n r eq = grind only (count-rows rows 0 r, eq, integers)
+
+-- The saved triple is either wholly absent or the encoding of one
+-- accepted tuple. A loop ending with no tuple used up its entire fuel.
+abbrev pub saved : ParameterSet → Option (List ℕ) → Option (List PolynomialRingElement)
+  → Option (List (List ℤ)) → Option (List ℕ)
+saved p (some c) (some z) (some h) =
+  some (sigEncode p (take (λ_ p / 4) c) (map poly (take (ℓ p) z)) (map (map zq) (take (k p) h)))
+saved p (some c) (some z) none = none
+saved p (some c) none _ = none
+saved p none _ _ = none
+
+empty-run : (ref : Bool) (p : ParameterSet) (A : PolyMatrix) (s t u : PolyVector)
+    (μ seed : List ℕ) (κ : ℕ)
+  → signing_loop ref 0 p A s t u μ seed κ ≡ none
+unfolding Sign_loop opt_loop
+empty-run false p A s t u μ seed κ = refl
+empty-run true p A s t u μ seed κ = refl
+
+terminal : (ref : Bool) (p : ParameterSet) (A : PolyMatrix) (s t u : PolyVector)
+    (μ seed : List ℕ) (i : ℕ) (c : Option (List ℕ)) (z : Option (List PolynomialRingElement))
+    (h : Option (List (List ℤ)))
+  → sign_state ref p A s t u μ seed i c z h → 814 ≤ i
+  → signing_loop ref 814 p A s t u μ seed 0 ≡ saved p c z h
+terminal ref p A s t u μ seed i c z h inv done =
+  elim inv [
+    inl live ↦
+      let no-more : 814 - i ≡ 0 = omega in
+      rw live.0 (live.3 ∙ ap (λ n. signing_loop ref n p A s t u μ seed (i * ℓ p)) no-more
+        ∙ empty-run ref p A s t u μ seed (i * ℓ p))
+  | inr ok ↦ rw (ok.4, ok.5, ok.6) ok.7
+  ]
+
+-- Decompose the 2^64-attempt twin at the code's actual cut-off. The
+-- tail's first mask counter is 814ℓ, independently of any earlier exit.
+pub split-internal : (p : ParameterSet) (sk : List ℕ) (M' : List Bool) (rnd : List ℕ)
+  → Sign_internal p sk M' rnd ≡ continue-sign (sign_slice true 814 0 p sk M' rnd) (sign_tail p sk M' rnd)
+unfolding Sign_internal sign_slice
+split-internal p sk M' rnd =
+  let keys = skDecode p sk in
+  let μ = H_bits (BytesToBits keys.2 ++ M') 64 in
+  let seed = H (keys.1 ++ rnd ++ μ) 64 in
+  let A = ExpandA p keys.0 in
+  let s = vec_NTT keys.3 in
+  let t = vec_NTT keys.4 in
+  let u = vec_NTT keys.5 in
+  let cut = split-sign-loop 814 (fuel - 814) p A s t u μ seed 0 in
+  let offset : 0 + 814 * ℓ p ≡ 814 * ℓ p = omega in
+  rw offset at cut
+
+pub finish : (p : ParameterSet) (sk : List ℕ) (M' : List Bool) (rnd : List ℕ)
+    (A : PolyMatrix) (s t u : PolyVector) (μ seed : List ℕ)
+    (i : ℕ) (c : Option (List ℕ)) (z : Option (List PolynomialRingElement)) (h : Option (List (List ℤ)))
+  → s ≡ vec_NTT (skDecode p sk).3 → t ≡ vec_NTT (skDecode p sk).4
+  → u ≡ vec_NTT (skDecode p sk).5 → A ≡ ExpandA p (skDecode p sk).0
+  → μ ≡ H_bits (BytesToBits (skDecode p sk).2 ++ M') 64
+  → seed ≡ H ((skDecode p sk).1 ++ rnd ++ μ) 64
+  → ((ref : Bool) → (ref ≡ true → product_bound p t) → sign_state ref p A s t u μ seed i c z h)
+  → 814 ≤ i → signing_bound p sk
+  → sign_prefix p sk M' rnd (saved p c z h)
+    × (Sign_internal p sk M' rnd ≡ continue-sign (saved p c z h) (sign_tail p sk M' rnd))
+unfolding sign_slice
+finish p sk M' rnd A s t u μ seed i c z h es et eu ea em eρ inv done small =
+  let prefix : (ref : Bool) → sign_slice ref 814 0 p sk M' rnd ≡ saved p c z h =
+    λ ref.
+      let eq = terminal ref p A s t u μ seed i c z h (inv ref (λ _. rw et small)) done in
+      rw (eρ, em, ea, es, et, eu) at eq in
+  ( (prefix false, prefix true)
+  , split-internal p sk M' rnd ∙ ap (λ out. continue-sign out (sign_tail p sk M' rnd)) (prefix true) )

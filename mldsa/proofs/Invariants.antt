@@ -314,7 +314,7 @@ from Rattle.mldsa.specs use coeffs_agree, ntt_bfly, intt_bfly, coeffs, w_row, ro
 from Rattle.fips204.specs.Fips204 use zetas, neg_q, mul_q, τ, SampleInBall, H, BytesToBits, NTTInv, vec_at, MultiplyNTT
 from Rattle.fips204.specs.Fips204 use ParameterSet as FipsParameterSet
 from Rattle.fips204.specs.Fips204 use γ₁, β, vec_norm, η, skDecode, ExpandA, vec_NTT, H_bits, format_message, Sign_internal, Sign_loop, ExpandMask, ℓ
-from Rattle.mldsa.specs use params_of, hint_zero, hint_bits
+from Rattle.mldsa.specs use params_of, hint_zero, hint_bits, product_bound, sign_state
 from Rattle.mldsa.specs use eta_prefix, eta_measure, eta_stream, eta_inv, sib_inv, mask_entry, sib_measure, H_from, shake_at, G_from, rej_inv, rej_row, rej_stream, rej_measure
 from Rattle.fips204.specs.Fips204 use fuel, RejNTTPoly, NTT, Decompose, Power2Round
 from native.List use get_or
@@ -1903,7 +1903,17 @@ ml_dsa_generic-sign_internal = record {
           × (now.message_representative ≡ H_bits (BytesToBits keys.2 ++ M') 64)
           × (now.mask_seed ≡ H (keys.1 ++ now.args.randomness ++ now.message_representative) 64)
           × (Sign_internal fp sk M' now.args.randomness ≡
-              Sign_loop fuel fp A s₁ s₂ t₀ now.message_representative now.mask_seed 0));
+              Sign_loop fuel fp A s₁ s₂ t₀ now.message_representative now.mask_seed 0))
+    × ((fp : FipsParameterSet) → params_of now.args.p fp → (ref : Bool) →
+          let cols = now.args.p.columns_in_a in
+          let rows = now.args.p.rows_in_a in
+          let A = matrix_of rows cols (take now.row_x_column now.matrix) in
+          let s₁ = map poly (take cols now.s1_as_ntt) in
+          let s₂ = map poly (take rows now.s2_as_ntt) in
+          let t₀ = map poly (take rows now.t0_as_ntt) in
+          (ref ≡ true → product_bound fp s₂)
+          → sign_state ref fp A s₁ s₂ t₀ now.message_representative now.mask_seed now.attempt
+              now.commitment_hash now.signer_response now.hint);
   -- Step 11 and the transform at the start of step 12. The outer loop
   -- has incremented attempt, while ExpandMask used the previous counter.
   loop-i = λ now. polys_progress (ntt_bound 0) (ntt_bound 8) now.mask_ntt now.i
@@ -1915,7 +1925,7 @@ ml_dsa_generic-sign_internal = record {
           × (cols ≤ now.i → map poly (take cols now.mask_ntt) ≡ vec_NTT y));
   add_vectors-ghosts = λ _. record { a = 524288; b = 4211178; };
   subtract_vectors-ghosts = λ _. record { a = 261888; b = 4211178; };
-  add_vectors-else-vector_infinity_norm_exceeds-ghosts = λ _. record { a = 4473066; b = 4211178; };
+  add_vectors-else-vector_infinity_norm_exceeds-ghosts = λ _. record { a = 261887; b = 261887; };
 }
 
 abbrev pub ml_dsa_generic-verify_internal {𝓁} : ml_dsa_generic-verify_internal-given {𝓁, _}

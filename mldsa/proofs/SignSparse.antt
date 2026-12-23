@@ -5,7 +5,7 @@
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Bool, List, [], cond, eqb, false, inl, inr, length, refl, true, ℕ,
-    ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from std.Path use ap, ap₂, sym, ◌∙◌
 from native.List use get_or, set, length-set, get_or-set-ne, replicate, length-replicate
 from native.Nat use mul-le-mul_left, mod-mul-mod
@@ -14,6 +14,7 @@ from Rattle.sha3.specs.Lemmas.Output use length-of_fn, get_or-of_fn
 from Rattle.fips204.specs.Fips204 use
     ParameterSet, SampleInBall, SampleInBall_i, SampleInBall_while, XOF_State, XOF_Squeeze, H_rate, fuel,
     q, τ, η, β, add_q, sub_q, mul_q, neg_q, abs_q, NTT, zetas, MultiplyNTT, BytesToBits, H
+from Rattle.mldsa.crate.proofs.SignInverse use all-before, all-at
 from Rattle.mldsa.specs use ntt_bfly, xof_state
 from Rattle.mldsa.crate.proofs.SampleTwin use sib-init
 from Rattle.mldsa.crate.proofs.MatrixTwin use mul_q-comm, mul_q-assoc, add_q-mul, sub_q-mul
@@ -219,26 +220,13 @@ root m b =
   let z = zetas (m / 2 + b / 2) in
   cond (eqb m 1) (q - 1) (cond (eqb (b % 2) 0) z (neg_q z))
 
-abbrev every : ℕ → (ℕ → Bool) → Bool
-every zero f = true
-every (suc n) f = every n f && f n
-
-each : (n : ℕ) (f : ℕ → Bool) → every n f ≡ true → (i : ℕ) → i < n → f i ≡ true
-each zero f h i lt = absurd (omega lt)
-each (suc n) f h i lt =
-  let cases : (i ≡ n) ⊎ (i < n) = omega lt in
-  elim cases [
-    | inl e ↦ rw e (grind only h)
-    | inr l ↦ each n f (grind only h) i l
-  ]
-
 abbrev check-child : ℕ → ℕ → Bool
 check-child m t =
   let z = root (2 * m) t in
   eqb (mul_q z z) (root m (t / 2))
 
 abbrev roots-ok : ℕ → Type 0
-roots-ok m = every (2 * m) (check-child m) ≡ true
+roots-ok m = all-before (2 * m) (check-child m) ≡ true
 
 roots-1 : roots-ok 1
 roots-1 = refl
@@ -259,7 +247,7 @@ roots-128 = refl
 
 root-square : (m t : ℕ) → roots-ok m → t < 2 * m
   → mul_q (root (2 * m) t) (root (2 * m) t) ≡ root m (t / 2)
-root-square m t ok lt = grind only (each (2 * m) (check-child m) ok t lt)
+root-square m t ok lt = grind only (all-at (2 * m) (check-child m) ok t lt)
 
 combine-minus : (z x y : ℕ) → sub_q x (mul_q z y) ≡ combine (neg_q z) x y
 combine-minus z x y =

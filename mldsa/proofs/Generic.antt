@@ -74,7 +74,7 @@ from Rattle.mldsa.crate.needs use
     ml_dsa_generic-sign_internal-prove-11-goal,
     ml_dsa_generic-sign_internal-prove-12-goal,
     ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds-goal,
-    ml_dsa_generic-sign_internal-loop-attempt-preserved-goal,
+    ml_dsa_generic-sign_internal-add_vectors-else-vector_infinity_norm_exceeds-requires-goal,
     ml_dsa_generic-verify_internal-prove-goal,
     ml_dsa_generic-verify_internal-deserialize-2-requires-goal,
     ml_dsa_generic-verify_internal-prove-2-goal,
@@ -468,76 +468,26 @@ ml_dsa_generic-sign_internal-prove-else-vector_infinity_norm_exceeds known =
     rw (lend.1, known.end-value-15) (pb-lent _ _ _ _ len known.vector_times_ring_element-else-vector_infinity_norm_exceeds.ensures.value) in
   r
 
--- Each attempt adds the columns to the mask's domain separator. An attempt either keeps the
--- response and hint as they were, or finds them and ends the loop.
-pub ml_dsa_generic-sign_internal-loop-attempt-preserved {𝓁} : ml_dsa_generic-sign_internal-loop-attempt-preserved-goal {𝓁}
-ml_dsa_generic-sign_internal-loop-attempt-preserved known =
-  let inv = known.loop-attempt.invariant in
+-- Both summands have passed their strict norm tests at this point.
+pub ml_dsa_generic-sign_internal-add_vectors-else-vector_infinity_norm_exceeds-requires {𝓁}
+  : ml_dsa_generic-sign_internal-add_vectors-else-vector_infinity_norm_exceeds-requires-goal {𝓁}
+ml_dsa_generic-sign_internal-add_vectors-else-vector_infinity_norm_exceeds-requires known =
   let vp = known.requires.unnamed-1 in
-  let cols = known.args.p.columns_in_a in
-  let rows = known.args.p.rows_in_a in
-  let ds = known.sample_mask_vector.ensures.value.0 in
-  let base_ds : known.borrow-sample_mask_vector.new ≤ 7 * known.attempt.result = omega (ds, inv.0, known.attempt.is, vp) in
-  let base_attempt : known.attempt.result ≤ 814 = omega (known.attempt.is, known.loop-attempt-test.is) in
-  let next : known.borrow-sample_mask_vector.new ≡ known.attempt.result * cols =
-    ds ∙ ap (λ x. x + cols) (inv.5 known.loop-attempt-test.is)
-      ∙ sym (ap (λ i. i * cols) known.attempt.is ∙ add-mul known.loop-attempt.attempt 1 cols ∙ omega) in
-  elim known.if-vector_infinity_norm_exceeds.branch [
-    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
-  | inr way ↦
-      elim way.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
-        inl way2 ↦ rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
-            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
-      | inr way2 ↦
-          elim way2.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
-            inl way3 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
-                way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
-                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
-          | inr way3 ↦
-              elim way3.if-ones_in_hint-max_ones_in_hint.branch [
-                inl way4 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
-                    way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
-                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6)
-              | inr way4 ↦
-                  let sr_eq = way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is in
-                  let h_eq = way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is in
-                  -- The response passed the norm check: |z| < γ1 - β.
-                  let norm = known.vector_infinity_norm_exceeds.ensures.value way.if-vector_infinity_norm_exceeds.is in
-                  let in_range = pr-mono _ _ (neg_ℤ (pos 524287)) (pos 524288) _ norm
-                    (grind (signed, with_powers, vp.5, vp.8)) (grind (signed, with_powers, vp.5, vp.8)) in
-                  let sr_ok : polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (between known.borrow-index-13.new 0 cols) =
-                    rw (← known.index-23.ensures.value) in_range in
-                  -- The hint's rows are make_hint's, with at most ω ones.
-                  let hl = way3.index-else-vector_infinity_norm_exceeds-8.ensures.value in
-                  let hlen : length way3.borrow-17.new ≡ rows = grind (way3.borrow-17.length, hl.0, lengths, vp) in
-                  let hc_take : take rows way3.borrow-index-else-vector_infinity_norm_exceeds-3.new ≡ way3.borrow-17.new =
-                    ap (λ w. take rows w) (hl.1 ∙ ap (λ x. x ++ drop rows (replicate 8 (replicate 256 (pos 0)))) way3.end-value-17)
-                    ∙ take-lend _ _ rows hlen in
-                  let whole : take rows way3.borrow-17.new ≡ way3.borrow-17.new = take_of_length-le way3.borrow-17.new (omega (hlen)) in
-                  let mh = way3.make_hint-ones_in_hint.ensures.value in
-                  let few : sums way3.borrow-17.new ≤ℤ pos known.args.p.max_ones_in_hint =
-                    grind (signed, mh.1, way4.if-ones_in_hint-max_ones_in_hint.is) in
-                  rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is)
-                    ( omega (ds, inv.0, known.loop-attempt-test.is, vp)
-                    , omega
-                    , λ sr e. let same = (some_inj).0 (sym sr_eq ∙ e) in rw (← same) sr_ok
-                    , λ h e. let same = (some_inj).0 (sym h_eq ∙ e) in
-                        rw (← same, hc_take, whole) (mh.0, few)
-                    , λ sr e fp pf.
-                        let b = γ₁ fp - β fp in
-                        let eb : (wrap i32 (pos 1 *ℤ pos (2 ^ known.args.p.gamma1_exponent))) -ℤ known.args.p.beta ≡ pos b =
-                          grind only (vp.5, pf.7, pf.5, β-small fp) in
-                        let nc = norm-code known.index-23.result.now b (omega (pf.5, β-small fp)) (omega pf.5)
-                          in_range known.index-23.range-items-simd_units-items-values-length in
-                        let same = (some_inj).0 (sym sr_eq ∙ e) in
-                        rw (← same, ← known.index-23.ensures.value) (nc.0 (rw eb at norm))
-                    , λ lt. absurd (omega lt)
-                    , inv.6
-                    )
-              ]
-          ]
-      ]
-  ]
+  let left = known.vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.ensures.value
+      known.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.is in
+  let right = known.vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.ensures.value
+      known.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.is in
+  let L = known.index-else-vector_infinity_norm_exceeds-4.ensures.value.0 in
+  let R = known.index-else-vector_infinity_norm_exceeds-5.ensures.value in
+  record {
+    unnamed-1 = (grind only (L, lengths, vp.3, known.ranges-returned-w0-2.w0-length)
+      , grind only (R, lengths, vp.3, known.ranges-returned-challenge_times_t0.challenge_times_t0-length), omega);
+    unnamed-2 =
+      ( rw (L, ← known.index-else-vector_infinity_norm_exceeds.ensures.value)
+          (pb-of-ranged _ _ 261887 _ (grind only (vp.7, vp.8)) (grind only (vp.7, vp.8)) left)
+      , rw (R, ← known.index-else-vector_infinity_norm_exceeds-3.ensures.value)
+          (pb-of-ranged _ _ 261887 _ (grind only (vp.7)) (grind only (vp.7)) right) );
+  }
 
 -- ---- verify_internal
 

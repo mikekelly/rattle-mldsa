@@ -50,6 +50,22 @@ from Rattle.mldsa.crate.needs use
     sample-sample_mask_vector-returns-clause-twin-goal,
     ml_dsa_generic-sign_internal-returns-clause-output-goal
 
+
+from Rattle.fips204.specs.Fips204 use Sign, sigEncode, λ_
+from Rattle.mldsa.specs use signing_bound
+from Rattle.mldsa.crate.proofs.SignLoop use saved, finish
+from Rattle.mldsa.crate.proofs.SignNorm use cs₂-norm
+from Rattle.mldsa.crate.proofs.SignInverse use NTT-inverse
+from Rattle.mldsa.crate.proofs.SignSparse use negacyclic, sample-product-bound, length-negacyclic, sample-NTT
+from Rattle.mldsa.crate.needs use
+    ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-exact-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-clause-exact-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-2-clause-exact-goal,
+    ml_dsa_generic-sign_internal-returns-in-None-3-clause-exact-goal,
+    ml_dsa_generic-sign_internal-returns-clause-exact-goal,
+    ml_dsa_generic-sign_mut-returns-in-Err-clause-exact-goal,
+    ml_dsa_generic-sign_mut-returns-clause-exact-goal
+
 pub ntt-ntt_vector-returns-clause-twin {𝓁} : ntt-ntt_vector-returns-clause-twin-goal {𝓁}
 ntt-ntt_vector-returns-clause-twin known =
   let old = known.args.vector.old in
@@ -294,4 +310,114 @@ ml_dsa_generic-sign_internal-loop-attempt-init known =
         known.squeeze.ensures.value (K ++ rnd ++ μ) st3 ∙ ap (H (K ++ rnd ++ μ)) (length-replicate 64 0)
           ∙ ap (λ t. H (t ++ rnd ++ μ) 64) Keq in
       (S1, S2, T0, Aeq, μeq, seedEq, setup-loop fp sk M' rnd A s₁ s₂ t₀ μ seed S1 S2 T0 Aeq μeq seedEq)
+  , λ fp pf ref bd. inl (refl, refl, refl, let z : 0 * ℓ fp ≡ 0 = omega in rw z refl)
   )
+
+-- Algorithm 7 step 19. The policy supplies the η bound for s₂, and
+-- SampleInBall supplies the τ bound for c. The transforms implement
+-- the negacyclic product, so the coefficient bound is β = τη.
+pub signing-product : (p : ParameterSet) (sk : List ℕ) → signing_key_ok p sk ≡ true → signing_bound p sk
+signing-product p sk ok c =
+  cs₂-norm negacyclic sample-product-bound length-negacyclic sample-NTT NTT-inverse p sk c ok
+
+pub ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-exact {𝓁} : ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-exact-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-then-not-secret_vectors_in_range-clause-exact known fp pf pe clear =
+  let vp = known.requires.unnamed-1 in
+  let C = known.deserialize_secret_vectors_then_ntt-secret_vectors_in_range in
+  let policy = sk-policy known.args.p fp known.args.signing_key.now
+    known.split_at-seed_for_a.result.1.now known.split_at-seed_for_signing.result.1.now
+    known.split_at-verification_key_hash.result.1.now known.split_at-s1_serialized.result.0.now
+    known.split_at-s1_serialized.result.1.now known.split_at-s2_serialized.result.0.now
+    (length known.index.result.old) (length known.index-2.result.old) C.result vp pf pe known.requires.unnamed-2.0
+    known.split_at-seed_for_a.ensures.rest known.split_at-seed_for_signing.ensures.rest
+    known.split_at-verification_key_hash.ensures.rest known.split_at-s1_serialized.ensures.front
+    known.split_at-s1_serialized.ensures.rest known.split_at-s2_serialized.ensures.front
+    (grind only (known.index.ensures.value.0, lengths, vp.1))
+    (grind only (known.index-2.ensures.value.0, lengths, vp.3))
+    (λ l m. (C.ensures.twin l m).0) in
+  sym policy ∙ known.if-not-secret_vectors_in_range.is
+
+pub ml_dsa_generic-sign_internal-returns-in-None-clause-exact {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-clause-exact-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-clause-exact known fp pf pe clear =
+  let ok = valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe in
+  let loop = known.loop-attempt in
+  let setup = loop.invariant.6 fp pf pe in
+  let ans = finish fp known.args.signing_key.now _ known.args.randomness _ _ _ _ _ _
+    loop.attempt loop.commitment_hash loop.signer_response loop.hint
+    setup.0 setup.1 setup.2 setup.3 setup.4 setup.5 (loop.invariant.7 fp pf)
+    known.loop-attempt-test.is (signing-product fp _ ok) in
+  let exhausted = rw (known.in-None.is) at ans in
+  (ok, exhausted.0, exhausted.1)
+
+pub ml_dsa_generic-sign_internal-returns-in-None-2-clause-exact {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-2-clause-exact-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-2-clause-exact known fp pf pe clear =
+  let ok = valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe in
+  let loop = known.loop-attempt in
+  let setup = loop.invariant.6 fp pf pe in
+  let ans = finish fp known.args.signing_key.now _ known.args.randomness _ _ _ _ _ _
+    loop.attempt loop.commitment_hash loop.signer_response loop.hint
+    setup.0 setup.1 setup.2 setup.3 setup.4 setup.5 (loop.invariant.7 fp pf)
+    known.loop-attempt-test.is (signing-product fp _ ok) in
+  let exhausted = rw (known.in-Some.is, known.in-None-signer_response.is) at ans in
+  (ok, exhausted.0, exhausted.1)
+
+pub ml_dsa_generic-sign_internal-returns-in-None-3-clause-exact {𝓁} : ml_dsa_generic-sign_internal-returns-in-None-3-clause-exact-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-in-None-3-clause-exact known fp pf pe clear =
+  let ok = valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe in
+  let loop = known.loop-attempt in
+  let setup = loop.invariant.6 fp pf pe in
+  let ans = finish fp known.args.signing_key.now _ known.args.randomness _ _ _ _ _ _
+    loop.attempt loop.commitment_hash loop.signer_response loop.hint
+    setup.0 setup.1 setup.2 setup.3 setup.4 setup.5 (loop.invariant.7 fp pf)
+    known.loop-attempt-test.is (signing-product fp _ ok) in
+  let exhausted = rw (known.in-Some.is, known.in-Some-signer_response.is, known.in-None-hint.is) at ans in
+  (ok, exhausted.0, exhausted.1)
+
+pub ml_dsa_generic-sign_internal-returns-clause-exact {𝓁} : ml_dsa_generic-sign_internal-returns-clause-exact-goal {𝓁}
+ml_dsa_generic-sign_internal-returns-clause-exact known fp pf pe clear =
+  let ok = valid-key known.at-deserialize_to_vector_then_ntt-requires fp pf pe in
+  let loop = known.loop-attempt in
+  let setup = loop.invariant.6 fp pf pe in
+  let ans = finish fp known.args.signing_key.now _ known.args.randomness _ _ _ _ _ _
+    loop.attempt loop.commitment_hash loop.signer_response loop.hint
+    setup.0 setup.1 setup.2 setup.3 setup.4 setup.5 (loop.invariant.7 fp pf)
+    known.loop-attempt-test.is (signing-product fp _ ok) in
+  let p = known.args.p in
+  let vp = known.requires.unnamed-1 in
+  let C = p.commitment_hash_size in
+  let l = p.columns_in_a in
+  let m = p.rows_in_a in
+  let c = known.index-24.result.now in
+  let z = known.index-25.result.now in
+  let h = known.index-26.result.now in
+  let lc : length c ≡ C = grind only (known.index-24.ensures.value, known.ranges-commitment_hash.commitment_hash-length, lengths, vp.12) in
+  let lz : length z ≡ l = grind only (known.index-25.ensures.value, known.ranges-signer_response.signer_response-length, lengths, vp.1) in
+  let lh : length h ≡ m = grind only (known.index-26.ensures.value, known.ranges-hint.hint-length, lengths, vp.3) in
+  let tz = take_of_length-le z {i = l} (omega lz) in
+  let th = take_of_length-le h {i = m} (omega lh) in
+  let unused : drop (C + l * 640) known.args.signature.old ≡ replicate (p.max_ones_in_hint + m) 0 =
+    ap (drop (C + l * 640)) clear ∙ drop-replicate (C + l * 640) p.signature_size 0
+      ∙ ap (λ n. replicate n 0) (omega vp.17) in
+  let bytes = known.end-signature ∙ (rw (tz, th) at (known.serialize.ensures.twin fp pf.1 pf.0 pf.3 pf.5 unused)) in
+  let encoded : saved fp loop.commitment_hash loop.signer_response loop.hint ≡ Some known.args.signature.new =
+    rw (known.in-Some.is, known.in-Some-signer_response.is, known.in-Some-hint.is, bytes,
+        known.index-24.ensures.value, known.index-25.ensures.value, known.index-26.ensures.value, pf.4, pf.1, pf.0) refl in
+  let signed = rw encoded at ans in
+  (ok, signed.0, signed.1)
+
+-- Algorithm 2 checks the context length before inspecting the signing key.
+pub ml_dsa_generic-sign_mut-returns-in-Err-clause-exact {𝓁} : ml_dsa_generic-sign_mut-returns-in-Err-clause-exact-goal {𝓁}
+unfolding Sign
+ml_dsa_generic-sign_mut-returns-in-Err-clause-exact known fp pf pe clear =
+  let long : 255 < length known.args.context.now = rw known.in-Err.is at known.new.ensures.value in
+  let e : ltb 255 (length known.args.context.now) ≡ true = grind only (long) in
+  rw e (refl, refl)
+
+pub ml_dsa_generic-sign_mut-returns-clause-exact {𝓁} : ml_dsa_generic-sign_mut-returns-clause-exact-goal {𝓁}
+unfolding Sign
+ml_dsa_generic-sign_mut-returns-clause-exact known fp pf pe clear =
+  let ctx = known.args.context.now in
+  let d = known.in-Ok.field-0 in
+  let dc : (length ctx ≤ 255) × (d.context.now ≡ ctx) = rw known.in-Ok.is at known.new.ensures.value in
+  let e : ltb 255 (length ctx) ≡ false = grind only (dc.0) in
+  rw (known.end-signature, e, ← dc.1) (known.sign_internal.ensures.exact fp pf pe clear)

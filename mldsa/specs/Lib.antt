@@ -666,12 +666,12 @@ abbrev pub signing_bound : FipsParameterSet → List ℕ → Type 0
 signing_bound p sk = product_bound p (vec_NTT (skDecode p sk).4)
 
 -- All 814 attempts rejected, or the first accepted encoded signature.
--- The optimized equation is unconditional. The reference equation
--- depends only on the product bound for this key's decoded s₂.
+-- Both equations are unconditional. The reference proof
+-- derives the product bound from the key policy.
 abbrev pub sign_prefix : FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ) → Type 0
 sign_prefix p sk M' rnd out =
   (sign_slice false 814 0 p sk M' rnd ≡ out)
-  × (signing_bound p sk → sign_slice true 814 0 p sk M' rnd ≡ out)
+  × (sign_slice true 814 0 p sk M' rnd ≡ out)
 
 abbrev pub sign_tail : FipsParameterSet → List ℕ → List Bool → List ℕ → Option (List ℕ)
 sign_tail p sk M' rnd = sign_slice true (fuel - 814) (814 * ℓ p) p sk M' rnd
@@ -682,10 +682,10 @@ sign_match p sk M' rnd full (Err SigningError.ContextTooLongError) bytes = ⊥
 sign_match p sk M' rnd full (Err SigningError.InvalidSigningKey) bytes = signing_key_ok p sk ≡ false
 sign_match p sk M' rnd full (Err SigningError.RejectionSamplingError) bytes =
   (signing_key_ok p sk ≡ true) × sign_prefix p sk M' rnd none
-  × (signing_bound p sk → full ≡ sign_tail p sk M' rnd)
+  × (full ≡ sign_tail p sk M' rnd)
 sign_match p sk M' rnd full (Ok _) bytes =
   (signing_key_ok p sk ≡ true) × sign_prefix p sk M' rnd (some bytes)
-  × (signing_bound p sk → full ≡ some bytes)
+  × (full ≡ some bytes)
 
 abbrev pub sign_internal_exact : FipsParameterSet → List ℕ → List Bool → List ℕ
   → Result ⊤ SigningError → List ℕ → Type 0

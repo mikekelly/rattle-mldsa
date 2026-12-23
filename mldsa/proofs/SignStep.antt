@@ -1,0 +1,330 @@
+from RattleGenerated.Prelude use ThisTarget
+mod SignStep ⦃this_target : ThisTarget⦄ where
+
+-- The rejection loop in src/ml_dsa_generic.rt, one pass at a time.
+
+from RattleGenerated.Prelude use
+    Bool, List, [], drop, false, inl, inr, leb, length, ltb, pos, refl, take, true, ℕ,
+    ◌*◌, ◌*ℤ◌, ◌++◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌≤ℤ◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+from std.Option use some_inj
+from std.List use map
+from native.List use lengths, replicate, take_of_length-le
+from native.Nat use add-mul
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.core.specs.Lemmas.Auto use with_powers
+from Rattle.core.specs.Sequences.Slice use between
+from RattleIntegers.Integer use neg_ℤ
+from RattleLanguage.Operators use wrap
+from RattleLanguage.Syntax use i32
+from Rattle.fips204.specs.Fips204 use
+    ParameterSet as FipsParameterSet, ℓ, k, H, MatrixVectorNTT, NTT, vec_NTT, vec_NTTInv, vec_add, γ₁, β, ExpandMask,
+    vec_sub, vec_LowBits, vec_HighBits, w1Encode, ScalarVectorNTT, γ₂, ω, λ_, vec_norm, count_ones, SampleInBall
+from Rattle.mldsa.specs use params_of, matrix_of, poly, product_bound, sign_state, zq, polys_ranged, sums
+from Rattle.mldsa.crate.proofs.VerifyTwin use norm-code, β-small, lend-part
+from Rattle.mldsa.crate.proofs.Arrays use pb-mono, take-lend, pr-mono
+from Rattle.mldsa.crate.needs use ml_dsa_generic-sign_internal-loop-attempt-preserved-goal,
+    ml_dsa_generic-sign_internal-at-loop-attempt-preserved
+from Rattle.mldsa.crate.proofs.SignLoop use decisions, advance, saved-hint, counted, selected-hint
+
+-- Derive the exact candidate from the temporary arrays and the SHAKE
+-- transcript. Each borrowed slice contributes only its active prefix.
+pub candidate-code {𝓁} : (known : ml_dsa_generic-sign_internal-at-loop-attempt-preserved {𝓁})
+    (fp : FipsParameterSet) → params_of known.args.p fp → (ref : Bool) →
+    let cols = known.args.p.columns_in_a in
+    let rows = known.args.p.rows_in_a in
+    let A = matrix_of rows cols (take known.row_x_column.result known.borrow-index-4.new) in
+    let s = map poly (take cols known.borrow-index.new) in
+    let t = map poly (take rows known.borrow-index-2.new) in
+    let u = map poly (take rows known.borrow-index-3.new) in
+    let out = known.if-vector_infinity_norm_exceeds in
+    (ref ≡ true → product_bound fp t)
+    → sign_state ref fp A s t u known.borrow-derive_message_representative.new known.borrow-squeeze.new
+        out.attempt out.commitment_hash out.signer_response out.hint
+candidate-code known fp pf ref bd =
+  let p = known.args.p in
+  let vp = known.requires.unnamed-1 in
+  let cols = p.columns_in_a in
+  let rows = p.rows_in_a in
+  let A = matrix_of rows cols (take known.row_x_column.result known.borrow-index-4.new) in
+  let s = map poly (take cols known.borrow-index.new) in
+  let t = map poly (take rows known.borrow-index-2.new) in
+  let u = map poly (take rows known.borrow-index-3.new) in
+  let μ = known.borrow-derive_message_representative.new in
+  let seed = known.borrow-squeeze.new in
+  let loop = known.loop-attempt in
+  let i = loop.attempt in
+  let κ = i * ℓ fp in
+  let y = map poly (take cols known.borrow-index-5.new) in
+  let expansion = known.loop-i.invariant.2 fp pf in
+  let prev : known.attempt.result - 1 ≡ i = omega known.attempt.is in
+  let ey : y ≡ ExpandMask fp seed κ = rw prev at expansion.0 in
+  let en : map poly known.index-7.result.now ≡ vec_NTT y =
+    ap (map poly) known.index-7.ensures.value ∙ expansion.1 known.loop-i-test.is ∙ ap vec_NTT (sym expansion.0) in
+  let w = map poly known.index-9.result.now in
+  let lw : length known.borrow-6.new ≡ rows =
+    grind only (known.borrow-6.length, known.index-8.ensures.value.0, lengths, vp.3) in
+  let ew : w ≡ vec_NTTInv (MatrixVectorNTT (k fp) (ℓ fp) A (vec_NTT y)) =
+    ap (map poly) (known.index-9.ensures.value ∙ lend-part (replicate 8 known.zero-8.result)
+      known.borrow-index-6.new known.index-8.result.new known.borrow-6.new rows lw known.index-8.ensures.value.1 known.end-value-6)
+      ∙ known.compute_matrix_x_mask.ensures.twin
+      ∙ (rw (pf.0, pf.1, known.index-6.ensures.value, en) refl) in
+  let high = known.index-12.result.now in
+  let lhi : length known.borrow-7.new ≡ rows =
+    grind only (known.borrow-7.length, known.index-11.ensures.value.0, lengths, vp.3) in
+  let llo : length known.borrow-8.new ≡ rows =
+    grind only (known.borrow-8.length, known.index-10.ensures.value.0, lengths, vp.3) in
+  let hi : high ≡ known.borrow-7.new =
+    known.index-12.ensures.value ∙ lend-part (replicate 8 known.zero-7.result) known.borrow-index-8.new
+      known.index-11.result.new known.borrow-7.new rows lhi known.index-11.ensures.value.1 known.end-value-7 in
+  let lo : known.index-21.result.old ≡ known.borrow-8.new =
+    known.index-21.ensures.value.0 ∙ lend-part (replicate 8 known.zero-6.result) known.borrow-index-7.new
+      known.index-10.result.new known.borrow-8.new rows llo known.index-10.ensures.value.1 known.end-value-8 in
+  let split = known.decompose_vector.ensures.twin fp pf.6 in
+  let eh : map poly high ≡ vec_HighBits fp w = ap (map poly) hi ∙ split.0 in
+  let el : map poly known.index-21.result.old ≡ vec_LowBits fp w = ap (map poly) lo ∙ split.1 in
+  -- Encode w₁ and hash μ ‖ w₁Encode(w₁). The SHAKE output is precisely
+  -- the prefix that the sampler and the successful return will both use.
+  let B = p.commitment_vector_size in
+  let C = p.commitment_hash_size in
+  let buf = known.index-14.result.now in
+  let lB : length known.borrow-9.new ≡ B =
+    grind only (known.borrow-9.length, known.index-13.ensures.value.0, lengths, vp.14, vp.3) in
+  let lh = ap length hi ∙ lhi in
+  let enc : buf ≡ w1Encode fp (map poly high) =
+    known.index-14.ensures.value ∙ lend-part (replicate 1024 0) known.borrow-index-9.new
+      known.index-13.result.new known.borrow-9.new B lB known.index-13.ensures.value.1 known.end-value-9
+      ∙ sym (take_of_length-le known.borrow-9.new {i = 128 * length high} (omega (lB, lh, vp.14)))
+      ∙ known.serialize_vector.ensures.twin fp pf.6 (pf.0 ∙ sym lh) in
+  let first = known.absorb-3.ensures.value [] known.init-shake-2.ensures.value in
+  let final = known.absorb_final-2.ensures.value μ first in
+  let hash = known.index-16.result.now in
+  let lC : length known.index-15.result.old ≡ C = grind only (known.index-15.ensures.value.0, lengths, vp.12) in
+  let ec : hash ≡ H (μ ++ w1Encode fp (map poly high)) (λ_ fp / 4) =
+    known.index-16.ensures.value ∙ lend-part (replicate 64 0) known.borrow-index-10.new
+      known.index-15.result.new known.borrow-10.new C (known.borrow-10.length ∙ lC) known.index-15.ensures.value.1 known.end-value-10
+      ∙ known.squeeze-2.ensures.value (μ ++ buf) final
+      ∙ ap₂ (λ x n. H (μ ++ x) n) enc (lC ∙ sym pf.4) in
+  let d = poly known.borrow-ntt-2.new in
+  let ed : d ≡ NTT (SampleInBall fp hash) =
+    known.ntt-2.ensures.twin ∙ ap NTT (known.sample_challenge_ring_element.ensures.twin fp pf.2) in
+  -- The challenge products use the precomputed transforms of the key.
+  let a = map poly known.index-20.result.now in
+  let b = map poly known.index-22.result.now in
+  let la : length known.index-17.result.old ≡ cols =
+    grind only (known.index-17.ensures.value.0, lengths, known.ranges-returned-s1_as_ntt.s1_as_ntt-length, vp.1) in
+  let lb : length known.index-18.result.old ≡ rows =
+    grind only (known.index-18.ensures.value.0, lengths, known.ranges-returned-s2_as_ntt.s2_as_ntt-length, vp.3) in
+  let ea : a ≡ vec_NTTInv (ScalarVectorNTT (ℓ fp) d s) =
+    ap (map poly) (known.index-20.ensures.value ∙ lend-part known.borrow-index.new known.borrow-index-11.new
+      known.index-17.result.new known.borrow-11.new cols (known.borrow-11.length ∙ la) known.index-17.ensures.value.1 known.end-value-11)
+      ∙ known.vector_times_ring_element.ensures.twin
+      ∙ (rw (la, pf.1, known.index-17.ensures.value.0) refl) in
+  let eb : b ≡ vec_NTTInv (ScalarVectorNTT (k fp) d t) =
+    ap (map poly) (known.index-22.ensures.value ∙ lend-part known.borrow-index-2.new known.borrow-index-12.new
+      known.index-18.result.new known.borrow-12.new rows (known.borrow-12.length ∙ lb) known.index-18.ensures.value.1 known.end-value-12)
+      ∙ known.vector_times_ring_element-2.ensures.twin
+      ∙ (rw (lb, pf.0, known.index-18.ensures.value.0) refl) in
+  let z = map poly known.index-23.result.now in
+  let lz : length known.borrow-13.new ≡ cols =
+    grind only (known.borrow-13.length, known.index-19.ensures.value.0, lengths, known.ranges-returned-mask.mask-length, vp.1) in
+  let ez : z ≡ vec_add (ℓ fp) y a =
+    ap (map poly) (known.index-23.ensures.value ∙ lend-part known.borrow-index-5.new known.borrow-index-13.new
+      known.index-19.result.new known.borrow-13.new cols lz known.index-19.ensures.value.1 known.end-value-13
+      ∙ sym (take_of_length-le known.borrow-13.new {i = cols} (omega lz)))
+      ∙ known.add_vectors.ensures.twin ∙ (rw (pf.1, known.index-19.ensures.value.0) refl) in
+  let check = decisions ref fp A s t u μ seed κ y w (map poly high) hash d a b z ey ew eh ec ed ea eb ez pf.6 bd in
+  let move = advance ref fp A s t u μ seed i known.attempt.result loop.commitment_hash loop.signer_response loop.hint
+      (loop.invariant.7 fp pf ref bd) known.loop-attempt-test.is known.attempt.is in
+  let bz = γ₁ fp - β fp in
+  let ebz : wrap i32 (pos 1 *ℤ pos (2 ^ p.gamma1_exponent)) -ℤ p.beta ≡ pos bz =
+    grind only (vp.5, pf.7, pf.5, β-small fp) in
+  let nz = known.vector_infinity_norm_exceeds.ensures.twin bz ebz (omega pf.5)
+      (pb-mono 4735466 (8380417 - bz) known.index-23.result.now (omega pf.5) (rw known.index-23.ensures.value known.prove-11)) in
+  elim known.if-vector_infinity_norm_exceeds.branch [
+    inl v ↦ rw (v.attempt-is, v.commitment_hash-is, v.signer_response-is, v.hint-is)
+      (move.0 (check.0 (sym nz ∙ v.if-vector_infinity_norm_exceeds.is)))
+  | inr v ↦
+    let pass-z = sym nz ∙ v.if-vector_infinity_norm_exceeds.is in
+    let low = v.index-else-vector_infinity_norm_exceeds.result.now in
+    let lraw : length known.borrow-14.new ≡ rows =
+      grind only (known.borrow-14.length, known.index-21.ensures.value.0, lengths, known.ranges-returned-w0.w0-length, vp.3) in
+    let raw = vec_sub (k fp) (vec_LowBits fp w) b in
+    let er : map poly low ≡ raw =
+      ap (map poly) (v.index-else-vector_infinity_norm_exceeds.ensures.value ∙ lend-part known.borrow-index-7.new
+        known.borrow-index-14.new known.index-21.result.new known.borrow-14.new rows lraw known.index-21.ensures.value.1 known.end-value-14
+        ∙ sym (take_of_length-le known.borrow-14.new {i = rows} (omega lraw)))
+        ∙ known.subtract_vectors.ensures.twin ∙ (rw (pf.0, el) refl) in
+    let br = γ₂ fp - β fp in
+    let ebr : p.gamma2 -ℤ p.beta ≡ pos br = grind only (vp.7, pf.7, pf.6, β-small fp) in
+    let nr = v.vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.ensures.twin br ebr (omega pf.6)
+        (pb-mono 4473066 (8380417 - br) low (omega pf.6)
+          (rw v.index-else-vector_infinity_norm_exceeds.ensures.value known.prove-12))
+        ∙ ap (λ x. leb br (vec_norm x)) er in
+    elim v.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
+      inl r ↦ rw (v.attempt-is, v.commitment_hash-is, v.signer_response-is, v.hint-is,
+          r.attempt-is, r.commitment_hash-is, r.signer_response-is, r.hint-is)
+        (move.0 (check.1 (sym nr ∙ r.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.is)))
+    | inr r ↦
+      let pass-r = sym nr ∙ r.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.is in
+      let ct = vec_NTTInv (ScalarVectorNTT (k fp) d u) in
+      let input = r.index-else-vector_infinity_norm_exceeds-2 in
+      let test = r.index-else-vector_infinity_norm_exceeds-3 in
+      let lt : length input.result.old ≡ rows =
+        grind only (input.ensures.value.0, lengths, known.ranges-returned-t0_as_ntt.t0_as_ntt-length, vp.3) in
+      let et : map poly test.result.now ≡ ct =
+        ap (map poly) (test.ensures.value ∙ lend-part known.borrow-index-3.new r.borrow-index-else-vector_infinity_norm_exceeds.new
+          input.result.new r.borrow-15.new rows (r.borrow-15.length ∙ lt) input.ensures.value.1 r.end-value-15)
+          ∙ r.vector_times_ring_element-else-vector_infinity_norm_exceeds.ensures.twin
+          ∙ (rw (lt, pf.0, input.ensures.value.0) refl) in
+      let nt = r.vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.ensures.twin (γ₂ fp)
+          (vp.7 ∙ ap pos (sym pf.6)) (omega pf.6)
+          (pb-mono 4211178 (8380417 - γ₂ fp) test.result.now (omega pf.6)
+            (rw test.ensures.value r.prove-else-vector_infinity_norm_exceeds))
+          ∙ ap (λ x. leb (γ₂ fp) (vec_norm x)) et in
+      elim r.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
+        inl m ↦ rw (v.attempt-is, v.commitment_hash-is, v.signer_response-is, v.hint-is,
+            r.attempt-is, r.commitment_hash-is, r.signer_response-is, r.hint-is,
+            m.attempt-is, m.commitment_hash-is, m.signer_response-is, m.hint-is)
+          (move.0 (check.2 (sym nt ∙ m.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.is)))
+      | inr m ↦
+        let pass-t = sym nt ∙ m.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.is in
+        let lhs = m.index-else-vector_infinity_norm_exceeds-4 in
+        let rhs = m.index-else-vector_infinity_norm_exceeds-5 in
+        let L = m.index-else-vector_infinity_norm_exceeds-6 in
+        let H = m.index-else-vector_infinity_norm_exceeds-7 in
+        let result = m.index-else-vector_infinity_norm_exceeds-8 in
+        let out = m.borrow-17.new in
+        let hl : length out ≡ rows = grind only (m.borrow-17.length, result.ensures.value.0, lengths, vp.3) in
+        let elhs : lhs.result.old ≡ low = lhs.ensures.value.0 ∙ sym v.index-else-vector_infinity_norm_exceeds.ensures.value in
+        let erhs : rhs.result.now ≡ test.result.now = rhs.ensures.value ∙ sym test.ensures.value in
+        let sl : length m.borrow-16.new ≡ rows =
+          grind only (m.borrow-16.length, lhs.ensures.value.0, lengths, known.ranges-returned-w0-2.w0-length, vp.3) in
+        let eL : L.result.now ≡ m.borrow-16.new =
+          L.ensures.value ∙ lend-part known.borrow-index-14.new m.borrow-index-else-vector_infinity_norm_exceeds-2.new
+            lhs.result.new m.borrow-16.new rows sl lhs.ensures.value.1 m.end-value-16 in
+        let eH : H.result.now ≡ high = H.ensures.value ∙ sym known.index-12.ensures.value in
+        let plus = m.add_vectors-else-vector_infinity_norm_exceeds.ensures in
+        let sum : map poly L.result.now ≡ vec_add (k fp) raw ct =
+          ap (map poly) (eL ∙ sym (take_of_length-le m.borrow-16.new {i = rows} (omega sl)))
+            ∙ plus.twin ∙ (rw (elhs, erhs, er, et, pf.0) refl) in
+        let mh = m.make_hint-ones_in_hint in
+        let hints = selected-hint ref fp w (map poly high) b ct in
+        let encoded : map (map zq) out ≡ hints =
+          saved-hint ref fp w b ct L.result.now high out pf.6 pass-r sum eh
+            (ap length eL ∙ sl ∙ sym pf.0) (lh ∙ sym pf.0) (hl ∙ sym pf.0)
+            (rw eL (pb-mono 523774 523775 _ omega plus.value))
+            (rw known.index-12.ensures.value known.prove-8) mh.ensures.value.0
+            (rw eH at mh.ensures.exact) in
+        let count = ap count_ones (sym encoded) ∙ counted out mh.result mh.ensures.value.0 mh.ensures.value.1 in
+        elim m.if-ones_in_hint-max_ones_in_hint.branch [
+          inl f ↦
+            let many : ltb (ω fp) (count_ones hints) ≡ true =
+              rw (pf.3, count) (grind only (f.if-ones_in_hint-max_ones_in_hint.is)) in
+            rw (v.attempt-is, v.commitment_hash-is, v.signer_response-is, v.hint-is,
+                r.attempt-is, r.commitment_hash-is, r.signer_response-is, r.hint-is,
+                m.attempt-is, m.commitment_hash-is, m.signer_response-is, m.hint-is,
+                f.attempt-is, f.commitment_hash-is, f.signer_response-is, f.hint-is)
+              (move.0 (check.3 many))
+        | inr f ↦
+            let few : ltb (ω fp) (count_ones hints) ≡ false =
+              rw (pf.3, count) (grind only (f.if-ones_in_hint-max_ones_in_hint.is)) in
+            let success = check.4 pass-z pass-r pass-t few in
+            let store = m.borrow-index-else-vector_infinity_norm_exceeds-3.new in
+            let saved : take (k fp) store ≡ out =
+              rw pf.0 (lend-part (replicate 8 (replicate 256 (pos 0))) store result.result.new out rows hl
+                result.ensures.value.1 m.end-value-17) in
+            let saveC : take (λ_ fp / 4) known.borrow-index-10.new ≡ hash = rw pf.4 (sym known.index-16.ensures.value) in
+            let saveZ : map poly (take (ℓ fp) known.borrow-index-13.new) ≡ z =
+              rw pf.1 (ap (map poly) (sym known.index-23.ensures.value)) in
+            rw (v.attempt-is, v.commitment_hash-is, v.signer_response-is, v.hint-is,
+                r.attempt-is, r.commitment_hash-is, r.signer_response-is, r.hint-is,
+                m.attempt-is, m.commitment_hash-is, m.signer_response-is, m.hint-is,
+                f.attempt-is, f.commitment_hash-is, f.signer_response-is, f.hint-is)
+              (move.1 known.borrow-index-10.new known.borrow-index-13.new store (rw (saved, saveC, saveZ, encoded) success))
+        ]
+      ]
+    ]
+  ]
+
+-- Each attempt adds the columns to the mask's domain separator. An attempt either keeps the
+-- response and hint as they were, or finds them and ends the loop.
+pub ml_dsa_generic-sign_internal-loop-attempt-preserved {𝓁} : ml_dsa_generic-sign_internal-loop-attempt-preserved-goal {𝓁}
+ml_dsa_generic-sign_internal-loop-attempt-preserved known =
+  let exact = candidate-code known in
+  let inv = known.loop-attempt.invariant in
+  let vp = known.requires.unnamed-1 in
+  let cols = known.args.p.columns_in_a in
+  let rows = known.args.p.rows_in_a in
+  let ds = known.sample_mask_vector.ensures.value.0 in
+  let base_ds : known.borrow-sample_mask_vector.new ≤ 7 * known.attempt.result = omega (ds, inv.0, known.attempt.is, vp) in
+  let base_attempt : known.attempt.result ≤ 814 = omega (known.attempt.is, known.loop-attempt-test.is) in
+  let next : known.borrow-sample_mask_vector.new ≡ known.attempt.result * cols =
+    ds ∙ ap (λ x. x + cols) (inv.5 known.loop-attempt-test.is)
+      ∙ sym (ap (λ i. i * cols) known.attempt.is ∙ add-mul known.loop-attempt.attempt 1 cols ∙ omega) in
+  elim known.if-vector_infinity_norm_exceeds.branch [
+    inl way ↦ rw (way.attempt-is, way.signer_response-is, way.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6,
+        rw (way.attempt-is, way.signer_response-is, way.hint-is) at exact)
+  | inr way ↦
+      elim way.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds.branch [
+        inl way2 ↦ rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
+            way.hint-is ∙ way2.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6,
+        rw (way.attempt-is ∙ way2.attempt-is, way.signer_response-is ∙ way2.signer_response-is,
+            way.hint-is ∙ way2.hint-is) at exact)
+      | inr way2 ↦
+          elim way2.if-vector_infinity_norm_exceeds-else-vector_infinity_norm_exceeds-2.branch [
+            inl way3 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
+                way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
+                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6,
+        rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is,
+                way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is,
+                way.hint-is ∙ way2.hint-is ∙ way3.hint-is) at exact)
+          | inr way3 ↦
+              elim way3.if-ones_in_hint-max_ones_in_hint.branch [
+                inl way4 ↦ rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
+                    way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
+                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) (base_ds, base_attempt, inv.2, inv.3, inv.4, λ _. next, inv.6,
+        rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is,
+                    way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is,
+                    way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is) at exact)
+              | inr way4 ↦
+                  let sr_eq = way.signer_response-is ∙ way2.signer_response-is ∙ way3.signer_response-is ∙ way4.signer_response-is in
+                  let h_eq = way.hint-is ∙ way2.hint-is ∙ way3.hint-is ∙ way4.hint-is in
+                  -- The response passed the norm check: |z| < γ1 - β.
+                  let norm = known.vector_infinity_norm_exceeds.ensures.value way.if-vector_infinity_norm_exceeds.is in
+                  let in_range = pr-mono _ _ (neg_ℤ (pos 524287)) (pos 524288) _ norm
+                    (grind (signed, with_powers, vp.5, vp.8)) (grind (signed, with_powers, vp.5, vp.8)) in
+                  let sr_ok : polys_ranged (neg_ℤ (pos 524287)) (pos 524288) (between known.borrow-index-13.new 0 cols) =
+                    rw (← known.index-23.ensures.value) in_range in
+                  -- The hint's rows are make_hint's, with at most ω ones.
+                  let hl = way3.index-else-vector_infinity_norm_exceeds-8.ensures.value in
+                  let hlen : length way3.borrow-17.new ≡ rows = grind (way3.borrow-17.length, hl.0, lengths, vp) in
+                  let hc_take : take rows way3.borrow-index-else-vector_infinity_norm_exceeds-3.new ≡ way3.borrow-17.new =
+                    ap (λ w. take rows w) (hl.1 ∙ ap (λ x. x ++ drop rows (replicate 8 (replicate 256 (pos 0)))) way3.end-value-17)
+                    ∙ take-lend _ _ rows hlen in
+                  let whole : take rows way3.borrow-17.new ≡ way3.borrow-17.new = take_of_length-le way3.borrow-17.new (omega (hlen)) in
+                  let mh = way3.make_hint-ones_in_hint.ensures.value in
+                  let few : sums way3.borrow-17.new ≤ℤ pos known.args.p.max_ones_in_hint =
+                    grind (signed, mh.1, way4.if-ones_in_hint-max_ones_in_hint.is) in
+                  rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is)
+                    ( omega (ds, inv.0, known.loop-attempt-test.is, vp)
+                    , omega
+                    , λ sr e. let same = (some_inj).0 (sym sr_eq ∙ e) in rw (← same) sr_ok
+                    , λ h e. let same = (some_inj).0 (sym h_eq ∙ e) in
+                        rw (← same, hc_take, whole) (mh.0, few)
+                    , λ sr e fp pf.
+                        let b = γ₁ fp - β fp in
+                        let eb : (wrap i32 (pos 1 *ℤ pos (2 ^ known.args.p.gamma1_exponent))) -ℤ known.args.p.beta ≡ pos b =
+                          grind only (vp.5, pf.7, pf.5, β-small fp) in
+                        let nc = norm-code known.index-23.result.now b (omega (pf.5, β-small fp)) (omega pf.5)
+                          in_range known.index-23.range-items-simd_units-items-values-length in
+                        let same = (some_inj).0 (sym sr_eq ∙ e) in
+                        rw (← same, ← known.index-23.ensures.value) (nc.0 (rw eb at norm))
+                    , λ lt. absurd (omega lt)
+                    , inv.6
+                    , rw (way.attempt-is ∙ way2.attempt-is ∙ way3.attempt-is ∙ way4.attempt-is) at exact
+                    )
+              ]
+          ]
+      ]
+  ]

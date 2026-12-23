@@ -163,6 +163,14 @@ pub(crate) fn sign_internal(
         (fp : fips.ParameterSet) → specs.params_of p fp → signature.old ≡ replicate p.signature_size 0
             → specs.sign_output fp result signature.new
     }
+    ensures exact {
+        (fp : fips.ParameterSet) → specs.params_of p fp → fips.η fp ≡ specs.eta_value p.eta
+            → signature.old ≡ replicate p.signature_size 0
+            → specs.sign_internal_exact fp signing_key.now
+                (elim domain_separation_context [
+                    Some d ↦ fips.format_message d.context.now (fips.BytesToBits message.now)
+                  | None ↦ fips.BytesToBits message.now ]) randomness result signature.new
+    }
 {
     let row_x_column = p.rows_in_a * p.columns_in_a;
 
@@ -657,6 +665,11 @@ pub(crate) fn sign_mut(
     ensures output {
         (fp : fips.ParameterSet) → specs.params_of p fp → signature.old ≡ replicate p.signature_size 0
             → specs.sign_output fp result signature.new
+    }
+    ensures exact {
+        (fp : fips.ParameterSet) → specs.params_of p fp → fips.η fp ≡ specs.eta_value p.eta
+            → signature.old ≡ replicate p.signature_size 0
+            → specs.sign_exact fp signing_key.now message.now context.now randomness result signature.new
     }
 {
     let domain_separation_context = match DomainSeparationContext::new(context) {

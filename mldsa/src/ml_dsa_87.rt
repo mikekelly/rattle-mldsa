@@ -85,6 +85,10 @@ pub fn sign(
 ) -> Result<(), SigningError>
     ensures policy { specs.sign_result fips.ML_DSA_87 signing_key.now context.now result }
     ensures output { specs.sign_output fips.ML_DSA_87 result signature.new }
+    ensures exact {
+        specs.sign_exact fips.ML_DSA_87 signing_key.now
+            message.now context.now randomness result signature.new
+    }
 {
     *signature = [0u8; SIGNATURE_SIZE];
     ml_dsa_generic::sign_mut(parameters(), signing_key, message, context, randomness, signature)
@@ -100,6 +104,10 @@ pub fn sign_from_seed(
 ) -> Result<(), SigningError>
     ensures policy { specs.sign_result fips.ML_DSA_87 (fips.KeyGen_internal fips.ML_DSA_87 seed).1 context.now result }
     ensures output { specs.sign_output fips.ML_DSA_87 result signature.new }
+    ensures exact {
+        specs.sign_exact fips.ML_DSA_87 (fips.KeyGen_internal fips.ML_DSA_87 seed).1
+            message.now context.now randomness result signature.new
+    }
 {
     let mut signing_key = [0u8; SIGNING_KEY_SIZE];
     let mut verification_key = [0u8; VERIFICATION_KEY_SIZE];

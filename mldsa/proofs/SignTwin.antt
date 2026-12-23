@@ -177,7 +177,7 @@ mask-whole fp seed κ i mask l g done each =
 
 -- The twin counts ones, while the implementation sums integer entries.
 -- On a binary hint the two counts agree.
-abbrev row-count : ℕ → List ℕ → ℕ
+abbrev pub row-count : ℕ → List ℕ → ℕ
 row-count n xs = foldl (λ a x. a + cond (eqb x 1) 1 0) n xs
 
 count-row : (xs : List ℤ) (n : ℕ) → ranged (pos 0) (pos 1) xs
@@ -191,7 +191,7 @@ count-row (x ∷ xs) n r =
     | inr u ↦ rw u (grind only (rw u at ih))
   ]
 
-count-rows : (rows : List (List ℤ)) (n : ℕ) → rows_ranged (pos 0) (pos 1) rows
+pub count-rows : (rows : List (List ℤ)) (n : ℕ) → rows_ranged (pos 0) (pos 1) rows
   → pos (foldl row-count n (map (map zq) rows)) ≡ pos n +ℤ sums rows
 count-rows [] n _ = grind
 count-rows (x ∷ xs) n r =

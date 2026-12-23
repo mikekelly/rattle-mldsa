@@ -1,8 +1,6 @@
 -- FIPS 204, Algorithms 41 and 42. A forward and the matching inverse
 -- butterfly double both inputs. Eight layers contribute the factor 256
 -- cancelled by Algorithm 42's final multiplication.
-from RattleGenerated.Prelude use ThisTarget
-mod SignInverse ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
